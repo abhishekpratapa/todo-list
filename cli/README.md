@@ -163,7 +163,7 @@ Run `todos` with no arguments on a terminal:
 todos
 ```
 
-It shows the four columns (To do, In progress, Blocked, Done) with a card for each task: title, priority, due date, project, tags, who has it and checklist progress. The tiles along the top are the dashboard's, and each is a filter; the last, Today, is what is overdue and what is due today together, the number on the Mac's Dock badge. Changes made anywhere else (the app, the iPhone, a Claude session, another terminal) appear by themselves.
+It shows the four columns (To do, In progress, Blocked, Done) with a card for each task: title, priority, due date, what holds it up (blocked by other tasks, waiting, or starting later), project, tags, who has it and checklist progress. The tiles along the top are the dashboard's, and each is a filter; Due today and Overdue count only what is ready, and the last, Today, is what is ready and overdue or due today together, the number on the Mac's Dock badge. Changes made anywhere else (the app, the iPhone, a Claude session, another terminal) appear by themselves.
 
 Below 80 columns the board becomes a single list grouped by status. From 110 columns, an open task is shown beside the board; on anything narrower it takes the whole screen.
 
@@ -228,17 +228,18 @@ A task is named by its number (`12` or `#12`) or by words from its title (`todos
 |---|---|
 | `todos` | The interactive board on a terminal; `todos ls` when piped. |
 | `todos add "<line>"` | Add a task from one line (see below). No line: a short form. `-`: one task per line of standard input. |
-| `todos ls` | List open tasks. `--status`, `--all`, `--tag`, `--tag-mode`, `--project`, `--priority`, `--assignee`, `--due`, `--search`, `--sort`, `--limit`; see [Listing and sorting](#listing-and-sorting). |
+| `todos ls` | List open tasks. `--status`, `--all`, `--tag`, `--tag-mode`, `--project`, `--priority`, `--assignee`, `--due`, `--start`, `--ready`, `--blocked-by-deps`, `--waiting`, `--has-start`, `--search`, `--sort`, `--limit`; see [Listing and sorting](#listing-and-sorting). |
 | `todos due` | What the Mac's menu bar shows: overdue, today, the next 7 days, no date. |
-| `todos today` | What needs doing today: overdue, then due today, each most important first. The app's Today view. |
-| `todos show <task>` | Everything about one task. Notes are rendered on a terminal. |
-| `todos done <task>…` | Mark done. `-m "comment"`. A repeating task gets its next occurrence. |
+| `todos today` | What needs doing today: what is ready and overdue, then ready and due today, each most important first; then what is waiting. The app's Today view. |
+| `todos show <task>` | Everything about one task, including whether it is ready, what it depends on, what depends on it, and its links. Notes are rendered on a terminal. |
+| `todos done <task>…` | Mark done. `-m "comment"`. A repeating task gets its next occurrence. Says which tasks are ready now. |
 | `todos start <task>…` | Move to In progress. |
 | `todos block <task>…` | Move to Blocked. `-m "what it is waiting on"`. |
 | `todos reopen <task>…` | Move back to To do. |
-| `todos edit <task>` | `--title --notes --due --priority --project --tags --assignee --repeat --remind --status`. `--notes -` reads standard input; `--editor` opens the notes in your editor; an empty value clears a field. |
+| `todos edit <task>` | `--title --notes --due --priority --project --tags --assignee --repeat --remind --status --start --estimate --waiting-on --depends-on --link`. `--notes -` reads standard input; `--editor` opens the notes in your editor; an empty value clears a field. See [Dependencies, start dates and waiting](#dependencies-start-dates-and-waiting). |
 | `todos rm <task>` | Delete, after asking. `--yes` doesn't ask. |
 | `todos sub add <task> <title>…` | Add subtasks. Also `sub done`, `sub undo`, `sub rm <task> <subtask>…`, where a subtask is its number or words from its title. |
+| `todos dep add <task> <task>…` | Make the first task depend on the others. `todos dep rm` takes them away. |
 | `todos comment <task> <text>` | Add a comment. `-` reads standard input. |
 | `todos watch` | Print changes to tasks as they happen, whoever makes them. Ctrl-C stops it. |
 | `todos habit` | List habits in the order of the day, with how today stands and each streak. The same as `todos habit ls`; `--all` includes archived ones. |
@@ -263,8 +264,10 @@ Every command takes `--profile NAME`, `--json`, `--no-color` and `--no-input`. `
 | `--project` | project names, ignoring case. `""` is tasks with no project, and `--project work,` is "work, or none" |
 | `--tag`, `--tag-mode all` | tags: tasks with any of them, or with `--tag-mode all` every one |
 | `--due` | `overdue`, `today`, `tomorrow`, `week` (today through 7 days out), `none`, `any`, `before:DATE` or `after:DATE` (leaving that day out), or a date (due on or before it) |
-| `--search`, `-s` | words that must all appear in the title, notes, project, tags or subtasks |
-| `--sort` | keys separated by commas, each reversed by a leading `-`: `default`, `status`, `priority` (high first), `due`, `created`, `updated`, `completed`, `title`, `project`, `id`. A task with nothing to sort by (no due date, say) comes last either way |
+| `--start` | the start date, in `--due`'s forms but `overdue` |
+| `--ready`, `--blocked-by-deps`, `--waiting`, `--has-start` | ready to work on; depends on a task that isn't done; waiting on someone or something; has a start date. Each takes `=false` for the opposite |
+| `--search`, `-s` | words that must all appear in the title, notes, project, tags, subtasks or what the task is waiting on |
+| `--sort` | keys separated by commas, each reversed by a leading `-`: `default`, `status`, `priority` (high first), `due`, `start`, `waiting` (longest first), `created`, `updated`, `completed`, `title`, `project`, `id`. A task with nothing to sort by (no due date, say) comes last either way |
 
 ```bash
 todos ls --sort due,-priority
@@ -276,9 +279,31 @@ todos ls --project work,home --tag errand,bank --tag-mode all --due before:2026-
 
 A mistyped sort key is said at once, with the keys there are, before anything is asked of the Mac. To sort the same way every time, put `"sort": "due,-priority"` in `~/.config/todos/config.json`; `--sort` wins over it.
 
-`todos today` is the app's Today view: open tasks that are overdue, then the ones due today, each most important first and then oldest first.
+`todos today` is the app's Today view: open tasks that are ready and overdue, then the ones ready and due today, each most important first and then oldest first; then what is waiting, longest first, and a line naming what is due now but not ready.
 
-Sorting, lists of projects and tags, `--tag-mode` and `--due tomorrow`, `before:` and `after:` need Todos 1.8 or later on the Mac (API revision 7). With an older one, a listing that asks for them says so (exit code 8) rather than leaving them out; everything else works as it did, and `todos today` works too, from what the Mac's menu bar shows.
+Sorting, lists of projects and tags, `--tag-mode` and `--due tomorrow`, `before:` and `after:` need Todos 1.8 or later on the Mac (API revision 7). With an older one, a listing that asks for them says so (exit code 8) rather than leaving them out; everything else works as it did, and `todos today` works too, from what the Mac's menu bar shows. The same goes for what came with API revision 8, below.
+
+### Dependencies, start dates and waiting
+
+A task can depend on other tasks, start on a later day, have an estimate, wait on someone or something outside the list, and have links (see the [main README](../README.md#dependencies-start-dates-and-waiting)). It is *ready* when every task it depends on is done, its start date has come, it isn't waiting on anything, and it isn't marked Blocked. On a terminal, rows say `blocked by #3`, `waiting 4d` or `starts Fri`; for a pipe, rows are as they always were.
+
+```bash
+todos edit 12 --start mon --estimate 1h30m --waiting-on "Raguram's reply"
+```
+
+```bash
+todos edit 12 --depends-on 9,10 --link https://example.com/spec --link ~/Documents/spec.pdf
+```
+
+```bash
+todos dep add 12 "buy paint"
+```
+
+```bash
+todos ls --ready --due week
+```
+
+An estimate is `15m`, `1h`, `1h30m` or `0.5d` (a day is 8 hours), checked before anything is sent. `--link` replaces the links and can be given more than once; `--link ""` clears them, and an empty value clears each of the others. A dependency that would make a loop is refused with the app's message, which names the chain. These need API revision 8 on the Mac; with an older one, they are refused with exit code 8.
 
 ### Habits
 

@@ -10,6 +10,7 @@ electron/pairing.js  the "Pair iPhone" window
 electron/cli-install.js  "Install Command Line Tool": the link to the `todos` command inside the app
 electron/connect.js  the "Use Another Mac's List" window (public/connect.html)
 src/quickadd.js      one-line entry parser ("Renew passport fri !high #personal")
+src/query.js         which tasks a list shows and in what order, and whether a task is ready (also the dashboard's /query.js)
 public/              dashboard UI (vanilla HTML/CSS/JS); markdown.js renders notes safely
 src/store.js         shared JSON store with file locking (safe for many concurrent sessions)
 src/server.js        dashboard server (REST API + live updates); embedded in the app or run via `npm start`
@@ -153,7 +154,7 @@ curl -sS https://your-mac.your-tailnet.ts.net/api/v1/capture \
 
 `docs/openapi.json` documents every endpoint under `/api/v1`: tasks (list, filter, search, create, edit, complete, delete), subtasks, comments, history, quick capture, what's due, the daily summary, habits (see [Habits](#habits)), and live updates. Send the access token as `Authorization: Bearer …`.
 
-`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`).
+`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`); revision 8 added [dependencies, start dates, estimates, waiting and links](#dependencies-start-dates-and-waiting): the fields on every task, with `blockedBy`, `dependents`, `scheduled` and `ready` worked out from the whole list, `POST /tasks/{id}/dependencies` and `DELETE /tasks/{id}/dependencies/{dependencyId}`, the filters and sort keys below, `unblocked` when a task is completed, and the `waiting` and `held` groups of `/today`.
 
 Listing tasks (`GET /api/v1/tasks`) follows the same rules as the dashboard, the `todos` command and the iPhone app, written down once in `src/query.js`:
 
@@ -164,11 +165,13 @@ Listing tasks (`GET /api/v1/tasks`) follows the same rules as the dashboard, the
 | `project` | project names, ignoring case. An empty one means no project: `project=work,` is "work, or none" |
 | `tag`, `tagMode` | tags, with or without `#` or `@`. A task with any of them matches; with `tagMode=all`, only one with every one |
 | `due` | `overdue` (open, and due before today), `today`, `tomorrow`, `week` (today through 7 days out), `none`, `any`, `before:YYYY-MM-DD` or `after:YYYY-MM-DD` (leaving that day out), or a date (due on or before it) |
-| `q` | words that must all appear in the title, notes, project, tags or subtasks |
-| `sort` | keys separated by commas, each reversed by a leading `-`: `default`, `status`, `priority` (ascending is high first), `due`, `created`, `updated`, `completed`, `title`, `project`, `id`. A task with nothing to sort by (no due date, no project) goes last either way, and ties go to the lower id. `default`, or no `sort`, is the usual order: in progress, blocked, to do, done; open tasks by priority, then due date; done tasks most recently finished first |
+| `start` | the start date, in `due`'s forms but `overdue`; `start=after:` today's date is what is scheduled for later |
+| `ready`, `blockedByDeps`, `waiting`, `hasStart` | `true` or `false`: ready to work on; depends on a task that isn't done; waiting on something outside the list; has a start date |
+| `q` | words that must all appear in the title, notes, project, tags, subtasks or what the task is waiting on |
+| `sort` | keys separated by commas, each reversed by a leading `-`: `default`, `status`, `priority` (ascending is high first), `due`, `start`, `waiting` (ascending is the longest wait first), `created`, `updated`, `completed`, `title`, `project`, `id`. A task with nothing to sort by (no due date, no project) goes last either way, and ties go to the lower id. `default`, or no `sort`, is the usual order: in progress, blocked, to do, done; open tasks by priority, then due date; done tasks most recently finished first |
 | `limit`, `offset` | a page of the result |
 
-Several values in one parameter, separated by commas, mean any of them; different parameters must all match. `GET /api/v1/today` is the Today view: open tasks overdue, then due today, each most important first and then oldest first, with their counts. Its total is the number on the Dock badge.
+Several values in one parameter, separated by commas, mean any of them; different parameters must all match. `GET /api/v1/today` is the Today view: open tasks that are ready and overdue, then ready and due today, each most important first and then oldest first, with their counts; then what is waiting, longest first, and `held`, what is due now but not ready. The total of the first two is the number on the Dock badge.
 
 Any change can carry an `Idempotency-Key` header (8 to 64 letters, digits, hyphens or underscores; a UUID works). Sending the same change again with the same key does nothing the second time and answers with the task as it is now, so a script or app can retry after a timeout without adding a task twice. `/capture` also takes an optional `at`, the moment a line was typed, for lines that reach the Mac later: "tomorrow" is then read from that moment.
 
@@ -302,14 +305,14 @@ A check-in counts for the date where it was made. Fly east over the date line an
 
 ## Using the app
 
-- **Stat tiles** (Open, Due today, Overdue, With Claude, Done this week) are shortcuts: click one to set the filter it counts, and again to clear it.
+- **Stat tiles** (Open, Due today, Overdue, With Claude, Done this week) are shortcuts: click one to set the filter it counts, and again to clear it. Due today and Overdue count only what is [ready](#dependencies-start-dates-and-waiting), and add a **Ready to work on** chip you can remove to see the rest.
 - **Filters**: above the board, **Project**, **Priority** and **Tag** take several values at once (any of them; for tags, every one if you tick **Only tasks with every one**), and **Assignee** and **Due** one each. What is filtered shows as chips under them: click a chip to remove it, or **Clear filters**.
 - **Sort**: by due date, priority, created, updated, completed, title or project, each either way, and then by up to two more. Each column is sorted on its own; **Default** is the usual order.
-- **Today**: switch from **Board** to **Today** (or press `T`) for one list of what is overdue, then what is due today, each most important first. The board's filters and sort don't apply there; the search does. Its count is the Dock badge's.
+- **Today**: switch from **Board** to **Today** (or press `T`) for one list of what is ready and overdue, then ready and due today, each most important first, then what is **Waiting on** someone or something, longest first. A line at the bottom names what is due now but not ready. The board's filters and sort don't apply there; the search does. Its count is the Dock badge's.
 - The view, the filters and the sort are remembered on each device (in the browser's storage). The search isn't.
 - **Add bar**: press `⌘N` or `N` and type a task. One-line entry works here too (`Renew passport fri !high #personal`), or pick a project, priority, or due date with the controls. Press Enter to add it.
 - **Board**: drag cards between To do, In progress, Blocked, and Done, or click the circle to complete a task.
-- **Details**: click a card to edit its title, status, priority, assignee, due date, project, tags, and notes. You can also read the activity log and leave comments.
+- **Details**: click a card to edit its title, status, priority, assignee, due date, start date, estimate, what it is waiting on, project, tags, what it depends on, its links, and notes. You can also read the activity log and leave comments. See [Dependencies, start dates and waiting](#dependencies-start-dates-and-waiting).
 - **Subtasks**: add a checklist to any task in its details. The card shows progress (for example 2/5), and Claude can add and check off subtasks too.
 - **Markdown notes**: notes render as Markdown (headings, bold, lists, task lists, code, quotes) with clickable links. Click the notes or **Edit** to change them. Links in comments are clickable too.
 - **Repeating tasks**: set **Repeat** to daily, every weekday, weekly, every 2 weeks, monthly, or yearly. Completing the task creates the next occurrence with the next due date and a fresh checklist. The finished one stays in Done as history.
@@ -318,7 +321,7 @@ A check-in counts for the date where it was made. Fly east over the date line an
 - **Habits**: a strip above the board, once you have one. See [Habits, on the Mac](#on-the-mac).
 - **Search**: press `⌘F` or `/`. Every word has to appear somewhere in a task; `#12` on its own finds task 12. Press `Esc` to close panels.
 - **Live changes**: cards that Claude changes flash briefly. The activity log shows which session made each change, for example "Claude Code · my-repo" or "Cowork".
-- **Dock badge**: shows how many tasks are overdue or due today.
+- **Dock badge**: shows how many tasks are overdue or due today and ready to work on.
 - **App menu**:
   - **Todos → Launch at Login**
   - **Todos → Reminder Notifications on This Mac**
@@ -331,6 +334,22 @@ A check-in counts for the date where it was made. Fly east over the date line an
   - **File → Copy Claude Code Setup Command**
 
 Closing the window keeps the app running in the Dock (normal Mac behavior), so the badge stays current. Quit with `⌘Q`. Claude can read and update your todos even when the app isn't running. The app just shows the changes the next time you open it.
+
+## Dependencies, start dates and waiting
+
+Five optional fields on a task, set in its details on the Mac, on the iPhone, from the `todos` command, through the API, or by Claude:
+
+- **Depends on**: other tasks this one waits on. A dependency must name a task, and one that would make a loop (two tasks waiting on each other, however indirectly) is refused with the chain it would make. Deleting a task takes it out of the others' dependencies, with a line in their activity. The details show both what a task depends on and what it is **needed by**, each a link.
+- **Start date**: the day work can begin, in the due date's forms (`2026-11-02`, `mon`, `+3d`). Until then the task is *scheduled*. It can't be after the due date.
+- **Estimate**: how long it should take: `15m`, `1h`, `1h30m`, `0.5d`. A day is a working day of 8 hours. It is kept in minutes and shown the same way it is typed (`1d4h`).
+- **Waiting on**: someone or something outside the list, such as "Raguram's reply". When it is set, the task remembers since when (*waiting since*), and clearing it clears that too. Rewording it keeps the date.
+- **Links**: URLs (`https://`, `mailto:`, `file://`) and paths to files (from `/` or `~`). URLs open; paths can be copied.
+
+**Ready** is never stored; every client works it out the same way, from `src/query.js` and its ports. A task is ready when it is open and not marked Blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting on anything. Cards and list rows say when a task is *blocked by* other tasks, *waiting*, or *starts* later. The Today view, the Dock badge, the menu bar, the Due today and Overdue tiles and the 9 AM summary count only what is ready; what is waiting has a group of its own in Today. Completing a task says which tasks it leaves ready.
+
+A repeating task's next occurrence keeps the estimate and the links, moves its start date as far as its due date moved, and starts out depending on nothing and waiting on nothing.
+
+Start date, due date, estimate and dependencies are kept as plain fields (`startDate`, `due`, `estimateMinutes`, `dependsOn`, with `dependents` worked out), so a timeline view can be drawn from them later.
 
 ## Connecting Claude
 
@@ -362,13 +381,13 @@ If you move the app somewhere other than `/Applications`, update both paths.
 
 | Tool | What it does |
 | --- | --- |
-| `todo_list` | List todos with a summary. Filter by status (default: open), project, tag, priority (each one or a list), assignee, text, due (`overdue`, `today`, `tomorrow`, `week`, `before:DATE`...) or overdue, and `sort` (`due,-priority`), as the API does. |
-| `todo_today` | What to work on today: what is overdue, then what is due today, most important first. |
-| `todo_get` | Get one todo with full notes and activity history. |
-| `todo_add` | Add a todo (title, notes, status, priority, due, project, tags, assignee, subtasks, repeat, remind_at). |
-| `todo_update` | Change fields, add / check off / remove subtasks, and/or post a progress `comment`. |
-| `todo_complete` | Mark one or more todos done, with an optional closing comment. Completing a repeating todo creates its next occurrence. |
-| `todo_delete` | Permanently delete a todo. |
+| `todo_list` | List todos with a summary (counting what is ready, blocked by dependencies and waiting). Filter by status (default: open), project, tag, priority (each one or a list), assignee, text, due (`overdue`, `today`, `tomorrow`, `week`, `before:DATE`...) or overdue, `ready`, `blocked_by_deps`, `waiting`, `has_start` and `start` (as due), and `sort` (`due,-priority`, `start`, `waiting`), as the API does. |
+| `todo_today` | What to work on today: what is ready and overdue, then ready and due today, most important first; then what is waiting, longest first; and a note naming what is due but not ready. |
+| `todo_get` | Get one todo with full notes and activity history, what it depends on and what depends on it, its links, and why it isn't ready. |
+| `todo_add` | Add a todo (title, notes, status, priority, due, project, tags, assignee, subtasks, repeat, remind_at, depends_on, start_date, estimate, waiting_on, links). |
+| `todo_update` | Change fields, add / check off / remove subtasks, add or remove one dependency (`add_depends_on`, `remove_depends_on`), and/or post a progress `comment`. `null` clears a field, and `[]` clears `depends_on` and `links`. |
+| `todo_complete` | Mark one or more todos done, with an optional closing comment. Completing a repeating todo creates its next occurrence. Says which todos that waited for it are now ready. |
+| `todo_delete` | Permanently delete a todo, taking it out of the dependencies of any that waited for it. |
 | `habit_list` | List habits: what is left today, what is done, each one's schedule and streak. |
 | `habit_log` | Check in a habit, today or yesterday. Recorded as made by that Claude session, with the source `claude`. |
 | `habit_undo` | Take back a check-in a Claude session logged. Check-ins you made yourself are left alone. |
@@ -381,6 +400,8 @@ Reminder times (`remind_at`) are in your local time and accept `YYYY-MM-DD HH:MM
 
 `repeat` is one of `daily`, `weekdays`, `weekly`, `biweekly`, `monthly`, `yearly`, or `none`.
 
+`start_date` takes the due date's forms; `estimate` takes `15m`, `1h30m`, `0.5d` (8-hour days) or a number of minutes; `waiting_on` is free text; `depends_on` and `links` are lists. On another Mac's list that is older than API revision 8, these are refused with a message to update Todos there.
+
 The server also gives Claude usage instructions:
 
 - Check the list when you ask what's on your plate.
@@ -389,6 +410,7 @@ The server also gives Claude usage instructions:
 - Check off subtasks as it finishes them.
 - Don't fill the list with its own step-by-step work items.
 - Use `habit_list` and `habit_log` for habits, and never create or delete a habit unless you explicitly ask.
+- Set `waiting_on` when you are waiting on someone or something, and `depends_on` when one task can't start until another is done.
 
 Streaks are worked out by Todos, never by Claude: `habit_list` reports them as they are, the same numbers the app and the iPhone show.
 
@@ -398,6 +420,7 @@ You can ask Claude things like:
 - "Add a weekly todo to publish the changelog every Friday, and remind me at 10am."
 - "Break #7 into subtasks."
 - "Pick up #12 and check off the subtasks as you go."
+- "#14 can't start until #12 is done." / "I'm waiting on Raguram's reply for #9." / "What can I work on right now?"
 - "I just flossed." / "Log the gym for yesterday."
 - "How are my streaks?"
 
@@ -406,6 +429,8 @@ You can ask Claude things like:
 Everything lives in `~/Library/Application Support/Todos/data/todos.json`, a plain JSON file that's easy to back up or inspect. The app, the dev server, and every MCP process all use this file, no matter where the code runs from. Writes use a lock directory plus an atomic rename, so the app and any number of Claude sessions can write at the same time safely.
 
 Habits and their check-ins are in `habits.json` in the same folder, written the same way under a lock of its own. Nothing about habits is ever written to `todos.json`, so a Claude session still running an older copy of the MCP server can neither see nor damage them. The first time a habit is saved, the todo list as it was is copied to `todos.json.before-habits`, once. Setting `TODO_DATA_FILE` moves both files, since `habits.json` goes wherever the todo file is.
+
+`todos.json` says `"schema": 2` once it has the fields for [dependencies, start dates and waiting](#dependencies-start-dates-and-waiting). An older file needs no change to be read: tasks without those fields read as having none. The first time a newer version writes the file, it keeps the file as it was in `todos.backup-before-dependencies.json` beside it, once, and never overwrites that copy. A Claude session still running an older MCP server keeps the new fields when it writes; a task it deletes stays named in other tasks' dependencies, where it holds nothing up, until the next write by the newer version removes it.
 
 ## Development
 
