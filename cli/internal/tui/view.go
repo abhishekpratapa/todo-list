@@ -251,6 +251,25 @@ func (m Model) meta(t *api.Task) string {
 			}
 			parts = append(parts, label)
 		}
+		// What holds it up, as the app works it out.
+		if n := len(t.BlockedBy); n > 0 {
+			label := fmt.Sprintf("blocked by #%d", t.BlockedBy[0])
+			if n > 1 {
+				label = fmt.Sprintf("blocked by %d", n)
+			}
+			parts = append(parts, s.Danger.Render(label))
+		}
+		if t.WaitingOn != "" {
+			label := "waiting"
+			if waited := out.WaitedFor(t, m.today, m.opts.Loc); waited != "today" {
+				label += " " + waited
+			}
+			parts = append(parts, s.Warn.Render(label))
+		}
+		if t.Scheduled {
+			label, _ := out.DueLabel(t.StartDate, m.today)
+			parts = append(parts, s.Muted.Render("starts "+label))
+		}
 	}
 	if t.Assignee == "claude" {
 		parts = append(parts, s.Claude.Render("claude"))
@@ -342,7 +361,10 @@ func (m *Model) layoutDetail() {
 	content := ""
 	if m.detail.task != nil {
 		var buf bytes.Buffer
-		p := &out.Printer{W: &buf, Styled: true, Today: m.today, Width: width, Dark: m.dark, Loc: m.opts.Loc}
+		p := &out.Printer{W: &buf, Styled: true, Today: m.today, Width: width, Dark: m.dark, Loc: m.opts.Loc, Related: map[int]*api.Task{}}
+		for i := range m.tasks {
+			p.Related[m.tasks[i].ID] = &m.tasks[i]
+		}
 		p.Detail(m.detail.task)
 		content = lipgloss.NewStyle().Width(width).Render(strings.TrimRight(buf.String(), "\n"))
 		if m.detail.loading {

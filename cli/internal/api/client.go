@@ -370,6 +370,11 @@ func (o ListOptions) values() url.Values {
 	set("due", o.Due)
 	set("q", o.Query)
 	set("sort", o.Sort)
+	set("start", o.Start)
+	set("hasStart", o.HasStart)
+	set("ready", o.Ready)
+	set("blockedByDeps", o.BlockedByDeps)
+	set("waiting", o.Waiting)
 	if o.Project != nil {
 		q.Set("project", *o.Project)
 	}
@@ -619,6 +624,17 @@ func (c *Client) PatchSubtask(ctx context.Context, id, sub int, fields map[strin
 
 func (c *Client) DeleteSubtask(ctx context.Context, id, sub int) (*TaskResult, error) {
 	return c.change(ctx, request{method: "DELETE", path: taskPath(id, "/subtasks/", strconv.Itoa(sub))})
+}
+
+// AddDependencies makes task id depend on more tasks (revision 8). No revision
+// is needed: ids it already depends on stay as they are.
+func (c *Client) AddDependencies(ctx context.Context, id int, ids []int) (*TaskResult, error) {
+	return c.change(ctx, request{method: "POST", path: taskPath(id, "/dependencies"), body: map[string]any{"ids": ids}})
+}
+
+// RemoveDependency makes task id no longer depend on task dep (revision 8).
+func (c *Client) RemoveDependency(ctx context.Context, id, dep int) (*TaskResult, error) {
+	return c.change(ctx, request{method: "DELETE", path: taskPath(id, "/dependencies/", strconv.Itoa(dep))})
 }
 
 // ---------- Start with Claude (local socket only) ----------

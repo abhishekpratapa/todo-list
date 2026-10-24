@@ -514,7 +514,7 @@ func (m Model) saved(msg savedMsg) (tea.Model, tea.Cmd) {
 			d.task = &t
 			m.detail = &d
 			m.layoutDetail()
-		} else if m.matches(&t) {
+		} else if m.matches(&t, m.index()) {
 			// Follow the card to wherever it is now.
 			m.col, m.selID = column(t.Status), t.ID
 		}

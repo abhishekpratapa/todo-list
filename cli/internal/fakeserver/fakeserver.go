@@ -6,6 +6,11 @@
 // It also misbehaves on request, which the real server won't: answers can be
 // replaced, connections cut, and live streams dropped. The same tests run
 // against the real server (see internal/integration) to keep this one honest.
+//
+// What came with API revision 8 (dependencies, start dates, estimates, waiting
+// and links) it keeps on its tasks and counts by the app's rules, but only a
+// test sets those fields (with Add or Touch): the commands that change them are
+// tested against the real server.
 package fakeserver
 
 import (
@@ -64,6 +69,13 @@ type Task struct {
 	UpdatedAt   string     `json:"updatedAt"`
 	CompletedAt *string    `json:"completedAt"`
 	Activity    []Activity `json:"activity"`
+
+	DependsOn       []int    `json:"dependsOn"`
+	StartDate       *string  `json:"startDate"`
+	EstimateMinutes *int     `json:"estimateMinutes"`
+	WaitingOn       *string  `json:"waitingOn"`
+	WaitingSince    *string  `json:"waitingSince"`
+	Links           []string `json:"links"`
 }
 
 // Request is one request the server received, kept for tests to look at.
@@ -354,7 +366,7 @@ func (s *Server) create(title, by, via, key string) *Task {
 	ts := s.stamp()
 	t := &Task{
 		ID: s.nextID, Title: title, Status: "todo", Priority: "medium", Tags: []string{}, Assignee: "me", Subtasks: []Subtask{},
-		Rev: 1, CreatedBy: by, CreatedAt: ts, UpdatedAt: ts,
+		Rev: 1, CreatedBy: by, CreatedAt: ts, UpdatedAt: ts, DependsOn: []int{}, Links: []string{},
 		Activity: []Activity{{At: ts, By: by, Kind: "event", Text: "created this task", Via: via, Key: key}},
 	}
 	s.nextID++
@@ -382,6 +394,13 @@ func (s *Server) changed() {
 	}
 }
 
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func deref(p *string) string {
 	if p == nil {
 		return ""
@@ -395,6 +414,7 @@ func view(t *Task) query.Task {
 		ID: t.ID, Title: t.Title, Notes: t.Notes, Status: t.Status, Priority: t.Priority, Assignee: t.Assignee,
 		Due: deref(t.Due), Project: deref(t.Project), Tags: t.Tags,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, CompletedAt: deref(t.CompletedAt),
+		DependsOn: t.DependsOn, StartDate: deref(t.StartDate), WaitingOn: deref(t.WaitingOn), WaitingSince: deref(t.WaitingSince),
 	}
 	for _, sub := range t.Subtasks {
 		q.Subtasks = append(q.Subtasks, sub.Title)
@@ -429,10 +449,17 @@ func briefs(list []*Task) []map[string]any {
 	return out
 }
 
+// counts are the tiles' numbers. Overdue and due today are the Today view's
+// groups: only what is ready.
 func (s *Server) counts() map[string]int {
 	t0 := s.today()
 	weekAgo := s.Now().Add(-7 * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
-	c := map[string]int{"open": 0, "in_progress": 0, "blocked": 0, "overdue": 0, "due_today": 0, "claude": 0, "done_7d": 0}
+	now := query.Today(s.tasks, view, t0, query.TodaySort)
+	c := map[string]int{"open": 0, "in_progress": 0, "blocked": 0, "overdue": len(now.Overdue), "due_today": len(now.Today), "claude": 0, "done_7d": 0}
+	idx := query.NewIndex(s.tasks, view)
+	if s.Revision >= 8 {
+		c["ready"], c["blocked_by_deps"], c["waiting"] = 0, 0, 0
+	}
 	for _, t := range s.tasks {
 		if t.Status == "done" {
 			if deref(t.CompletedAt) >= weekAgo {
@@ -444,14 +471,14 @@ func (s *Server) counts() map[string]int {
 		if t.Status == "in_progress" || t.Status == "blocked" {
 			c[t.Status]++
 		}
-		if t.Due != nil && *t.Due < t0 {
-			c["overdue"]++
-		}
-		if t.Due != nil && *t.Due == t0 {
-			c["due_today"]++
-		}
 		if t.Assignee == "claude" {
 			c["claude"]++
+		}
+		if s.Revision >= 8 {
+			q := view(t)
+			c["ready"] += boolInt(idx.IsReady(q, t0))
+			c["blocked_by_deps"] += boolInt(len(idx.BlockedBy(q)) > 0)
+			c["waiting"] += boolInt(q.WaitingOn != "")
 		}
 	}
 	return c
@@ -1146,9 +1173,14 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, local bool, path 
 			return
 		}
 		t0 := s.today()
-		overdue, today := query.Today(s.tasks, view, t0, query.TodaySort)
-		counts := map[string]int{"overdue": len(overdue), "today": len(today), "total": len(overdue) + len(today)}
-		writeJSON(w, 200, map[string]any{"overdue": briefs(overdue), "today": briefs(today), "counts": counts, "date": t0})
+		v := query.Today(s.tasks, view, t0, query.TodaySort)
+		counts := map[string]int{"overdue": len(v.Overdue), "today": len(v.Today), "total": len(v.Overdue) + len(v.Today)}
+		out := map[string]any{"overdue": briefs(v.Overdue), "today": briefs(v.Today), "counts": counts, "date": t0}
+		if s.Revision >= 8 {
+			out["waiting"], out["held"] = briefs(v.Waiting), briefs(v.Held)
+			counts["waiting"], counts["held"] = len(v.Waiting), len(v.Held)
+		}
+		writeJSON(w, 200, out)
 
 	case path == "/summary" && r.Method == "GET":
 		writeJSON(w, 200, map[string]any{"counts": s.counts(), "daily": nil, "date": s.today()})
@@ -1535,8 +1567,8 @@ func (s *Server) due() map[string]any {
 	t0 := s.today()
 	week := s.Now().AddDate(0, 0, 7).Format("2006-01-02")
 	// Overdue and today are the Today view's groups, in the list's usual order.
-	overdue, today := query.Today(s.tasks, view, t0, query.DefaultSort)
-	groups := map[string][]*Task{"overdue": append([]*Task{}, overdue...), "today": append([]*Task{}, today...), "upcoming": {}, "undated": {}, "later": {}}
+	v := query.Today(s.tasks, view, t0, query.DefaultSort)
+	groups := map[string][]*Task{"overdue": append([]*Task{}, v.Overdue...), "today": append([]*Task{}, v.Today...), "upcoming": {}, "undated": {}, "later": {}}
 	for _, t := range sorted(s.tasks) {
 		if t.Status == "done" {
 			continue

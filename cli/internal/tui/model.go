@@ -47,10 +47,11 @@ var tiles = []struct {
 }
 
 // The tiles' filters, by the app's rules (see internal/query). Done this week
-// and Today are worked out in matches.
+// and Today are worked out in matches. Due today and Overdue count only what is
+// ready, as the Today view and the Mac's Dock badge do.
 var tileFilters = map[focus]query.Filter{
-	focusToday:   mustFilter(map[string]string{"status": "open", "due": "today"}),
-	focusOverdue: mustFilter(map[string]string{"due": "overdue"}),
+	focusToday:   mustFilter(map[string]string{"status": "open", "due": "today", "ready": "true"}),
+	focusOverdue: mustFilter(map[string]string{"due": "overdue", "ready": "true"}),
 	focusClaude:  mustFilter(map[string]string{"status": "open", "assignee": "claude"}),
 }
 
@@ -592,8 +593,13 @@ func (m *Model) detailChanged() tea.Cmd {
 
 func (m Model) narrow() bool { return m.width < narrowBelow }
 
-// matches says whether a task passes the tile filter and the search.
-func (m Model) matches(t *api.Task) bool {
+// index is the loaded list by id, which readiness is worked out from. A task
+// that isn't loaded is one finished long ago, which holds nothing up.
+func (m Model) index() query.Index { return query.NewIndex(m.tasks, api.Task.AsQuery) }
+
+// matches says whether a task passes the tile filter and the search. idx is
+// m.index(), worked out once for a whole pass over the list.
+func (m Model) matches(t *api.Task, idx query.Index) bool {
 	task := t.AsQuery()
 	switch m.focus {
 	case focusDone:
@@ -602,24 +608,25 @@ func (m Model) matches(t *api.Task) bool {
 			return false
 		}
 	case focusNow:
-		if !query.InToday(task, m.today) {
+		if !query.InToday(task, m.today, idx) {
 			return false
 		}
 	default:
-		if f, ok := tileFilters[m.focus]; ok && !f.Matches(task, m.today) {
+		if f, ok := tileFilters[m.focus]; ok && !f.Matches(task, m.today, idx) {
 			return false
 		}
 	}
-	return m.query == "" || mustFilter(map[string]string{"q": m.query}).Matches(task, m.today)
+	return m.query == "" || mustFilter(map[string]string{"q": m.query}).Matches(task, m.today, idx)
 }
 
 // columns is what is shown: the tasks that pass the filters, by status, in the
 // order the app sorts them, or the one `o` has picked.
 func (m Model) columns() [4][]api.Task {
 	var cols [4][]api.Task
+	idx := m.index()
 	for i := range m.tasks {
 		t := &m.tasks[i]
-		if !m.matches(t) {
+		if !m.matches(t, idx) {
 			continue
 		}
 		for c, status := range statuses {

@@ -186,3 +186,62 @@ func TestValue(t *testing.T) {
 		t.Errorf("indented for a terminal: %q", buf.String())
 	}
 }
+
+// A task with what came with API revision 8, and what the app works out about it.
+const planned = `{"id":20,"title":"Paint fence","status":"todo","priority":"medium","due":"2026-10-20","project":null,"tags":[],"assignee":"me","subtasks":[],"rev":3,
+"createdAt":"2026-10-01T08:00:00.000Z","updatedAt":"2026-10-12T08:00:00.000Z",
+"dependsOn":[18,19],"startDate":"2026-10-16","estimateMinutes":90,"waitingOn":"Dry weather","waitingSince":"2026-10-10T09:00:00.000Z","links":["https://example.com/fence","~/Notes/fence.md"],
+"blockedBy":[18],"dependents":[21],"scheduled":true,"ready":false}`
+
+func TestPlanningInRowsAndDetail(t *testing.T) {
+	task := task(t, planned)
+	var buf bytes.Buffer
+	p := printer(&buf, true)
+	p.Tasks([]api.Task{task})
+	row := escapes.ReplaceAllString(buf.String(), "")
+	for _, want := range []string{"blocked by #18", "waiting 3d", "starts Fri"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("row: no %q in %q", want, row)
+		}
+	}
+
+	// For a pipe, a row is what it always was.
+	buf.Reset()
+	printer(&buf, false).Tasks([]api.Task{task})
+	if got := buf.String(); got != "20\ttodo\tmedium\t2026-10-20\tPaint fence\n" {
+		t.Errorf("pipe row: %q", got)
+	}
+
+	buf.Reset()
+	p = printer(&buf, false)
+	p.Related = map[int]*api.Task{18: {ID: 18, Title: "Buy paint", Status: "todo"}, 19: {ID: 19, Title: "Sand fence", Status: "done"}}
+	p.Detail(&task)
+	detail := buf.String()
+	for _, want := range []string{
+		"starts 2026-10-16 (Fri) · estimate 1h30m · created",
+		"Not ready: waits on #18 Buy paint; starts Fri; waiting on Dry weather for 3d.\n",
+		"Depends on\n  [ ] #18 Buy paint  To do\n  [x] #19 Sand fence  Done\n",
+		"Needed by\n  [ ] #21\n",
+		"Links\n  https://example.com/fence\n  ~/Notes/fence.md\n",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail: no %q in\n%s", want, detail)
+		}
+	}
+
+	// A task with none of it, from an app before revision 8, says nothing about it.
+	buf.Reset()
+	old := sample(t)[1]
+	printer(&buf, false).Detail(&old)
+	if strings.Contains(buf.String(), "ready") || strings.Contains(buf.String(), "Depends") {
+		t.Errorf("an older task: %s", buf.String())
+	}
+	ready := task
+	yes := true
+	ready.Ready, ready.BlockedBy, ready.Scheduled, ready.WaitingOn = &yes, nil, false, ""
+	buf.Reset()
+	printer(&buf, false).Detail(&ready)
+	if !strings.Contains(buf.String(), "Ready to work on.\n") {
+		t.Errorf("a ready task: %s", buf.String())
+	}
+}

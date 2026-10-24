@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"todos/internal/api"
+	"todos/internal/query"
 	"todos/internal/queue"
 )
 
@@ -28,6 +29,9 @@ type Printer struct {
 	Width  int    // the terminal's width; 80 if unknown
 	Dark   bool   // the terminal has a dark background
 	Loc    *time.Location
+	// Related names the tasks a task in Detail depends on and that depend on
+	// it, by id. Those it lacks are shown by number only.
+	Related map[int]*api.Task
 }
 
 // Colors for one-off output are the terminal's own sixteen, which suit a light
@@ -187,8 +191,54 @@ func (p *Printer) dueCell(t *api.Task) string {
 	return label
 }
 
-// extras are the small things after a title: project, tags, who has it, progress.
+// WaitedFor says how long a task has been waiting: "4d", or "today" when it
+// started today (in loc).
+func WaitedFor(t *api.Task, today string, loc *time.Location) string {
+	since, err := time.Parse(time.RFC3339, t.WaitingSince)
+	t0, err2 := time.ParseInLocation("2006-01-02", today, loc)
+	if err != nil || err2 != nil {
+		return "today"
+	}
+	day := since.In(loc)
+	start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+	if days := int(t0.Sub(start).Hours()/24 + 0.5); days > 0 {
+		return fmt.Sprintf("%dd", days)
+	}
+	return "today"
+}
+
+// Held is why an open task can't be worked on yet, in a few words each, as the
+// app works it out (API revision 8): other tasks it waits on, something outside
+// the list, or a start date still to come.
+func (p *Printer) Held(t *api.Task) []string {
+	if t.Status == "done" {
+		return nil
+	}
+	var parts []string
+	if n := len(t.BlockedBy); n == 1 {
+		parts = append(parts, p.style(red, fmt.Sprintf("blocked by #%d", t.BlockedBy[0])))
+	} else if n > 1 {
+		parts = append(parts, p.style(red, fmt.Sprintf("blocked by %d", n)))
+	}
+	if t.WaitingOn != "" {
+		waited := WaitedFor(t, p.Today, p.loc())
+		label := "waiting " + waited
+		if waited == "today" {
+			label = "waiting"
+		}
+		parts = append(parts, p.style(yellow, label))
+	}
+	if t.Scheduled {
+		label, _ := DueLabel(t.StartDate, p.Today)
+		parts = append(parts, p.style(faint, "starts "+label))
+	}
+	return parts
+}
+
+// extras are the small things after a title: what holds it up, project, tags,
+// who has it, progress.
 func (p *Printer) extras(t *api.Task) string {
+	held := strings.Join(p.Held(t), " ")
 	var parts []string
 	if t.Project != "" {
 		parts = append(parts, "#"+t.Project)
@@ -206,11 +256,15 @@ func (p *Printer) extras(t *api.Task) string {
 	if t.Assignee == "claude" {
 		who := p.style(orange, "claude")
 		if out == "" {
-			return who
+			out = who
+		} else {
+			out = who + " " + out
 		}
-		return who + " " + out
 	}
-	return out
+	if held != "" && out != "" {
+		return held + " " + out
+	}
+	return held + out
 }
 
 func pad(s string, width int) string {
@@ -415,6 +469,83 @@ func Who(a api.Activity) string {
 	return who
 }
 
+// named is a task by number and, when Related has it, by title.
+func (p *Printer) named(id int) string {
+	if r := p.Related[id]; r != nil {
+		return fmt.Sprintf("#%d %s", id, oneLine(r.Title))
+	}
+	return fmt.Sprintf("#%d", id)
+}
+
+// readiness says, under the task's details, what it is waiting on and why it
+// isn't ready: only for an open task that has dependencies, a start date or
+// something it waits on, from an app that works readiness out (revision 8).
+func (p *Printer) readiness(t *api.Task) {
+	if t.Status == "done" || t.Ready == nil || (len(t.DependsOn) == 0 && len(t.Dependents) == 0 && t.StartDate == "" && t.WaitingOn == "") {
+		return
+	}
+	if *t.Ready {
+		fmt.Fprintln(p.W, p.style(green, "Ready to work on."))
+		return
+	}
+	var why []string
+	if t.Status == "blocked" {
+		why = append(why, "marked blocked")
+	}
+	if len(t.BlockedBy) > 0 {
+		names := make([]string, len(t.BlockedBy))
+		for i, id := range t.BlockedBy {
+			names[i] = p.named(id)
+		}
+		why = append(why, "waits on "+strings.Join(names, ", "))
+	}
+	if t.Scheduled {
+		label, _ := DueLabel(t.StartDate, p.Today)
+		why = append(why, "starts "+label)
+	}
+	if t.WaitingOn != "" {
+		waited := "since today"
+		if w := WaitedFor(t, p.Today, p.loc()); w != "today" {
+			waited = "for " + w
+		}
+		why = append(why, fmt.Sprintf("waiting on %s %s", oneLine(t.WaitingOn), waited))
+	}
+	fmt.Fprintln(p.W, p.style(yellow, "Not ready: "+strings.Join(why, "; ")+"."))
+}
+
+// related lists what the task depends on, what depends on it, and its links.
+func (p *Printer) related(t *api.Task) {
+	list := func(heading string, ids []int) {
+		if len(ids) == 0 {
+			return
+		}
+		fmt.Fprintln(p.W)
+		fmt.Fprintln(p.W, p.style(bold, heading))
+		for _, id := range ids {
+			mark, state := "[ ]", ""
+			if r := p.Related[id]; r != nil {
+				state = "  " + p.style(faint, StatusLabel(r.Status))
+				if r.Status == "done" {
+					mark = "[x]"
+				}
+			}
+			if p.Styled {
+				mark = map[bool]string{true: p.style(green, "✓"), false: "○"}[mark == "[x]"]
+			}
+			fmt.Fprintf(p.W, "  %s %s%s\n", mark, p.named(id), state)
+		}
+	}
+	list("Depends on", t.DependsOn)
+	list("Needed by", t.Dependents)
+	if len(t.Links) > 0 {
+		fmt.Fprintln(p.W)
+		fmt.Fprintln(p.W, p.style(bold, "Links"))
+		for _, link := range t.Links {
+			fmt.Fprintf(p.W, "  %s\n", link)
+		}
+	}
+}
+
 // Detail prints everything about one task.
 func (p *Printer) Detail(t *api.Task) {
 	w := p.W
@@ -463,12 +594,24 @@ func (p *Printer) Detail(t *api.Task) {
 		}
 		more = append(more, remind)
 	}
+	if t.StartDate != "" {
+		start := "starts " + t.StartDate
+		if label, _ := DueLabel(t.StartDate, p.Today); label != "" && label != t.StartDate && t.Scheduled {
+			start += " (" + label + ")"
+		}
+		more = append(more, start)
+	}
+	if t.EstimateMinutes > 0 {
+		more = append(more, "estimate "+query.FormatEstimate(t.EstimateMinutes))
+	}
 	more = append(more, "created "+p.When(t.CreatedAt), "updated "+p.When(t.UpdatedAt))
 	if t.CompletedAt != "" {
 		more = append(more, "completed "+p.When(t.CompletedAt))
 	}
 	more = append(more, fmt.Sprintf("rev %d", t.Rev))
 	fmt.Fprintln(w, p.style(faint, strings.Join(more, " · ")))
+	p.readiness(t)
+	p.related(t)
 
 	if strings.TrimSpace(t.Notes) != "" {
 		fmt.Fprintln(w)

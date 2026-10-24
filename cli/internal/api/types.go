@@ -16,6 +16,14 @@ const RequiredRevision = 4
 // projects and tags, `tagMode`, due tomorrow, before: and after:, and GET /today.
 const ListsRevision = 7
 
+// PlanningRevision is the API revision that added dependencies, start dates,
+// estimates, waiting and links: the fields, what is worked out from them
+// (blockedBy, dependents, scheduled, ready), /tasks/{id}/dependencies, the
+// filters ready, blockedByDeps, waiting, hasStart and start, the sort keys start
+// and waiting, `unblocked` when a task is completed, and the waiting and held
+// groups of GET /today.
+const PlanningRevision = 8
+
 type Subtask struct {
 	ID    int    `json:"id"`
 	Title string `json:"title"`
@@ -57,6 +65,20 @@ type Task struct {
 	CompletedAt string     `json:"completedAt"`
 	Activity    []Activity `json:"activity,omitempty"`
 	Comments    int        `json:"comments,omitempty"`
+
+	// Revision 8.
+	DependsOn       []int    `json:"dependsOn"`
+	StartDate       string   `json:"startDate"` // YYYY-MM-DD, or empty
+	EstimateMinutes int      `json:"estimateMinutes"`
+	WaitingOn       string   `json:"waitingOn"`
+	WaitingSince    string   `json:"waitingSince"`
+	Links           []string `json:"links"`
+	// What the app works out from the whole list when it sends a task. Ready is
+	// nil from an app older than revision 8.
+	BlockedBy  []int `json:"blockedBy"`
+	Dependents []int `json:"dependents"`
+	Scheduled  bool  `json:"scheduled"`
+	Ready      *bool `json:"ready"`
 
 	Raw json.RawMessage `json:"-"`
 }
@@ -103,6 +125,7 @@ func (t Task) AsQuery() query.Task {
 	q := query.Task{
 		ID: t.ID, Title: t.Title, Notes: t.Notes, Status: t.Status, Priority: t.Priority, Assignee: t.Assignee,
 		Due: t.Due, Project: t.Project, Tags: t.Tags, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, CompletedAt: t.CompletedAt,
+		DependsOn: t.DependsOn, StartDate: t.StartDate, WaitingOn: t.WaitingOn, WaitingSince: t.WaitingSince,
 	}
 	for _, sub := range t.Subtasks {
 		q.Subtasks = append(q.Subtasks, sub.Title)
@@ -134,6 +157,11 @@ type Counts struct {
 	DueToday   int `json:"due_today"`
 	Claude     int `json:"claude"`
 	Done7d     int `json:"done_7d"`
+	// Revision 8: open tasks that are ready, that depend on one that isn't done,
+	// and that are waiting on something outside the list.
+	Ready         int `json:"ready"`
+	BlockedByDeps int `json:"blocked_by_deps"`
+	Waiting       int `json:"waiting"`
 
 	Raw json.RawMessage `json:"-"`
 }
@@ -164,12 +192,14 @@ type TaskList struct {
 }
 
 // TaskResult is what every change answers: the task as it is now. Next is the
-// new occurrence when a repeating task was completed. Parsed is how a captured
-// line was read.
+// new occurrence when a repeating task was completed. Unblocked, when the change
+// completed it, is the tasks that depended on it and now depend on nothing
+// unfinished (revision 8). Parsed is how a captured line was read.
 type TaskResult struct {
-	Task   Task            `json:"task"`
-	Next   *Task           `json:"next"`
-	Parsed json.RawMessage `json:"parsed,omitempty"`
+	Task      Task            `json:"task"`
+	Next      *Task           `json:"next"`
+	Unblocked []Task          `json:"unblocked,omitempty"`
+	Parsed    json.RawMessage `json:"parsed,omitempty"`
 }
 
 // Parsed is how the server read a one-line entry.
@@ -189,11 +219,15 @@ type Due struct {
 	Date     string         `json:"date"`
 }
 
-// Today is what GET /today answers: open tasks overdue, then due today, each
-// most important first.
+// Today is what GET /today answers: open tasks that are ready and overdue, then
+// ready and due today, each most important first; then (revision 8) what is
+// waiting on something outside the list, longest first, and what is due now
+// but held back for not being ready.
 type Today struct {
 	Overdue []Task         `json:"overdue"`
 	Today   []Task         `json:"today"`
+	Waiting []Task         `json:"waiting"`
+	Held    []Task         `json:"held"`
 	Counts  map[string]int `json:"counts"`
 	Date    string         `json:"date"`
 }
@@ -245,4 +279,7 @@ type ListOptions struct {
 	Sort     string // "due,-priority"; empty for the usual order; revision 7
 	Limit    int
 	Offset   int
+	// Revision 8. The true-or-false ones are "true", "false" or empty.
+	Start                                   string
+	HasStart, Ready, BlockedByDeps, Waiting string
 }

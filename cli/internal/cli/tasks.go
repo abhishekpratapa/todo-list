@@ -55,6 +55,15 @@ func (a *App) result(verb string, res *api.TaskResult, many bool) error {
 	if res.Next != nil {
 		p.Note("next occurrence is #%d, due %s", res.Next.ID, res.Next.Due)
 	}
+	// The tasks that waited for this one, now with nothing unfinished to depend on.
+	for i := range res.Unblocked {
+		u := &res.Unblocked[i]
+		if u.Ready != nil && *u.Ready {
+			p.Note("now ready: #%d %s", u.ID, u.Title)
+		} else {
+			p.Note("#%d %s no longer waits on other tasks", u.ID, u.Title)
+		}
+	}
 	return nil
 }
 
@@ -128,6 +137,9 @@ func (a *App) list(ctx context.Context, o api.ListOptions, limit int) error {
 	if feature := newInLists(o, fromConfig); feature != "" && s.Info.APIVersion.Revision < api.ListsRevision {
 		return &api.VersionError{AppTooOld: true, Feature: feature, Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.ListsRevision)}
 	}
+	if feature := newInPlanning(o, sort); feature != "" && s.Info.APIVersion.Revision < api.PlanningRevision {
+		return &api.VersionError{AppTooOld: true, Feature: feature, Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.PlanningRevision)}
+	}
 	o.Limit = limit
 	found, err := s.Client.ListAll(ctx, o)
 	if err != nil {
@@ -160,6 +172,25 @@ func newInLists(o api.ListOptions, sortFromConfig bool) string {
 		return "lists of projects (--project a,b)"
 	case due == "tomorrow" || strings.HasPrefix(due, "before:") || strings.HasPrefix(due, "after:"):
 		return "--due tomorrow, before: and after:"
+	}
+	return ""
+}
+
+// newInPlanning names what a listing asks for that came with API revision 8:
+// the filters for dependencies, start dates and waiting, and the sort keys
+// start and waiting. It is empty when the listing asks for none of them.
+func newInPlanning(o api.ListOptions, sort query.Sort) string {
+	for _, k := range sort {
+		if k.Name == "start" || k.Name == "waiting" {
+			return "lists sorted by start date or by waiting (--sort " + k.Name + ")"
+		}
+	}
+	for _, f := range []struct{ value, flag string }{
+		{o.Ready, "--ready"}, {o.BlockedByDeps, "--blocked-by-deps"}, {o.Waiting, "--waiting"}, {o.HasStart, "--has-start"}, {o.Start, "--start"},
+	} {
+		if f.value != "" {
+			return "lists filtered with " + f.flag
+		}
 	}
 	return ""
 }
@@ -215,7 +246,7 @@ func (a *App) taskCommands() []*cobra.Command {
 		a.addCmd(), a.lsCmd(), a.dueCmd(), a.todayCmd(), a.showCmd(),
 		a.doneCmd(), a.statusCmd("start", "in_progress", "Started", "Move tasks to In progress"),
 		a.blockCmd(), a.statusCmd("reopen", "todo", "Reopened", "Move tasks back to To do"),
-		a.editCmd(), a.rmCmd(), a.subCmd(), a.commentCmd(), a.watchCmd(), a.claudeCmd(),
+		a.editCmd(), a.rmCmd(), a.subCmd(), a.depCmd(), a.commentCmd(), a.watchCmd(), a.claudeCmd(),
 	}
 }
 
@@ -284,7 +315,7 @@ func (a *App) addCmd() *cobra.Command {
 func (a *App) lsCmd() *cobra.Command {
 	var o api.ListOptions
 	var project string
-	var all bool
+	var all, ready, blockedByDeps, waiting, hasStart bool
 	var limit int
 	cmd := &cobra.Command{
 		Use:     "ls",
@@ -293,16 +324,21 @@ func (a *App) lsCmd() *cobra.Command {
 		Long: "List tasks: open ones unless --status or --all says otherwise. Several values\n" +
 			"for one filter, separated by commas, mean any of them; different filters must\n" +
 			"all match.\n\n" +
+			"A task is ready when every task it depends on is done, its start date has\n" +
+			"come, it isn't waiting on anything outside the list and it isn't marked\n" +
+			"blocked: --ready lists those, and --ready=false the rest. --blocked-by-deps,\n" +
+			"--waiting and --has-start take =false the same way.\n\n" +
 			"In the app's usual order (in progress, blocked, to do, done; then by priority\n" +
 			"and due date) unless --sort says otherwise: keys separated by commas, each\n" +
 			"reversed by a leading -, from default, status, priority (high first), due,\n" +
-			"created, updated, completed, title, project and id. Tasks with nothing to sort\n" +
-			"by (no due date, say) come last either way. \"sort\" in config.json sets the\n" +
-			"one used when --sort isn't given.\n\n" +
+			"start, waiting (longest first), created, updated, completed, title, project\n" +
+			"and id. Tasks with nothing to sort by (no due date, say) come last either way.\n" +
+			"\"sort\" in config.json sets the one used when --sort isn't given.\n\n" +
 			"For a pipe, each task is one line of tab-separated fields: id, status, priority,\n" +
 			"due (\"-\" if none) and title. With --json the output is the API's own:\n" +
 			"{\"tasks\": [...], \"total\": n, \"summary\": {...}, \"version\": n}.",
 		Example: "todos ls --due week\ntodos ls --sort due,-priority\ntodos ls --status blocked,in_progress\ntodos ls --tag errand,bank --tag-mode all\n" +
+			"todos ls --ready --due week\ntodos ls --waiting --sort waiting\ntodos ls --start after:2026-11-01\n" +
 			"todos ls --project work,home --priority high\ntodos ls --json | jq -r '.tasks[].title'",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -311,6 +347,16 @@ func (a *App) lsCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("project") {
 				o.Project = &project
+			}
+			// Each of these narrows the list only when given, either way.
+			for _, b := range []struct {
+				flag  string
+				value bool
+				to    *string
+			}{{"ready", ready, &o.Ready}, {"blocked-by-deps", blockedByDeps, &o.BlockedByDeps}, {"waiting", waiting, &o.Waiting}, {"has-start", hasStart, &o.HasStart}} {
+				if cmd.Flags().Changed(b.flag) {
+					*b.to = strconv.FormatBool(b.value)
+				}
 			}
 			return a.list(cmd.Context(), o, limit)
 		},
@@ -324,7 +370,12 @@ func (a *App) lsCmd() *cobra.Command {
 	f.StringVar(&o.Priority, "priority", "", "high, medium or low, separated by commas")
 	f.StringVar(&o.Assignee, "assignee", "", "me or claude")
 	f.StringVar(&o.Due, "due", "", "overdue, today, tomorrow, week, none, any, before:DATE, after:DATE, or a date (due on or before it)")
-	f.StringVarP(&o.Query, "search", "s", "", "words that must all appear in the title, notes, project, tags or subtasks")
+	f.StringVar(&o.Start, "start", "", "start date: today, tomorrow, week, none, any, before:DATE, after:DATE, or a date (starting on or before it)")
+	f.BoolVar(&ready, "ready", false, "only tasks that can be worked on now (=false: only those that can't)")
+	f.BoolVar(&blockedByDeps, "blocked-by-deps", false, "only tasks that depend on a task that isn't done")
+	f.BoolVar(&waiting, "waiting", false, "only tasks waiting on someone or something outside the list")
+	f.BoolVar(&hasStart, "has-start", false, "only tasks with a start date (=false: only those without)")
+	f.StringVarP(&o.Query, "search", "s", "", "words that must all appear in the title, notes, project, tags, subtasks or what it waits on")
 	f.StringVar(&o.Sort, "sort", "", "keys to sort by, separated by commas, such as due,-priority (- reverses one)")
 	f.IntVarP(&limit, "limit", "n", 0, "show at most this many")
 	_ = cmd.RegisterFlagCompletionFunc("status", fixed("open", "all", "todo", "in_progress", "blocked", "done"))
@@ -332,6 +383,7 @@ func (a *App) lsCmd() *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("assignee", fixed("me", "claude"))
 	_ = cmd.RegisterFlagCompletionFunc("due", fixed("overdue", "today", "tomorrow", "week", "none", "any", "before:", "after:"))
 	_ = cmd.RegisterFlagCompletionFunc("tag-mode", fixed("any", "all"))
+	_ = cmd.RegisterFlagCompletionFunc("start", fixed("today", "tomorrow", "week", "none", "any", "before:", "after:"))
 	_ = cmd.RegisterFlagCompletionFunc("sort", sortKeys)
 	return cmd
 }
@@ -370,11 +422,13 @@ func (a *App) todayCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "today",
 		Short: "What needs doing today: overdue, then due today",
-		Long: "Open tasks that are overdue, then the ones due today, each most important first\n" +
-			"and then oldest first: the app's Today view. Between them they are what the\n" +
-			"Mac's Dock badge counts.\n\n" +
+		Long: "Open tasks that are ready and overdue, then the ones ready and due today, each\n" +
+			"most important first and then oldest first: the app's Today view. Between them\n" +
+			"they are what the Mac's Dock badge counts. Then what is waiting on someone or\n" +
+			"something outside the list, longest first, and a line naming what is due now\n" +
+			"but not ready (it depends on unfinished tasks, or is marked blocked).\n\n" +
 			"With --json the output is the API's own: {\"overdue\": [...], \"today\": [...],\n" +
-			"\"counts\": {\"overdue\": n, \"today\": n, \"total\": n}, \"date\": \"YYYY-MM-DD\"}.",
+			"\"waiting\": [...], \"held\": [...], \"counts\": {...}, \"date\": \"YYYY-MM-DD\"}.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := a.connect(cmd.Context())
@@ -390,7 +444,15 @@ func (a *App) todayCmd() *cobra.Command {
 				return p.Value(raw)
 			}
 			p.Today = today.Date
-			groups(p, []taskGroup{{"Overdue", today.Overdue}, {"Today", today.Today}})
+			groups(p, []taskGroup{{"Overdue", today.Overdue}, {"Today", today.Today}, {"Waiting on", today.Waiting}})
+			if len(today.Held) > 0 && p.Styled {
+				names := make([]string, len(today.Held))
+				for i, t := range today.Held {
+					names[i] = fmt.Sprintf("#%d %s", t.ID, t.Title)
+				}
+				p.Blank()
+				p.Note("Due now but not ready: %s", strings.Join(names, ", "))
+			}
 			return nil
 		},
 	}
@@ -421,7 +483,7 @@ func (a *App) showCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:               "show <task>",
 		Short:             "Show one task in full",
-		Long:              "Show one task: its fields, notes, subtasks, comments and history.\n\nWith --json: {\"task\": {...}}.",
+		Long:              "Show one task: its fields, whether it is ready, what it depends on and what\ndepends on it, its links, notes, subtasks, comments and history.\n\nWith --json: {\"task\": {...}}.",
 		Args:              exactly(1, "which task?"),
 		ValidArgsFunction: a.taskArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -443,6 +505,15 @@ func (a *App) showCmd() *cobra.Command {
 				return p.Value(map[string]any{"task": t})
 			}
 			p.Today = a.today(ctx, s)
+			// The tasks it depends on and that depend on it, to name them.
+			if len(t.DependsOn) > 0 || len(t.Dependents) > 0 {
+				if all, err := s.Client.ListAll(ctx, api.ListOptions{Status: "all"}); err == nil {
+					p.Related = map[int]*api.Task{}
+					for i := range all.Tasks {
+						p.Related[all.Tasks[i].ID] = &all.Tasks[i]
+					}
+				}
+			}
 			p.Detail(t)
 			return nil
 		},
@@ -538,6 +609,8 @@ func (a *App) blockCmd() *cobra.Command {
 func (a *App) editCmd() *cobra.Command {
 	var rf revFlags
 	var title, notes, due, priority, project, tags, assignee, repeat, remind, status string
+	var start, estimate, waitingOn, dependsOn string
+	var links []string
 	var editor bool
 	cmd := &cobra.Command{
 		Use:   "edit <task>",
@@ -551,8 +624,14 @@ func (a *App) editCmd() *cobra.Command {
 			"The change is based on the task as it is when the command runs. If someone else\n" +
 			"changes the same fields at that moment, nothing is overwritten and the command\n" +
 			"exits 4. --rev N makes that stricter (only if the task is still at revision N);\n" +
-			"--force overwrites regardless.",
-		Example:           "todos edit 12 --due fri --priority high\ntodos edit 12 --tags errand,bank --project personal\ntodos edit 12 --notes - < notes.md",
+			"--force overwrites regardless.\n\n" +
+			"--start is the day work can begin, in --due's forms; the task isn't ready before\n" +
+			"then. --estimate takes 15m, 1h30m, 0.5d (a day is 8 hours). --waiting-on names\n" +
+			"someone or something outside the list the task waits for. --depends-on replaces\n" +
+			"what it depends on (task numbers, separated by commas); `todos dep` adds or\n" +
+			"removes one. --link replaces its links, and can be given more than once.",
+		Example: "todos edit 12 --due fri --priority high\ntodos edit 12 --tags errand,bank --project personal\ntodos edit 12 --notes - < notes.md\n" +
+			"todos edit 12 --start mon --estimate 1h30m\ntodos edit 12 --waiting-on \"Raguram's reply\"\ntodos edit 12 --depends-on 9,10 --link https://example.com/spec",
 		Args:              exactly(1, "which task?"),
 		ValidArgsFunction: a.taskArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -567,6 +646,48 @@ func (a *App) editCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("remind") {
 				fields["remindAt"] = remind
+			}
+			// What came with API revision 8. Empty clears each.
+			planning := false
+			for flag, set := range map[string]func(){
+				"start":      func() { fields["startDate"] = start },
+				"estimate":   func() { fields["estimate"] = estimate },
+				"waiting-on": func() { fields["waitingOn"] = waitingOn },
+				"link": func() {
+					list := []string{}
+					for _, l := range links {
+						if l = strings.TrimSpace(l); l != "" {
+							list = append(list, l)
+						}
+					}
+					fields["links"] = list
+				},
+			} {
+				if cmd.Flags().Changed(flag) {
+					set()
+					planning = true
+				}
+			}
+			if cmd.Flags().Changed("depends-on") {
+				ids := []int{}
+				for _, part := range strings.Split(dependsOn, ",") {
+					if part = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "#")); part == "" {
+						continue
+					}
+					id, err := strconv.Atoi(part)
+					if err != nil || id <= 0 {
+						return usagef("--depends-on takes task numbers separated by commas, such as 9,10, not %q", part)
+					}
+					ids = append(ids, id)
+				}
+				fields["dependsOn"] = ids
+				planning = true
+			}
+			if estimate != "" {
+				// Checked here by the app's own rules, so a typo is said before anything is sent.
+				if _, err := query.ParseEstimate(estimate); err != nil {
+					return usagef("--estimate: %v", err)
+				}
 			}
 			if cmd.Flags().Changed("tags") {
 				list := []string{}
@@ -592,6 +713,11 @@ func (a *App) editCmd() *cobra.Command {
 					return usagef("--editor and --notes both set the notes: use one")
 				}
 				return a.each(cmd.Context(), args, "Updated", func(s *Session, id int) (*api.TaskResult, error) {
+					if planning {
+						if err := needsPlanning(s, planningEdits); err != nil {
+							return nil, err
+						}
+					}
 					if len(fields) > 0 {
 						if _, err := patch(cmd.Context(), s.Client, id, fields, rf.rev, rf.force); err != nil {
 							return nil, err
@@ -604,6 +730,11 @@ func (a *App) editCmd() *cobra.Command {
 				return usagef("nothing to change: say what with flags such as --title, --due or --priority (see `todos edit --help`)")
 			}
 			return a.each(cmd.Context(), args, "Updated", func(s *Session, id int) (*api.TaskResult, error) {
+				if planning {
+					if err := needsPlanning(s, planningEdits); err != nil {
+						return nil, err
+					}
+				}
 				return patch(cmd.Context(), s.Client, id, fields, rf.rev, rf.force)
 			})
 		},
@@ -620,6 +751,11 @@ func (a *App) editCmd() *cobra.Command {
 	f.StringVar(&repeat, "repeat", "", "daily, weekdays, weekly, biweekly, monthly, yearly; \"\" stops it")
 	f.StringVar(&remind, "remind", "", "reminder time: \"tomorrow 9am\", \"fri 14:30\", +2h; \"\" clears it")
 	f.StringVar(&status, "status", "", "todo, in_progress, blocked or done")
+	f.StringVar(&start, "start", "", "start date, in --due's forms; \"\" clears it")
+	f.StringVar(&estimate, "estimate", "", "how long it should take: 15m, 1h30m, 0.5d; \"\" clears it")
+	f.StringVar(&waitingOn, "waiting-on", "", "someone or something outside the list it waits for; \"\" clears it")
+	f.StringVar(&dependsOn, "depends-on", "", "task numbers it waits on, separated by commas, replacing the ones it has; \"\" clears them")
+	f.StringArrayVar(&links, "link", nil, "a URL or a path to a file, replacing its links (give it again for more); \"\" clears them")
 	_ = cmd.RegisterFlagCompletionFunc("priority", fixed("high", "medium", "low"))
 	_ = cmd.RegisterFlagCompletionFunc("assignee", fixed("me", "claude"))
 	_ = cmd.RegisterFlagCompletionFunc("status", fixed("todo", "in_progress", "blocked", "done"))
@@ -748,6 +884,74 @@ func (a *App) subCmd() *cobra.Command {
 						}
 					}
 					return res, nil
+				})
+			},
+		})
+	}
+	return cmd
+}
+
+// What `todos edit` changes that came with API revision 8, for the refusal an older app gets.
+const planningEdits = "start dates, estimates, waiting, dependencies and links (--start, --estimate, --waiting-on, --depends-on, --link)"
+
+// needsPlanning refuses what came with API revision 8 when the app is older.
+func needsPlanning(s *Session, feature string) error {
+	if s.Info.APIVersion.Revision < api.PlanningRevision {
+		return &api.VersionError{AppTooOld: true, Feature: feature, Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.PlanningRevision)}
+	}
+	return nil
+}
+
+func (a *App) depCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "dep",
+		Aliases: []string{"deps"},
+		Short:   "Add and remove what a task depends on",
+		Long: "A task that depends on others isn't ready until each of them is done. Tasks\n" +
+			"are named by number or by words from their title. A dependency that would make\n" +
+			"a loop (one task waiting, however indirectly, on itself) is refused.\n" +
+			"`todos show` lists what a task depends on and what depends on it.",
+		Example: "todos dep add 12 9\ntodos dep add 12 \"buy paint\" 10\ntodos dep rm 12 9",
+		Args:    noArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	for _, op := range []struct {
+		name, short string
+		do          func(ctx context.Context, c *api.Client, id int, deps []int) (*api.TaskResult, error)
+	}{
+		{"add", "Make a task depend on others", func(ctx context.Context, c *api.Client, id int, deps []int) (*api.TaskResult, error) {
+			return c.AddDependencies(ctx, id, deps)
+		}},
+		{"rm", "Make a task no longer depend on others", func(ctx context.Context, c *api.Client, id int, deps []int) (res *api.TaskResult, err error) {
+			for _, dep := range deps {
+				if res, err = c.RemoveDependency(ctx, id, dep); err != nil {
+					return nil, err
+				}
+			}
+			return res, nil
+		}},
+	} {
+		cmd.AddCommand(&cobra.Command{
+			Use:               op.name + " <task> <depends-on>...",
+			Short:             op.short,
+			Args:              atLeast(2, "which task, and which tasks it depends on?"),
+			ValidArgsFunction: a.taskArgs,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				ctx := cmd.Context()
+				return a.each(ctx, args[:1], "Updated", func(s *Session, id int) (*api.TaskResult, error) {
+					if err := needsPlanning(s, "dependencies (todos dep)"); err != nil {
+						return nil, err
+					}
+					// Work out every task first, so a mistyped one changes nothing.
+					deps := make([]int, 0, len(args)-1)
+					for _, ref := range args[1:] {
+						dep, err := a.taskID(ctx, s, ref)
+						if err != nil {
+							return nil, err
+						}
+						deps = append(deps, dep)
+					}
+					return op.do(ctx, s.Client, id, deps)
 				})
 			},
 		})

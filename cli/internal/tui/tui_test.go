@@ -45,8 +45,10 @@ func sample(t testing.TB) loadedMsg {
 		task(t, `{"id":33,"title":"Pair the iPhone","status":"done","priority":"medium","due":null,"project":"todos","tags":[],"assignee":"claude","subtasks":[],"completedAt":"2026-10-10T17:30:00.000Z","rev":5}`),
 		task(t, `{"id":12,"title":"Old finished thing","status":"done","priority":"low","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"completedAt":"2026-09-20T08:00:00.000Z","rev":2}`),
 	}
+	// As the app counts them: 29 is overdue but marked blocked, so it isn't ready
+	// and isn't counted as overdue.
 	return loadedMsg{tasks: tasks, today: "2026-10-13", version: 57,
-		counts: api.Counts{Open: 7, InProgress: 2, Blocked: 1, Overdue: 2, DueToday: 2, Claude: 1, Done7d: 2}}
+		counts: api.Counts{Open: 7, InProgress: 2, Blocked: 1, Overdue: 1, DueToday: 2, Claude: 1, Done7d: 2}}
 }
 
 // full is task 41 as GET /tasks/41 gives it, with its history.
@@ -262,7 +264,7 @@ func TestTilesFilter(t *testing.T) {
 		return strings.Join(ids, " ")
 	}
 	tilesLine := func(m Model) string { return strings.Split(plain(m), "\n")[0] }
-	if got := tilesLine(m); got != " Open 7   Due today 2   Overdue 2   With Claude 1   Done this week 2   Today 4 " {
+	if got := tilesLine(m); got != " Open 7   Due today 2   Overdue 1   With Claude 1   Done this week 2   Today 3 " {
 		t.Errorf("tiles: %q", got)
 	}
 	for _, c := range []struct {
@@ -270,15 +272,15 @@ func TestTilesFilter(t *testing.T) {
 		want string
 	}{
 		{nil, "41 44 42 43 38 35 29 40 33 12"},
-		{[]string{"tab"}, "42 38"},       // due today
-		{[]string{"tab"}, "44 29"},       // overdue
-		{[]string{"tab"}, "38"},          // with Claude
-		{[]string{"tab"}, "40 33"},       // done this week: not the one from September
-		{[]string{"tab"}, "44 42 38 29"}, // today: overdue and due today, as the Dock counts them
+		{[]string{"tab"}, "42 38"},    // due today
+		{[]string{"tab"}, "44"},       // overdue, and ready: not 29, which is marked blocked
+		{[]string{"tab"}, "38"},       // with Claude
+		{[]string{"tab"}, "40 33"},    // done this week: not the one from September
+		{[]string{"tab"}, "44 42 38"}, // today: what is ready and overdue or due today, as the Dock counts them
 		{[]string{"tab"}, "41 44 42 43 38 35 29 40 33 12"},
-		{[]string{"shift+tab"}, "44 42 38 29"},
-		{[]string{"3"}, "44 29"},
-		{[]string{"6"}, "44 42 38 29"},
+		{[]string{"shift+tab"}, "44 42 38"},
+		{[]string{"3"}, "44"},
+		{[]string{"6"}, "44 42 38"},
 		{[]string{"1"}, "41 44 42 43 38 35 29 40 33 12"},
 		{[]string{"2", "esc"}, "41 44 42 43 38 35 29 40 33 12"},
 	} {
@@ -608,5 +610,21 @@ func TestAnySizeIsDrawnCleanly(t *testing.T) {
 	}
 	if tiny := plain(send(m, tea.WindowSizeMsg{Width: 20, Height: 5})); !strings.Contains(tiny, "The window is too") {
 		t.Errorf("a tiny window: %q", tiny)
+	}
+}
+
+func TestCardsSayWhatHoldsATaskUp(t *testing.T) {
+	loaded := sample(t)
+	loaded.tasks = append(loaded.tasks,
+		task(t, `{"id":50,"title":"Paint fence","status":"todo","priority":"medium","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"rev":1,"dependsOn":[41],"blockedBy":[41],"ready":false}`),
+		task(t, `{"id":51,"title":"Cancel subscription","status":"todo","priority":"medium","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"rev":1,"waitingOn":"Their reply","waitingSince":"2026-10-10T09:00:00.000Z","ready":false}`),
+		task(t, `{"id":52,"title":"Plan trip","status":"todo","priority":"medium","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"rev":1,"startDate":"2026-10-16","scheduled":true,"ready":false}`),
+	)
+	m := send(New(context.Background(), options()), tea.WindowSizeMsg{Width: 120, Height: 40}, loaded, stateMsg{Connected: true})
+	shown := plain(m)
+	for _, want := range []string{"blocked by #41", "waiting 3d", "starts Fri"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("no %q on the board:\n%s", want, shown)
+		}
 	}
 }
