@@ -4,6 +4,9 @@
 //
 // Known, intended differences:
 //   - todos carry a new `rev` field (ignored in the comparison);
+//   - todos carry the fields schema 2 added, at their empty values, the data
+//     file says `schema: 2`, summaries have three more counts and a change answers
+//     `unblocked` too (each checked, then set aside: see withoutPlanning);
 //   - a request relayed by a proxy is refused (tested separately below);
 //   - GET /health, which was a 404 like any unknown page, is the health check
 //     (tested in socket.test.js).
@@ -15,7 +18,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { boot, send, tmp } from './support/helpers.js';
+import { boot, send, tmp, withoutPlanning } from './support/helpers.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hasBaseline = (() => {
@@ -171,7 +174,7 @@ for (const [name, options] of [['no remote-access state at all (npm start)', { r
     try {
       const actual = await exercise(s.port, process.env.TODO_DATA_FILE);
       assert.equal(actual.length, expected.length);
-      for (let i = 0; i < expected.length; i++) assert.deepEqual(actual[i], expected[i], `difference at: ${expected[i][0]}`);
+      for (let i = 0; i < expected.length; i++) assert.deepEqual(withoutPlanning(actual[i]), expected[i], `difference at: ${expected[i][0]}`);
     } finally {
       s.close();
     }

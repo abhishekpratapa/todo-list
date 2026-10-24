@@ -7,7 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SORT, selectTasks, sortTasks, todayView } from './query.js';
+import {
+  DEFAULT_SORT, QueryError, addDays as dayAfter, blockedBy, formatEstimate, isReady, isWaiting, parseEstimate,
+  selectTasks, sortTasks, taskIndex, todayView, withReadiness,
+} from './query.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -25,6 +28,15 @@ export const PORT = Number(process.env.TODO_PORT || 7420);
 export const DASHBOARD_URL = `http://127.0.0.1:${PORT}`;
 
 const LOCK_DIR = `${DATA_FILE}.lock`;
+
+// The data file's shape. 2 added dependencies, start dates, estimates, waiting and
+// links. Each of their fields has an empty default that load() fills in, so an
+// older file needs no change to be read, and an older copy of this code (an MCP
+// server that a Claude session started before the update) keeps the new fields
+// when it writes. Still, the first time the newer shape is written, the file as it
+// was is kept beside it, and never overwritten.
+export const SCHEMA = 2;
+export const BACKUP_FILE = path.join(path.dirname(DATA_FILE), `${path.basename(DATA_FILE, '.json')}.backup-before-dependencies.json`);
 const LOCK_STALE_MS = 10_000;
 const LOCK_TIMEOUT_MS = 5_000;
 
@@ -70,7 +82,17 @@ export function load() {
     t.remindAt ??= null;
     t.remindedAt ??= null;
     t.rev ??= 1;
+    t.dependsOn ??= [];
+    t.startDate ??= null;
+    t.estimateMinutes ??= null;
+    t.waitingOn ??= null;
+    t.waitingSince ??= null;
+    t.links ??= [];
   }
+  // A todo deleted by an older copy of this code is still named by the ones that
+  // depended on it. It holds nothing up, and is gone from them at the next write.
+  const ids = new Set(db.todos.map((t) => t.id));
+  for (const t of db.todos) if (t.dependsOn.some((id) => !ids.has(id))) t.dependsOn = t.dependsOn.filter((id) => ids.has(id));
   return db;
 }
 
@@ -126,6 +148,13 @@ class Unchanged {
   }
 }
 
+// Before the first write in the current shape: a copy of the file as it was.
+function migrate(db) {
+  if ((db.schema ?? 1) >= SCHEMA) return;
+  if (fs.existsSync(DATA_FILE) && !fs.existsSync(BACKUP_FILE)) fs.copyFileSync(DATA_FILE, BACKUP_FILE);
+  db.schema = SCHEMA;
+}
+
 // Run fn(db) under the lock and persist the result. If fn throws, nothing is written.
 export function mutate(fn) {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
@@ -134,6 +163,7 @@ export function mutate(fn) {
     const db = load();
     const result = fn(db);
     if (result instanceof Unchanged) return result.value;
+    migrate(db);
     db.version += 1;
     db.updatedAt = now();
     const tmp = `${DATA_FILE}.${process.pid}.tmp`;
@@ -246,7 +276,8 @@ function addDays(n) {
 
 // Accepts YYYY-MM-DD, today, tomorrow, yesterday, +3d, +2w, "in 3 days", "in 2 weeks",
 // "next week", a weekday name ("fri", "next friday"), or a month and day ("oct 20").
-export function parseDue(value) {
+// `what` names the date in the error: the due date, or the start date.
+export function parseDue(value, what = 'due date') {
   if (value === null || value === undefined) return null;
   const v = String(value).trim().toLowerCase();
   if (v === '' || v === 'none' || v === 'null') return null;
@@ -271,7 +302,7 @@ export function parseDue(value) {
   }
   const monthDay = parseMonthDay(v);
   if (monthDay) return monthDay;
-  throw new TodoError(`Unrecognized due date "${value}". Use YYYY-MM-DD, today, tomorrow, +3d, a weekday name, or a date like "oct 20".`);
+  throw new TodoError(`Unrecognized ${what} "${value}". Use YYYY-MM-DD, today, tomorrow, +3d, a weekday name, or a date like "oct 20".`);
 }
 
 function parseYmd(s) {
@@ -388,6 +419,49 @@ function cleanSubtaskTitles(list) {
   return list.map((s) => cleanText(s && typeof s === 'object' ? s.title : s).slice(0, 300)).filter(Boolean);
 }
 
+// Todo ids: a list (12, "12" or "#12"), or text with commas. Nothing is no ids.
+// Whether they name todos is checked against the list (see checkDependencies).
+function cleanIds(v, field) {
+  if (v === null || v === undefined) return [];
+  const list = Array.isArray(v) ? v : String(v).split(',').filter((s) => s.trim());
+  return [...new Set(list.map((x) => {
+    const s = String(x).trim().replace(/^#/, '');
+    if (!/^\d+$/.test(s)) throw new TodoError(`Invalid ${field} "${x}". Expected todo ids, like 12 or #12.`);
+    return Number(s);
+  }))];
+}
+
+function cleanEstimate(v) {
+  try {
+    return parseEstimate(v);
+  } catch (e) {
+    throw e instanceof QueryError ? new TodoError(e.message) : e;
+  }
+}
+
+// A link is a URL (http, https, mailto or file) or a path to a file, from / or ~.
+function isLink(s) {
+  if (/^[/~]/.test(s)) return !/[\r\n]/.test(s);
+  if (!/^(https?|mailto|file):/i.test(s) || /\s/.test(s)) return false;
+  try {
+    return !!new URL(s);
+  } catch {
+    return false;
+  }
+}
+
+function cleanLinks(v) {
+  if (v === null || v === undefined) return [];
+  const list = [...new Set((Array.isArray(v) ? v : [v]).map(cleanText).filter(Boolean))];
+  const bad = list.find((link) => link.length > 2000 || !isLink(link));
+  if (bad !== undefined) throw new TodoError(`"${bad.slice(0, 100)}" isn't a link. Use a URL that starts with https://, http://, mailto: or file://, or a path to a file that starts with / or ~.`);
+  if (list.length > 50) throw new TodoError('A todo can have at most 50 links.');
+  return list;
+}
+
+// The value of whichever of two names for a field the input uses.
+const either = (input, a, b) => (a in input ? input[a] : input[b]);
+
 // Normalizes the user-editable fields of a todo. Unknown keys are ignored.
 function cleanFields(input) {
   const out = {};
@@ -405,7 +479,71 @@ function cleanFields(input) {
   if ('tags' in input) out.tags = cleanTags(input.tags);
   if ('repeat' in input) out.repeat = cleanRepeat(input.repeat);
   if ('remindAt' in input || 'remind_at' in input) out.remindAt = parseRemind(input.remindAt ?? input.remind_at);
+  if ('dependsOn' in input || 'depends_on' in input) out.dependsOn = cleanIds(either(input, 'dependsOn', 'depends_on'), 'depends_on');
+  if ('startDate' in input || 'start_date' in input) out.startDate = parseDue(either(input, 'startDate', 'start_date'), 'start date');
+  if ('estimate' in input) out.estimateMinutes = cleanEstimate(input.estimate);
+  else if ('estimateMinutes' in input) {
+    const v = input.estimateMinutes;
+    if (v !== null && !Number.isInteger(v)) throw new TodoError('estimateMinutes must be a whole number of minutes, or null.');
+    out.estimateMinutes = cleanEstimate(v);
+  }
+  if ('waitingOn' in input || 'waiting_on' in input) out.waitingOn = cleanText(either(input, 'waitingOn', 'waiting_on')).slice(0, 300) || null;
+  if ('links' in input) out.links = cleanLinks(input.links);
   return out;
+}
+
+// Whether a todo's dates make sense together.
+function checkDates(todo) {
+  if (todo.startDate && todo.due && todo.startDate > todo.due) {
+    throw new TodoError(`The start date (${todo.startDate}) is after the due date (${todo.due}). A todo can't start after it is due: change one of them.`);
+  }
+}
+
+// The chain of dependencies that leads from todo `from` to todo `to`, as ids
+// ([from, ..., to]), or null if none does.
+function chain(index, from, to) {
+  const seen = new Set();
+  const walk = (id) => {
+    if (id === to) return [id];
+    if (seen.has(id)) return null;
+    seen.add(id);
+    for (const next of index.get(id)?.dependsOn || []) {
+      const rest = walk(next);
+      if (rest) return [id, ...rest];
+    }
+    return null;
+  };
+  return walk(from);
+}
+
+// Checks that `todo` can depend on each of `ids`: each is a todo, not this one, and
+// none of them already depends on this one, directly or through others. That would
+// be a loop in which each waits for the other and none can ever be ready.
+function checkDependencies(db, todo, ids) {
+  const index = taskIndex(db.todos);
+  for (const id of ids) {
+    if (id === todo.id) throw new TodoError(`#${todo.id} can't depend on itself.`);
+    if (!index.has(id)) throw new TodoError(`Can't depend on #${id}: there is no todo #${id}.`);
+    const loop = chain(index, id, todo.id);
+    if (loop) {
+      throw new TodoError(`Can't make #${todo.id} depend on #${id}: #${id} already depends on #${todo.id} (${loop.map((n) => `#${n}`).join(' → ')}), so that would be a loop.`);
+    }
+  }
+}
+
+// "#7 "Buy paint"", or "#7" for a todo that is no longer there.
+function named(db, id) {
+  const t = db.todos.find((x) => x.id === id);
+  return t ? `#${id} "${t.title}"` : `#${id}`;
+}
+
+function describeDependencies(db, from, to) {
+  const added = to.filter((id) => !from.includes(id));
+  const removed = from.filter((id) => !to.includes(id));
+  return [
+    added.length && `now depends on ${added.map((id) => named(db, id)).join(', ')}`,
+    removed.length && `no longer depends on ${removed.map((id) => named(db, id)).join(', ')}`,
+  ].filter(Boolean);
 }
 
 function findIn(db, id) {
@@ -463,6 +601,12 @@ export function createTodo(input, by, { via, key } = {}) {
       repeat: null,
       remindAt: null,
       remindedAt: null,
+      dependsOn: [],
+      startDate: null,
+      estimateMinutes: null,
+      waitingOn: null,
+      waitingSince: null,
+      links: [],
       rev: 1,
       createdBy: by,
       createdAt: ts,
@@ -472,6 +616,9 @@ export function createTodo(input, by, { via, key } = {}) {
       ...fields,
     };
     if (todo.status === 'done') todo.completedAt = ts;
+    if (todo.waitingOn) todo.waitingSince = ts;
+    checkDependencies(db, todo, todo.dependsOn);
+    checkDates(todo);
     const comment = cleanText(input.comment);
     if (comment) todo.activity.push(entry(ts, by, 'comment', comment, via, key));
     db.todos.push(todo);
@@ -488,8 +635,31 @@ function describeChange(key, from, to) {
     case 'assignee': return `assigned to ${to === 'me' ? 'you' : 'Claude'}`;
     case 'repeat': return to ? `set to repeat ${REPEAT_LABELS[to]}` : 'stopped repeating';
     case 'remindAt': return to ? `set a reminder for ${localStamp(to)}` : 'cleared the reminder';
+    case 'startDate': return to ? `set the start date to ${to}` : 'cleared the start date';
+    case 'estimateMinutes': return to ? `set the estimate to ${formatEstimate(to)}` : 'cleared the estimate';
+    case 'waitingOn': return !to ? `stopped waiting on ${from}` : from ? `now waiting on ${to}` : `waiting on ${to}`;
+    case 'links': {
+      const added = to.filter((l) => !from.includes(l));
+      const removed = from.filter((l) => !to.includes(l));
+      if (!added.length && !removed.length) return 'reordered links';
+      const list = (links) => links.join(', ');
+      return [added.length && `added link${added.length > 1 ? 's' : ''} ${list(added)}`, removed.length && `removed link${removed.length > 1 ? 's' : ''} ${list(removed)}`].filter(Boolean).join(' · ');
+    }
     default: return to === null ? `cleared ${key}` : `set ${key} to ${to}`;
   }
+}
+
+// The dependencies a patch leaves a todo with: dependsOn replaces the list, then
+// add_depends_on and remove_depends_on (ids) add to it and take from it.
+function dependenciesAfter(todo, fields, ops) {
+  let ids = 'dependsOn' in fields ? fields.dependsOn : todo.dependsOn;
+  if (ops.add) ids = [...new Set([...ids, ...ops.add])];
+  if (ops.remove) {
+    const missing = ops.remove.find((id) => !ids.includes(id));
+    if (missing !== undefined) throw new TodoError(`#${todo.id} doesn't depend on #${missing}, so there is nothing to remove.`);
+    ids = ids.filter((id) => !ops.remove.includes(id));
+  }
+  return ids;
 }
 
 // Subtask edits, applied inside a mutation. Keys on the patch:
@@ -533,13 +703,15 @@ function applySubtaskOps(todo, patch, changes) {
 
 // Creates the next occurrence of a repeating todo that was just completed. The
 // completed one stops repeating (it stays in Done as history); the copy carries
-// the repeat forward with a fresh checklist and a shifted reminder.
+// the repeat forward with a fresh checklist, and its reminder and start date move
+// as far as its due date did. It keeps the estimate and the links, and starts
+// out depending on nothing and waiting on nothing.
 function spawnNext(db, todo, ts, by, via) {
   const due = nextDue(todo.due, todo.repeat);
+  const days = Math.round((parseYmd(due) - parseYmd(todo.due || today())) / 864e5);
   let remindAt = null;
   if (todo.remindAt) {
     const shifted = new Date(todo.remindAt);
-    const days = Math.round((parseYmd(due) - parseYmd(todo.due || today())) / 864e5);
     shifted.setDate(shifted.getDate() + days);
     if (shifted.getTime() > Date.now()) remindAt = shifted.toISOString();
   }
@@ -551,6 +723,10 @@ function spawnNext(db, todo, ts, by, via) {
     subtasks: todo.subtasks.map((s) => ({ ...s, done: false })),
     remindAt,
     remindedAt: null,
+    dependsOn: [],
+    startDate: todo.startDate ? dayAfter(todo.startDate, days) : null,
+    waitingOn: null,
+    waitingSince: null,
     rev: 1,
     createdAt: ts,
     updatedAt: ts,
@@ -562,7 +738,12 @@ function spawnNext(db, todo, ts, by, via) {
   return next;
 }
 
-// Returns { todo, next }: `next` is the new occurrence when completing a repeating todo, else null.
+// Returns { todo, next, unblocked }: `next` is the new occurrence when completing a
+// repeating todo, else null. `unblocked` lists the open todos that were waiting for
+// this one to be done and now depend on nothing unfinished (whether they are ready
+// also depends on their start date, waiting and status: see isReady in query.js).
+// Besides the fields, the patch can carry subtask edits (see applySubtaskOps) and
+// add_depends_on / remove_depends_on: ids to add to the dependencies, or take away.
 // Options: `ifRev` refuses the write (ConflictError) unless the todo is still at that
 // revision; `via` labels the activity entries with a device or client name; `key`
 // makes the call safe to repeat (a second call with the same key changes nothing,
@@ -570,20 +751,31 @@ function spawnNext(db, todo, ts, by, via) {
 export function updateTodo(id, patch, by, { ifRev, via, key } = {}) {
   const fields = cleanFields(patch);
   const comment = cleanText(patch.comment);
+  const ops = {
+    add: 'add_depends_on' in patch ? cleanIds(patch.add_depends_on, 'add_depends_on') : null,
+    remove: 'remove_depends_on' in patch ? cleanIds(patch.remove_depends_on, 'remove_depends_on') : null,
+  };
   return mutate((db) => {
     const todo = findIn(db, id);
-    if (alreadyDone(todo, key)) return new Unchanged({ todo, next: null });
+    if (alreadyDone(todo, key)) return new Unchanged({ todo, next: null, unblocked: [] });
     checkRev(todo, ifRev);
     const ts = now();
     const changes = [];
     const becameDone = fields.status === 'done' && todo.status !== 'done';
+    const dependsOn = dependenciesAfter(todo, fields, ops);
+    checkDependencies(db, todo, dependsOn.filter((d) => !todo.dependsOn.includes(d)));
+    changes.push(...describeDependencies(db, todo.dependsOn, dependsOn));
+    todo.dependsOn = dependsOn;
+    delete fields.dependsOn;
     for (const [key, value] of Object.entries(fields)) {
       if (JSON.stringify(todo[key]) === JSON.stringify(value)) continue;
       changes.push(describeChange(key, todo[key], value));
       if (key === 'status') todo.completedAt = value === 'done' ? ts : null;
       if (key === 'remindAt') todo.remindedAt = null;
+      if (key === 'waitingOn' && !(value && todo.waitingOn)) todo.waitingSince = value ? ts : null; // a new wait starts now; rewording one doesn't
       todo[key] = value;
     }
+    checkDates(todo);
     applySubtaskOps(todo, patch, changes);
     let next = null;
     if (becameDone && todo.repeat) {
@@ -596,7 +788,12 @@ export function updateTodo(id, patch, by, { ifRev, via, key } = {}) {
       todo.updatedAt = ts;
       todo.rev += 1;
     }
-    return { todo, next };
+    let unblocked = [];
+    if (becameDone) {
+      const index = taskIndex(db.todos);
+      unblocked = db.todos.filter((t) => t.status !== 'done' && t.dependsOn.includes(todo.id) && !blockedBy(t, index).length);
+    }
+    return { todo, next, unblocked };
   });
 }
 
@@ -615,11 +812,20 @@ export function markReminded(ids) {
   });
 }
 
-export function deleteTodo(id, { ifRev } = {}) {
+// Todos that depended on the deleted one no longer do, and say so in their
+// activity, credited to `by` (and `via`) as the deletion was.
+export function deleteTodo(id, { ifRev, by = 'me', via } = {}) {
   return mutate((db) => {
     const todo = findIn(db, id);
     checkRev(todo, ifRev);
     db.todos = db.todos.filter((t) => t !== todo);
+    const ts = now();
+    for (const t of db.todos.filter((x) => x.dependsOn.includes(todo.id))) {
+      t.dependsOn = t.dependsOn.filter((d) => d !== todo.id);
+      t.activity.push(entry(ts, by, 'event', `no longer depends on #${todo.id} "${todo.title}", which was deleted`, via));
+      t.updatedAt = ts;
+      t.rev += 1;
+    }
     return todo;
   });
 }
@@ -629,11 +835,14 @@ export function deleteTodo(id, { ifRev } = {}) {
 // What to list and in what order is decided in query.js, the same rules the
 // dashboard and the API use.
 // filters: { status: 'open'|'all'|'done'|<status>|[statuses], project, tag, tagMode, priority,
-//            assignee, query, due, overdue, sort, limit }
+//            assignee, query, due, overdue, start, hasStart, ready, blockedByDeps, waiting, sort, limit }
 // project, tag and priority take one value or a list, any of which will do. A
 // project of "" is no filter at all, as it always was here; in a list, it is no project.
+// hasStart and blockedByDeps can also be given as has_start and blocked_by_deps.
+// Each todo comes with what is worked out about it (see withReadiness in query.js).
 export function listTodos(filters = {}) {
   const db = load();
+  const t0 = today();
   const s = filters.status ?? 'open';
   const status = s === 'all' || s === 'open' ? s : (Array.isArray(s) ? s : [s]).map((x) => oneOf('status', x, STATUSES));
   const several = (v) => (Array.isArray(v) ? v : String(v).split(','));
@@ -646,9 +855,23 @@ export function listTodos(filters = {}) {
     assignee: filters.assignee ? oneOf('assignee', filters.assignee, ASSIGNEES) : null,
     q: filters.query,
     due: filters.due || (filters.overdue ? 'overdue' : null),
+    start: filters.start,
+    hasStart: filters.hasStart ?? filters.has_start,
+    ready: filters.ready,
+    blockedByDeps: filters.blockedByDeps ?? filters.blocked_by_deps,
+    waiting: filters.waiting,
   };
-  const list = selectTasks(db.todos, { filter, sort: filters.sort }, today());
+  const list = selectTasks(withReadiness(db.todos, t0), { filter, sort: filters.sort }, t0);
   return { todos: filters.limit ? list.slice(0, Number(filters.limit)) : list, total: list.length, summary: summarize(db.todos) };
+}
+
+// Every todo, or one, with what is worked out about it (see withReadiness in query.js).
+export const todosWithReadiness = (todos = load().todos) => withReadiness(todos, today());
+
+export function todoWithReadiness(id) {
+  const todos = load().todos;
+  const n = findIn({ todos }, id).id;
+  return todosWithReadiness(todos).find((t) => t.id === n);
 }
 
 // Open todos grouped by when they are due. The menu bar item shows the first four
@@ -670,10 +893,11 @@ export function dueGroups(todos) {
 }
 
 // What the daily summary notification says: { title, body, tasks }, or null when
-// nothing is due today or overdue.
+// nothing is due today or overdue. Like the Today view, it counts only what is ready.
 export function dailySummary(todos) {
   const t0 = today();
-  const tasks = todos.filter((t) => t.status !== 'done' && t.due && t.due <= t0);
+  const index = taskIndex(todos);
+  const tasks = todos.filter((t) => t.status !== 'done' && t.due && t.due <= t0 && isReady(t, index, t0));
   if (!tasks.length) return null;
   const overdue = tasks.filter((t) => t.due < t0).length;
   const dueToday = tasks.length - overdue;
@@ -683,11 +907,15 @@ export function dailySummary(todos) {
 }
 
 // The tiles' counts. Overdue and due today are the Today view's two groups, so
-// the Dock badge and the menu bar count exactly what that view lists.
+// the Dock badge and the menu bar count exactly what that view lists: only what is
+// ready. `blocked` counts the status; blocked_by_deps the open todos that depend on
+// one that isn't done.
 export function summarize(todos) {
+  const t0 = today();
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const open = todos.filter((t) => t.status !== 'done');
-  const now = todayView(todos, today());
+  const now = todayView(todos, t0);
+  const index = taskIndex(todos);
   return {
     open: open.length,
     in_progress: open.filter((t) => t.status === 'in_progress').length,
@@ -696,5 +924,8 @@ export function summarize(todos) {
     due_today: now.today.length,
     claude: open.filter((t) => t.assignee === 'claude').length,
     done_7d: todos.filter((t) => t.status === 'done' && t.completedAt >= weekAgo).length,
+    ready: open.filter((t) => isReady(t, index, t0)).length,
+    blocked_by_deps: open.filter((t) => blockedBy(t, index).length).length,
+    waiting: open.filter(isWaiting).length,
   };
 }

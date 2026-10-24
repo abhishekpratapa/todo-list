@@ -17,6 +17,16 @@
 //     todo_today. todo_list takes more arguments (sort, due, lists of projects,
 //     tags and priorities) and says so; every argument it took means what it did,
 //     and every other tool it had is described and behaves exactly as before.
+//   - Every task has the fields schema 2 added (dependsOn, startDate,
+//     estimateMinutes, waitingOn, waitingSince, links), at their empty values,
+//     since these tasks use none of them; the data file says `schema: 2`; and
+//     every summary has three more counts (ready, blocked_by_deps, waiting).
+//     Each is checked and then set aside by withoutPlanning() below. A change
+//     answers `unblocked` beside `todo` and `next`: here always an empty list.
+//   - A task marked blocked isn't ready, and the Today view, and so the overdue
+//     and due-today counts, the 9 AM summary and GET /api/v1/due's first two
+//     groups, list only what is ready. Task 5 starts out blocked and overdue, so
+//     while it is, each of those leaves it out (see notCountingTask5 below).
 // What is new (GET /health, GET /api/v1/info, the socket and its routes,
 // everything under /api/v1/habits and /api/habits, and the habit tools) is
 // tested in socket.test.js, claude-session.test.js, habits-api.test.js,
@@ -29,10 +39,11 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import readline from 'node:readline';
 import test, { after, before } from 'node:test';
-import { OWNER, PHONE_IP, TAILNET, send, socketDir, tmp } from './support/helpers.js';
+import { OWNER, PHONE_IP, TAILNET, send, socketDir, tmp, withoutPlanning } from './support/helpers.js';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const BASELINE = 'v1.6.1';
@@ -313,13 +324,41 @@ async function walk(s, requests, pagesAs) {
   return out;
 }
 
+// 1.6.1's answer as it would be without task 5 counted as overdue: what this
+// version answers while task 5 is still marked blocked (see the note at the top).
+function notCountingTask5(was) {
+  const out = structuredClone(was);
+  const isTask5 = (t) => t.id === 5;
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    if ('open' in v && 'done_7d' in v) v.overdue -= 1; // a summary
+    if (Array.isArray(v.overdue) && v.counts) { // GET /api/v1/due
+      assert.ok(v.overdue.some(isTask5));
+      v.overdue = v.overdue.filter((t) => !isTask5(t));
+      v.counts.overdue -= 1;
+    }
+    if (v.daily?.tasks) { // GET /api/v1/summary: the 9 AM summary, as the 1.6.1 code words it
+      v.daily.tasks = v.daily.tasks.filter((t) => !isTask5(t));
+      const late = v.daily.tasks.filter((t) => t.due < v.date).length;
+      const due = v.daily.tasks.length - late;
+      v.daily.title = [due && `${due} due today`, late && `${late} overdue`].filter(Boolean).join(' · ');
+      v.daily.body = v.daily.tasks.map((t) => t.title).join(', ');
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(out);
+  return out;
+}
+
 function same(actual, expected, differences = {}) {
   assert.equal(actual.length, expected.length);
   for (let i = 0; i < expected.length; i++) {
-    const [label, now] = actual[i];
+    const label = actual[i][0];
+    const now = withoutPlanning(actual[i][1]);
     const [, was] = expected[i];
     if (differences[label]) differences[label](now, was);
-    else assert.deepEqual(now, was, `difference at: ${label}`);
+    else if (!isDeepStrictEqual(now, was)) assert.deepEqual(now, notCountingTask5(was), `difference at: ${label}`);
   }
 }
 
@@ -459,11 +498,21 @@ test('the MCP server says and does what 1.6.1\'s did', { skip }, async () => {
       assert.ok(after.result.tools.length > had + 1 && after.result.tools.slice(had + 1).every((t) => t.name.startsWith('habit_')), 'and after it, only habit tools');
     },
   };
+  // todo_list's summary line, while task 5 is marked blocked: one fewer overdue
+  // (and none said at all when that leaves none).
+  const oneLessOverdue = (text) => text.replace(/ · (\d+) overdue/, (_, n) => (n === '1' ? '' : ` · ${n - 1} overdue`));
+  for (const n of [3, 4, 12]) { // the todo_list calls
+    differences[n] = (after, earlier) => {
+      const [line, ...rest] = earlier.result.content[0].text.split('\n');
+      assert.match(line, / overdue /);
+      assert.deepEqual(after, { ...earlier, result: { ...earlier.result, content: [{ type: 'text', text: [oneLessOverdue(line), ...rest].join('\n') }] } });
+    };
+  }
   for (let i = 0; i < was.answers.length; i++) {
     const { id } = was.answers[i];
     if (differences[id]) differences[id](now.answers[i], was.answers[i]);
     else assert.deepEqual(now.answers[i], was.answers[i], `answer to request ${id}`);
   }
-  assert.deepEqual(now.data, was.data, 'and the list ends up the same');
+  assert.deepEqual(withoutPlanning(now.data), was.data, 'and the list ends up the same');
   assert.ok(was.answers.some((a) => a.result?.isError) && was.answers.some((a) => a.error), 'failures were exercised too');
 });

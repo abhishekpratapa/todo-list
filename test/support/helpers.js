@@ -3,6 +3,7 @@
 // the command-line client would over the local socket. Nothing here touches the
 // real data file, the real port or the real socket.
 
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -159,4 +160,43 @@ export async function boot({ enabled = true, requireOwner = true, handoff = null
   }
 
   return { remote, tokenFile, port, localHost, local, tailnet, sock, socketPath, server, signIn, bearer, appCookie, stream, close: () => server.close() };
+}
+
+// For the tests that compare answers with an older version's (unchanged.test.js,
+// off-mode.test.js): an answer without what schema 2 added, for tasks that use
+// none of it. The stored fields, and what /api/v1 works out about each task, are
+// checked to be at their empty values and taken out, along with the summaries'
+// new counts, the data file's schema and the empty `unblocked` of a change.
+const PLANNING = { dependsOn: [], startDate: null, estimateMinutes: null, waitingOn: null, waitingSince: null, links: [] };
+const WORKED_OUT = { blockedBy: [], dependents: [], scheduled: false };
+const NEW_COUNTS = ['ready', 'blocked_by_deps', 'waiting'];
+export function withoutPlanning(value) {
+  if (Array.isArray(value)) return value.map(withoutPlanning);
+  if (!value || typeof value !== 'object') return value;
+  const out = { ...value };
+  const drop = (defaults) => {
+    for (const [key, empty] of Object.entries(defaults)) {
+      assert.deepEqual(out[key], empty, key);
+      delete out[key];
+    }
+  };
+  if ('title' in out && 'activity' in out || 'comments' in out && 'subtasks' in out) drop(PLANNING);
+  if ('blockedBy' in out) {
+    drop(WORKED_OUT);
+    assert.equal(typeof out.ready, 'boolean');
+    delete out.ready;
+  }
+  if ('open' in out && 'done_7d' in out) {
+    for (const key of NEW_COUNTS) assert.ok(Number.isInteger(out[key]), key);
+    for (const key of NEW_COUNTS) delete out[key];
+  }
+  if ('todos' in out && 'nextId' in out) {
+    assert.equal(out.schema, 2);
+    delete out.schema;
+  }
+  if (('todo' in out || 'task' in out) && 'next' in out && 'unblocked' in out) {
+    assert.deepEqual(out.unblocked, []);
+    delete out.unblocked;
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, withoutPlanning(v)]));
 }

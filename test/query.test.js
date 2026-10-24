@@ -9,7 +9,9 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { boot } from './support/helpers.js';
 
-const { QueryError, SORT_KEYS, parseFilter, parseSort, selectTasks, sortTasks, todayView } = await import('../src/query.js');
+const {
+  QueryError, SORT_KEYS, formatEstimate, matches, parseEstimate, parseFilter, parseSort, selectTasks, sortTasks, taskIndex, todayView, withReadiness,
+} = await import('../src/query.js');
 const REPO = path.resolve(import.meta.dirname, '..');
 const QUERY_FILE = path.join(REPO, 'src', 'query.js');
 
@@ -31,12 +33,49 @@ test('the shared cases', async (t) => {
       assert.equal(c.error, undefined, 'an error is "sort" or "filter"');
       if (c.view === 'today') {
         const view = todayView(tasks, today);
-        return assert.deepEqual({ overdue: ids(view.overdue), today: ids(view.today) }, c.expect);
+        return assert.deepEqual({ overdue: ids(view.overdue), today: ids(view.today), waiting: ids(view.waiting), held: ids(view.held) }, c.expect);
       }
       assert.equal(c.view, undefined, 'the only view is "today"');
+      if (c.readiness) {
+        const worked = new Map(withReadiness(tasks, today).map((t) => [String(t.id), t]));
+        for (const [id, want] of Object.entries(c.readiness)) {
+          const { blockedBy, dependents, scheduled, ready } = worked.get(id);
+          assert.deepEqual({ blockedBy, dependents, scheduled, ready }, want, `#${id}`);
+        }
+        return;
+      }
       assert.deepEqual(ids(selectTasks(tasks, { filter: c.filter, sort: c.sort }, today)), c.expect);
     });
   }
+});
+
+test('the shared estimates', () => {
+  for (const { text, minutes, error } of fixture.estimates) {
+    if (error) assert.throws(() => parseEstimate(text), QueryError, JSON.stringify(text));
+    else assert.equal(parseEstimate(text), minutes, JSON.stringify(text));
+  }
+  for (const { minutes, text } of fixture.formats) {
+    assert.equal(formatEstimate(minutes), text, String(minutes));
+    assert.equal(parseEstimate(text), minutes, `${text} reads back`);
+  }
+});
+
+test('an estimate can also be a number of minutes, as the API takes it', () => {
+  assert.equal(parseEstimate(90), 90);
+  assert.equal(parseEstimate(89.6), 90);
+  assert.equal(parseEstimate(null), null);
+  for (const bad of [0, -5, Infinity, NaN]) assert.throws(() => parseEstimate(bad), QueryError, String(bad));
+  assert.throws(() => parseEstimate('90'), /Expected a duration like 15m, 1h, 1h30m, 1\.5h or 0\.5d \(a day is 8 hours\)/);
+});
+
+test('ready and blockedByDeps are worked out from the whole list, so matches() needs it', () => {
+  const tasks = sets.planning;
+  for (const filter of [{ ready: 'true' }, { blockedByDeps: 'false' }]) {
+    assert.throws(() => matches(tasks[1], parseFilter(filter), fixture.today), /needs the task index/);
+  }
+  assert.equal(matches(tasks[1], parseFilter({ ready: 'false' }), fixture.today, taskIndex(tasks)), true);
+  // Nothing else needs it.
+  assert.equal(matches(tasks[1], parseFilter({ waiting: 'false', hasStart: 'false', start: 'none' }), fixture.today), true);
 });
 
 // ---------- the default order is the one there always was ----------

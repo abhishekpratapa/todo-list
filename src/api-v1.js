@@ -129,7 +129,7 @@ function wholeNumber(q, name, fallback, max) {
 
 // The filters and sort are query.js's, read as text. Each filter is left out
 // when it isn't given, except status, which is "open" unless it says otherwise.
-const FILTERS = ['priority', 'assignee', 'project', 'tag', 'tagMode', 'due', 'q'];
+const FILTERS = ['priority', 'assignee', 'project', 'tag', 'tagMode', 'due', 'start', 'hasStart', 'ready', 'blockedByDeps', 'waiting', 'q'];
 
 function listTasks(q) {
   const limit = wholeNumber(q, 'limit', 200, 500);

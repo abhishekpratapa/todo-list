@@ -232,7 +232,7 @@ test('sort, and filters that take several values', async () => {
     assert.equal(res.body.error.code, 'invalid', bad);
   }
   const refused = await api('GET', '/tasks?sort=dew');
-  assert.match(refused.body.error.message, /Unknown sort key "dew"\. Sort by any of: default, status, priority, due, created, updated, completed, title, project, id\./);
+  assert.match(refused.body.error.message, /Unknown sort key "dew"\. Sort by any of: default, status, priority, due, start, waiting, created, updated, completed, title, project, id\./);
 });
 
 test('today: what is overdue, then what is due today, each most important first', async () => {
@@ -240,7 +240,8 @@ test('today: what is overdue, then what is due today, each most important first'
   const tag = `t${Date.now()}`;
   const late = await mk({ title: 'Late, and low', tags: [tag], priority: 'low', due: day(-1) });
   const later = await mk({ title: 'Late, and high', tags: [tag], priority: 'high', due: day(-1) });
-  const oldest = await mk({ title: 'Late the longest', tags: [tag], priority: 'high', due: day(-5), status: 'blocked' });
+  const oldest = await mk({ title: 'Late the longest', tags: [tag], priority: 'high', due: day(-5), status: 'in_progress' });
+  const stuck = await mk({ title: 'Late, but marked blocked', tags: [tag], priority: 'high', due: day(-3), status: 'blocked' });
   const busy = await mk({ title: 'Today, under way', tags: [tag], due: day(0), status: 'in_progress' });
   const urgent = await mk({ title: 'Today, high', tags: [tag], priority: 'high', due: day(0) });
   await mk({ title: 'Finished late', tags: [tag], due: day(-2), status: 'done' });
@@ -250,7 +251,8 @@ test('today: what is overdue, then what is due today, each most important first'
   assert.equal(res.status, 200);
   assert.deepEqual(Object.keys(res.body), ['overdue', 'today', 'counts', 'date']);
   const mine = (list) => list.filter((t) => t.tags.includes(tag)).map((t) => t.id);
-  assert.deepEqual(mine(res.body.overdue), [oldest.id, later.id, late.id], 'by priority, then oldest first, whatever the status');
+  assert.deepEqual(mine(res.body.overdue), [oldest.id, later.id, late.id], 'by priority, then oldest first, whatever the status, as long as it is ready');
+  assert.ok(!mine(res.body.overdue).includes(stuck.id), 'a task marked blocked isn\'t ready');
   assert.deepEqual(mine(res.body.today), [urgent.id, busy.id]);
   assert.equal(res.body.date, store.today());
   assert.equal('activity' in res.body.today[0], false, 'tasks in the same shape as /due');
@@ -267,7 +269,7 @@ test('today: what is overdue, then what is due today, each most important first'
 
   // Built from the same filters and sort as the list itself.
   for (const name of ['overdue', 'today']) {
-    const listed = await api('GET', `/tasks?due=${name}&sort=priority,due&limit=500`);
+    const listed = await api('GET', `/tasks?due=${name}&ready=true&sort=priority,due&limit=500`);
     assert.deepEqual(res.body[name].map(id), listed.body.tasks.map(id), name);
   }
 });

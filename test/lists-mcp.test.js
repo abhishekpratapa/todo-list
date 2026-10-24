@@ -77,7 +77,7 @@ test('Claude is told to start with todo_today when asked what to do today', asyn
   const list = result.tools.find((t) => t.name === 'todo_list');
   for (const name of ['sort', 'due', 'priority', 'tag_mode']) assert.ok(list.inputSchema.properties[name], name);
   assert.deepEqual(list.inputSchema.properties.project.type, ['string', 'array']);
-  assert.match(list.inputSchema.properties.sort.description, /default, status, priority, due, created, updated, completed, title, project, id/);
+  assert.match(list.inputSchema.properties.sort.description, /default, status, priority, due, start, waiting, created, updated, completed, title, project, id/);
 });
 
 test('todo_list sorts, and takes several projects, tags and priorities', async () => {
