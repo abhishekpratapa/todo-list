@@ -303,7 +303,7 @@ todos dep add 12 "buy paint"
 todos ls --ready --due week
 ```
 
-An estimate is `15m`, `1h`, `1h30m` or `0.5d` (a day is 8 hours), checked before anything is sent. `--link` replaces the links and can be given more than once; `--link ""` clears them, and an empty value clears each of the others. A dependency that would make a loop is refused with the app's message, which names the chain. These need API revision 8 on the Mac; with an older one, they are refused with exit code 8.
+An estimate is `15m`, `1h`, `1h30m` or `0.5d` (a day is 8 hours), checked before anything is sent. `--link` replaces the links and can be given more than once; `--link ""` clears them, and an empty value clears each of the others. A dependency that would make a loop is refused with the app's message, which names the chain. These need Todos 1.9 or later on the Mac (API revision 8); with an older one, they are refused with exit code 8.
 
 ### Habits
 

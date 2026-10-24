@@ -38,7 +38,7 @@ import {
 //      list from another Mac is credited with what it does.
 //   7  Todos 1.8. Sorting and more filters on GET /tasks: `sort`, lists of projects and tags, `tagMode`,
 //      and due tomorrow, before: and after:. GET /today.
-//   8  Dependencies, start dates, estimates, waiting and links: the fields on every task, with what is
+//   8  Todos 1.9. Dependencies, start dates, estimates, waiting and links: the fields on every task, with what is
 //      worked out from them (blockedBy, dependents, scheduled, ready); /tasks/{id}/dependencies; the
 //      filters ready, blockedByDeps, waiting, hasStart and start; the sort keys start and waiting;
 //      `unblocked` when a task is completed; the waiting and held groups in GET /today.
