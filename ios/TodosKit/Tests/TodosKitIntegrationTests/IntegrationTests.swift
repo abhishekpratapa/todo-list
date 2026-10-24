@@ -67,6 +67,31 @@ struct IntegrationTests {
         await #expect(throws: HubError.notFound(message: "No todo with id #\(created.id)")) { try await phone.task(created.id) }
     }
 
+    @Test("dependencies, a start date, an estimate, waiting and links: set from the phone, cleared, and refused as the Mac refuses them")
+    func planning() async throws {
+        let paint = try hub.macCreate(["title": "Buy paint"])
+        let fence = try await phone.capture("Paint fence").task
+        let set = try await phone.update(fence.id, rev: fence.rev, TaskPatch(
+            dependsOn: [paint.id], startDate: .set(Day("2027-01-10")!), estimate: .set(90), waitingOn: .set("Dry weather"), links: ["https://example.com/fence", "~/Notes/fence.md"]
+        )).task
+        #expect(set.dependsOn == [paint.id] && set.startDate == Day("2027-01-10") && set.estimateMinutes == 90)
+        #expect(set.waitingOn == "Dry weather" && set.waitingSince != nil && set.links == ["https://example.com/fence", "~/Notes/fence.md"])
+
+        // A loop is refused with the Mac's own words, and nothing changes.
+        await #expect(throws: HubError.self) { try await phone.update(paint.id, rev: paint.rev, TaskPatch(dependsOn: [fence.id])) }
+        #expect(try await phone.task(paint.id).dependsOn.isEmpty)
+
+        // Readiness worked out here agrees with the Mac's.
+        let list = try await phone.allTasks().tasks
+        let index = TaskIndex(list)
+        let mine = list.first { $0.id == fence.id }!
+        #expect(index.blockedBy(mine) == [paint.id] && !index.isReady(mine, today: Day("2027-01-11")!))
+
+        let cleared = try await phone.update(fence.id, rev: set.rev, TaskPatch(dependsOn: [], startDate: .clear, estimate: .clear, waitingOn: .clear, links: [])).task
+        #expect(cleared.dependsOn.isEmpty && cleared.startDate == nil && cleared.estimateMinutes == nil && cleared.links.isEmpty)
+        #expect(cleared.waitingOn == nil && cleared.waitingSince == nil)
+    }
+
     @Test("the whole list arrives in the Mac's order, a page at a time, with its version")
     func listing() async throws {
         try hub.macCreate(["title": "Low", "priority": "low"])

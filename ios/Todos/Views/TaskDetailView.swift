@@ -33,6 +33,8 @@ private struct TaskDetailForm: View {
     @State private var renamedTitle = ""
     @State private var confirmingDelete = false
     @State private var showingHistory = false
+    @State private var choosingDependency = false
+    @State private var newLink = ""
     @FocusState private var commentFocused: Bool
 
     private func update(_ patch: TaskPatch) {
@@ -79,6 +81,14 @@ private struct TaskDetailForm: View {
                 }
             }
 
+            if let notReady {
+                Section {
+                    Label(notReady, systemImage: "hourglass")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                }
+            }
+
             Section {
                 OptionalDateRow(title: "Due Date", symbol: "calendar", date: task.due?.date(), components: .date, initial: { Date() }) { date in
                     update(TaskPatch(due: Clearable(date.map { Day($0) })))
@@ -119,6 +129,9 @@ private struct TaskDetailForm: View {
                 }
             }
 
+            plan
+            dependencies
+            links
             notes
             subtasks
             comments
@@ -154,6 +167,9 @@ private struct TaskDetailForm: View {
         .sheet(isPresented: $editingNotes) {
             NotesEditor(notes: task.notes) { update(TaskPatch(notes: $0)) }
         }
+        .sheet(isPresented: $choosingDependency) {
+            DependencyPicker(task: task) { id in update(TaskPatch(dependsOn: task.dependsOn + [id])) }
+        }
         .alert("Rename Subtask", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { subtask in
             TextField("Title", text: $renamedTitle)
             Button("Save") {
@@ -162,6 +178,190 @@ private struct TaskDetailForm: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    // MARK: Readiness, start date, estimate and waiting
+
+    /// Why an open task can't be worked on yet, when something other than its status
+    /// says so (the status already says when it is marked blocked).
+    private var notReady: String? {
+        guard task.status.isOpen else { return nil }
+        let today = Day.today()
+        let blockers = model.taskIndex.blockedBy(task)
+        var reasons: [String] = []
+        if !blockers.isEmpty {
+            let names = blockers.map { id in model.task(id).map { "#\(id) \($0.title)" } ?? "#\(id)" }
+            reasons.append("waits on " + names.formatted(.list(type: .and)))
+        }
+        if task.isScheduled(today: today), let start = task.startDate { reasons.append("starts \(start.label(relativeTo: today).lowercased())") }
+        if let waitingOn = task.waitingOn { reasons.append("waiting on \(waitingOn) \(waitedText)") }
+        return reasons.isEmpty ? nil : "Not ready yet: \(reasons.joined(separator: "; "))."
+    }
+
+    /// "for 3 days, since Oct 21", or "since today".
+    private var waitedText: String {
+        let days = TaskSpeech.daysWaiting(task, today: .today())
+        guard days > 0, let since = task.waitingSince else { return "since today" }
+        return "for \(days) day\(days == 1 ? "" : "s"), since \(since.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    @ViewBuilder
+    private var plan: some View {
+        if model.planningSupported {
+            Section {
+                OptionalDateRow(title: "Starts", symbol: "clock", date: task.startDate?.date(), components: .date, initial: { Date() }) { date in
+                    let start = date.map { Day($0) }
+                    // Checked here too, so the Mac doesn't have to turn it down later.
+                    if let start, let due = task.due, start > due {
+                        model.notice = AppModel.Notice(text: "A task can’t start after it is due. Change the due date first.", isError: true)
+                    } else {
+                        update(TaskPatch(startDate: Clearable(start)))
+                    }
+                }
+                LabeledContent {
+                    CommitField(prompt: "None", value: task.estimateMinutes.map(Estimate.format) ?? "", autocapitalization: .never) { text in
+                        do {
+                            update(TaskPatch(estimate: Clearable(try Estimate.parse(text))))
+                        } catch {
+                            model.notice = AppModel.Notice(text: "\(error)", isError: true)
+                        }
+                    }
+                    .multilineTextAlignment(.trailing)
+                } label: {
+                    Label("Estimate", systemImage: "timer")
+                }
+                LabeledContent {
+                    CommitField(prompt: "Nobody", value: task.waitingOn ?? "") { text in
+                        update(TaskPatch(waitingOn: text.isEmpty ? .clear : .set(text)))
+                    }
+                    .multilineTextAlignment(.trailing)
+                } label: {
+                    Label("Waiting On", systemImage: "hourglass")
+                }
+            } footer: {
+                if task.waitingOn != nil {
+                    Text("Waiting \(waitedText).")
+                } else {
+                    Text("Estimates are like 45m, 1h30m or 0.5d (a day is 8 hours).")
+                }
+            }
+        } else if task.startDate != nil || task.estimateMinutes != nil || task.waitingOn != nil {
+            Section {
+                if let start = task.startDate { LabeledContent("Starts", value: start.label(relativeTo: .today())) }
+                if let minutes = task.estimateMinutes { LabeledContent("Estimate", value: Estimate.format(minutes)) }
+                if let waitingOn = task.waitingOn { LabeledContent("Waiting On", value: waitingOn) }
+            }
+        }
+    }
+
+    // MARK: Dependencies
+
+    /// A task this one is tied to, which opens when tapped.
+    @ViewBuilder
+    private func related(_ id: Int) -> some View {
+        if let other = model.task(id) {
+            NavigationLink(value: id) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: other.status.symbol).foregroundStyle(other.status.tint)
+                    Text(other.title)
+                        .strikethrough(other.status == .done)
+                        .foregroundStyle(other.status == .done ? .secondary : .primary)
+                    Spacer(minLength: 8)
+                    Text(verbatim: "#\(id)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel("\(other.title), \(other.status.label)")
+        } else {
+            Text(verbatim: "#\(id)").foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var dependencies: some View {
+        let dependents = model.taskIndex.dependents[task.id] ?? []
+        if model.planningSupported || !task.dependsOn.isEmpty {
+            Section {
+                ForEach(task.dependsOn, id: \.self) { id in
+                    related(id)
+                        .swipeActions(edge: .trailing) {
+                            if model.planningSupported {
+                                Button(role: .destructive) { update(TaskPatch(dependsOn: task.dependsOn.filter { $0 != id })) } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
+                        }
+                }
+                if model.planningSupported {
+                    Button { choosingDependency = true } label: { Label("Add a Task It Waits On", systemImage: "plus") }
+                }
+            } header: {
+                Text("Depends On")
+            } footer: {
+                if !task.dependsOn.isEmpty { Text("It is ready once each of these is done.") }
+            }
+        }
+        if !dependents.isEmpty {
+            Section {
+                ForEach(dependents, id: \.self) { related($0) }
+            } header: {
+                Text("Needed By")
+            }
+        }
+    }
+
+    // MARK: Links
+
+    @ViewBuilder
+    private var links: some View {
+        if model.planningSupported || !task.links.isEmpty {
+            Section {
+                ForEach(task.links, id: \.self) { link in
+                    Group {
+                        if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                            Link(destination: url) { Label(link, systemImage: "link").lineLimit(1).truncationMode(.middle) }
+                        } else {
+                            // A path to a file on the Mac: something to copy, not to open here.
+                            Label(link, systemImage: "doc")
+                                .font(.footnote.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .contextMenu { Button { UIPasteboard.general.string = link } label: { Label("Copy", systemImage: "doc.on.doc") } }
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if model.planningSupported {
+                            Button(role: .destructive) { update(TaskPatch(links: task.links.filter { $0 != link })) } label: { Label("Remove", systemImage: "trash") }
+                        }
+                    }
+                }
+                if model.planningSupported {
+                    HStack {
+                        Image(systemName: "plus").foregroundStyle(.secondary)
+                        TextField("Add a link, or a file path from / or ~", text: $newLink)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit(addLink)
+                    }
+                }
+            } header: {
+                Text("Links")
+            }
+        }
+    }
+
+    private func addLink() {
+        let link = newLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty else { return }
+        // The Mac takes URLs (http, https, mailto, file) and paths from / or ~.
+        guard link.hasPrefix("/") || link.hasPrefix("~") || link.range(of: #"^(https?|mailto|file):\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+            model.notice = AppModel.Notice(text: "That isn’t a link. Use a URL that starts with https://, or a file path that starts with / or ~.", isError: true)
+            return
+        }
+        newLink = ""
+        if !task.links.contains(link) { update(TaskPatch(links: task.links + [link])) }
     }
 
     // MARK: Notes
@@ -305,6 +505,55 @@ private struct TaskDetailForm: View {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
             }
+        }
+    }
+}
+
+/// Picks a task for this one to wait on: an open task other than itself, one it doesn't
+/// already wait on, and none that already waits on it (that would be a loop).
+private struct DependencyPicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var task: TodoTask
+    var onPick: (Int) -> Void
+    @State private var search = ""
+
+    private var candidates: [TodoTask] {
+        let dependents = model.taskIndex.dependents
+        var waitingOnIt = Set<Int>()
+        var queue = [task.id]
+        while let id = queue.popLast() {
+            for next in dependents[id] ?? [] where waitingOnIt.insert(next).inserted { queue.append(next) }
+        }
+        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
+        return model.tasks.inListOrder().filter { other in
+            other.status.isOpen && other.id != task.id && !task.dependsOn.contains(other.id) && !waitingOnIt.contains(other.id)
+                && words.allSatisfy { other.title.lowercased().contains($0) || "#\(other.id)" == $0 }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(candidates) { other in
+                Button {
+                    onPick(other.id)
+                    dismiss()
+                } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: other.status.symbol).foregroundStyle(other.status.tint)
+                        Text(other.title).foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text(verbatim: "#\(other.id)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .overlay {
+                if candidates.isEmpty { ContentUnavailableView.search(text: search) }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
+            .navigationTitle("Waits On")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }

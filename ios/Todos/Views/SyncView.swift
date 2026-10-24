@@ -270,6 +270,11 @@ enum FieldText {
         case .project: return patch.project?.value ?? "No project"
         case .repeats: return patch.repeats?.value?.label ?? "Never"
         case .remindAt: return patch.remindAt?.value.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "No reminder"
+        case .dependsOn: return patch.dependsOn.flatMap { $0.isEmpty ? nil : $0.map { "#\($0)" }.joined(separator: ", ") } ?? "Nothing"
+        case .startDate: return patch.startDate?.value.map { $0.date().formatted(date: .abbreviated, time: .omitted) } ?? "No start date"
+        case .estimate: return patch.estimate?.value.map(Estimate.format) ?? "No estimate"
+        case .waitingOn: return patch.waitingOn?.value ?? "Not waiting"
+        case .links: return patch.links.flatMap { $0.isEmpty ? nil : $0.joined(separator: "\n") } ?? "No links"
         }
     }
 }

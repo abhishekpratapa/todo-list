@@ -114,11 +114,24 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
     public var activity: [ActivityEntry]?
     /// How many comments there are. Only in lists.
     public var comments: Int?
+    /// The tasks this one waits on: it isn't ready until each is done. From API revision 8,
+    /// like the four fields after it; a Mac before that sends none of them.
+    public var dependsOn: [Int]
+    /// The day work can start. Until then the task is scheduled, not ready.
+    public var startDate: Day?
+    /// How long it should take, in minutes (see Estimate).
+    public var estimateMinutes: Int?
+    /// Someone or something outside the list the task waits for, and since when.
+    public var waitingOn: String?
+    public var waitingSince: Date?
+    /// URLs, and paths to files on the Mac.
+    public var links: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, rev, title, notes, status, priority, due, project, tags, assignee, subtasks
         case repeats = "repeat"
         case remindAt, remindedAt, createdBy, createdAt, updatedAt, completedAt, activity, comments
+        case dependsOn, startDate, estimateMinutes, waitingOn, waitingSince, links
     }
 
     public init(
@@ -126,7 +139,8 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         due: Day? = nil, project: String? = nil, tags: [String] = [], assignee: TaskAssignee = .me, subtasks: [Subtask] = [],
         repeats: TaskRepeat? = nil, remindAt: Date? = nil, remindedAt: Date? = nil, createdBy: String = "me",
         createdAt: Date = Date(timeIntervalSince1970: 0), updatedAt: Date = Date(timeIntervalSince1970: 0), completedAt: Date? = nil,
-        activity: [ActivityEntry]? = nil, comments: Int? = nil
+        activity: [ActivityEntry]? = nil, comments: Int? = nil, dependsOn: [Int] = [], startDate: Day? = nil, estimateMinutes: Int? = nil,
+        waitingOn: String? = nil, waitingSince: Date? = nil, links: [String] = []
     ) {
         self.id = id
         self.rev = rev
@@ -148,6 +162,44 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         self.completedAt = completedAt
         self.activity = activity
         self.comments = comments
+        self.dependsOn = dependsOn
+        self.startDate = startDate
+        self.estimateMinutes = estimateMinutes
+        self.waitingOn = waitingOn
+        self.waitingSince = waitingSince
+        self.links = links
+    }
+
+    // Written out so the fields that came with API revision 8 can be missing: from a Mac
+    // before it, and in a list this iPhone kept on disk before it learned of them.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        rev = try c.decode(Int.self, forKey: .rev)
+        title = try c.decode(String.self, forKey: .title)
+        notes = try c.decode(String.self, forKey: .notes)
+        status = try c.decode(TaskStatus.self, forKey: .status)
+        priority = try c.decode(TaskPriority.self, forKey: .priority)
+        due = try c.decodeIfPresent(Day.self, forKey: .due)
+        project = try c.decodeIfPresent(String.self, forKey: .project)
+        tags = try c.decode([String].self, forKey: .tags)
+        assignee = try c.decode(TaskAssignee.self, forKey: .assignee)
+        subtasks = try c.decode([Subtask].self, forKey: .subtasks)
+        repeats = try c.decodeIfPresent(TaskRepeat.self, forKey: .repeats)
+        remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
+        remindedAt = try c.decodeIfPresent(Date.self, forKey: .remindedAt)
+        createdBy = try c.decode(String.self, forKey: .createdBy)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
+        activity = try c.decodeIfPresent([ActivityEntry].self, forKey: .activity)
+        comments = try c.decodeIfPresent(Int.self, forKey: .comments)
+        dependsOn = try c.decodeIfPresent([Int].self, forKey: .dependsOn) ?? []
+        startDate = try c.decodeIfPresent(Day.self, forKey: .startDate)
+        estimateMinutes = try c.decodeIfPresent(Int.self, forKey: .estimateMinutes)
+        waitingOn = try c.decodeIfPresent(String.self, forKey: .waitingOn)
+        waitingSince = try c.decodeIfPresent(Date.self, forKey: .waitingSince)
+        links = try c.decodeIfPresent([String].self, forKey: .links) ?? []
     }
 
     /// How many comments the task has. A list says so directly; otherwise they are counted from the history.

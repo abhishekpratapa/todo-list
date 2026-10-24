@@ -54,12 +54,26 @@ struct TaskRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TaskSpeech.summary(task, today: today) + (needsAttention ? ", a change needs your decision" : isWaiting ? ", changes waiting to be sent" : ""))
+        .accessibilityLabel(TaskSpeech.summary(task, today: today, blockedBy: model.taskIndex.blockedBy(task)) + (needsAttention ? ", a change needs your decision" : isWaiting ? ", changes waiting to be sent" : ""))
     }
 
     /// The small print under the title, as one piece of text so it wraps at large type sizes.
     private func details(_ today: Day) -> Text? {
         var parts: [Text] = []
+        // What holds it up: other tasks, someone or something outside the list, or a start date still to come.
+        if task.status.isOpen {
+            let blockers = model.taskIndex.blockedBy(task)
+            if !blockers.isEmpty {
+                parts.append(Text("\(Image(systemName: "lock")) Blocked by \(blockers.count == 1 ? "#\(blockers[0])" : "\(blockers.count)")").foregroundStyle(.red))
+            }
+            if task.waitingOn != nil {
+                let days = TaskSpeech.daysWaiting(task, today: today)
+                parts.append(Text("\(Image(systemName: "hourglass")) Waiting\(days > 0 ? " \(days)d" : "")").foregroundStyle(.orange))
+            }
+            if task.isScheduled(today: today), let start = task.startDate {
+                parts.append(Text("\(Image(systemName: "clock")) Starts \(start.label(relativeTo: today))"))
+            }
+        }
         if let due = task.due {
             let text = Text("\(Image(systemName: "calendar")) \(due.label(relativeTo: today))")
             parts.append(task.isOverdue(on: today) ? text.foregroundStyle(.red) : text)
@@ -77,9 +91,19 @@ struct TaskRow: View {
 }
 
 enum TaskSpeech {
-    /// What VoiceOver reads for a task in the list.
-    static func summary(_ task: TodoTask, today: Day) -> String {
+    /// Whole days a task has been waiting, counted in local days.
+    static func daysWaiting(_ task: TodoTask, today: Day) -> Int {
+        task.waitingSince.map { today.days(since: Day($0)) } ?? 0
+    }
+
+    /// What VoiceOver reads for a task in the list. `blockedBy` is the unfinished tasks it waits on.
+    static func summary(_ task: TodoTask, today: Day, blockedBy: [Int] = []) -> String {
         var parts = [task.title, task.status.label]
+        if task.status.isOpen {
+            if !blockedBy.isEmpty { parts.append(blockedBy.count == 1 ? "waits on task \(blockedBy[0])" : "waits on \(blockedBy.count) tasks") }
+            if let waitingOn = task.waitingOn { parts.append("waiting on \(waitingOn)") }
+            if task.isScheduled(today: today), let start = task.startDate { parts.append("starts \(start.label(relativeTo: today))") }
+        }
         if task.priority != .medium { parts.append("\(task.priority.label) priority") }
         if let due = task.due {
             parts.append((task.isOverdue(on: today) ? "overdue, was due " : "due ") + due.label(relativeTo: today))

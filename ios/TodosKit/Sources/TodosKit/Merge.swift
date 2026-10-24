@@ -4,7 +4,7 @@
 // and the Mac says what the task is now (theirs). Field by field:
 //   - theirs is still the base value: nobody else touched it, mine goes in.
 //   - theirs already equals mine: nothing to do.
-//   - tags: both sides' additions and removals are combined.
+//   - tags, dependencies and links: both sides' additions and removals are combined.
 //   - anything else is a real conflict, and the user chooses.
 
 import Foundation
@@ -25,6 +25,11 @@ extension TaskPatch {
             case .project: project = Clearable(task.project)
             case .repeats: repeats = Clearable(task.repeats)
             case .remindAt: remindAt = Clearable(task.remindAt)
+            case .dependsOn: dependsOn = task.dependsOn
+            case .startDate: startDate = Clearable(task.startDate)
+            case .estimate: estimate = Clearable(task.estimateMinutes)
+            case .waitingOn: waitingOn = Clearable(task.waitingOn)
+            case .links: links = task.links
             }
         }
     }
@@ -44,6 +49,11 @@ extension TaskPatch {
             case .project: out.project = project
             case .repeats: out.repeats = repeats
             case .remindAt: out.remindAt = remindAt
+            case .dependsOn: out.dependsOn = dependsOn
+            case .startDate: out.startDate = startDate
+            case .estimate: out.estimate = estimate
+            case .waitingOn: out.waitingOn = waitingOn
+            case .links: out.links = links
             }
         }
         return out
@@ -67,6 +77,11 @@ extension TaskPatch {
         if let v = other.project { out.project = v }
         if let v = other.repeats { out.repeats = v }
         if let v = other.remindAt { out.remindAt = v }
+        if let v = other.dependsOn { out.dependsOn = v }
+        if let v = other.startDate { out.startDate = v }
+        if let v = other.estimate { out.estimate = v }
+        if let v = other.waitingOn { out.waitingOn = v }
+        if let v = other.links { out.links = v }
         return out
     }
 }
@@ -100,6 +115,12 @@ public enum ThreeWayMerge {
             } else if field == .tags {
                 let combined = tags(base: base.tags ?? [], mine: mine.tags ?? [], theirs: theirs.tags)
                 if combined != theirs.tags { apply.tags = combined }
+            } else if field == .dependsOn {
+                let combined = tags(base: base.dependsOn ?? [], mine: mine.dependsOn ?? [], theirs: theirs.dependsOn)
+                if combined != theirs.dependsOn { apply.dependsOn = combined }
+            } else if field == .links {
+                let combined = tags(base: base.links ?? [], mine: mine.links ?? [], theirs: theirs.links)
+                if combined != theirs.links { apply.links = combined }
             } else {
                 conflicts.append(field)
             }
@@ -107,8 +128,9 @@ public enum ThreeWayMerge {
         return MergeResult(apply: apply, conflicts: conflicts)
     }
 
-    /// Tags are a set, so two edits combine: the Mac's tags, plus the ones I added, minus the ones I removed.
-    static func tags(base: [String], mine: [String], theirs: [String]) -> [String] {
+    /// Tags are a set, so two edits combine: the Mac's tags, plus the ones I added, minus the
+    /// ones I removed. Dependencies and links combine the same way.
+    static func tags<T: Equatable>(base: [T], mine: [T], theirs: [T]) -> [T] {
         let added = mine.filter { !base.contains($0) }
         let removed = base.filter { !mine.contains($0) }
         return theirs.filter { !removed.contains($0) } + added.filter { !theirs.contains($0) }

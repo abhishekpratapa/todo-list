@@ -45,11 +45,12 @@ public enum TaskFocus: String, Sendable, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// The filter this view is, as the Mac's tile has it.
+    /// The filter this view is, as the Mac's tile has it. Due today and overdue count only
+    /// what is ready, as the Today view and the Mac's Dock badge do.
     public var rule: ListFilter {
         switch self {
-        case .dueToday: ListFilter(statuses: Set(TaskStatus.allCases.filter(\.isOpen)), due: "today")
-        case .overdue: ListFilter(due: "overdue")
+        case .dueToday: ListFilter(statuses: Set(TaskStatus.allCases.filter(\.isOpen)), due: "today", ready: true)
+        case .overdue: ListFilter(due: "overdue", ready: true)
         case .withClaude: ListFilter(assignees: [.claude])
         }
     }
@@ -97,10 +98,11 @@ public struct TaskQuery: Sendable, Equatable, Codable {
                    tags: tags.isEmpty ? nil : tags, tagMode: tagMode, search: search)
     }
 
-    public func matches(_ task: TodoTask, today: Day) -> Bool {
+    /// Whether `task` shows. `index` is the whole list, which readiness is worked out from.
+    public func matches(_ task: TodoTask, today: Day, index: TaskIndex) -> Bool {
         guard filter.statuses.contains(task.status) else { return false }
-        guard focus.isEmpty || focus.contains(where: { $0.rule.matches(task, today: today) }) else { return false }
-        return rule.matches(task, today: today)
+        guard focus.isEmpty || focus.contains(where: { $0.rule.matches(task, today: today, index: index) }) else { return false }
+        return rule.matches(task, today: today, index: index)
     }
 
     // What is kept between launches. Each field is read on its own, so one that can't be
@@ -149,7 +151,8 @@ extension [TodoTask] {
 
     /// The sections to show for a query, each in the query's order. Empty sections are left out.
     public func sections(for query: TaskQuery, today: Day) -> [TaskSection] {
-        let matching = filter { query.matches($0, today: today) }.sorted(by: query.sort)
+        let index = TaskIndex(self)
+        let matching = filter { query.matches($0, today: today, index: index) }.sorted(by: query.sort)
         return query.filter.statuses.compactMap { status in
             let tasks = matching.filter { $0.status == status }
             return tasks.isEmpty ? nil : TaskSection(status: status, tasks: tasks)
@@ -169,16 +172,18 @@ extension [TodoTask] {
         Set(flatMap(\.tags)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
-    /// The same counts as the Mac's tiles, worked out from the tasks on hand.
+    /// The same counts as the Mac's tiles, worked out from the tasks on hand. Overdue and
+    /// due today count only what is ready, as the Mac does.
     public func counts(today: Day, now: Date = Date()) -> Counts {
         let open = filter(\.status.isOpen)
+        let index = TaskIndex(self)
         let weekAgo = now.addingTimeInterval(-7 * 86_400)
         return Counts(
             open: open.count,
             inProgress: open.filter { $0.status == .inProgress }.count,
             blocked: open.filter { $0.status == .blocked }.count,
-            overdue: open.filter { $0.isOverdue(on: today) }.count,
-            dueToday: open.filter { $0.isDueToday(today) }.count,
+            overdue: open.filter { $0.isOverdue(on: today) && index.isReady($0, today: today) }.count,
+            dueToday: open.filter { $0.isDueToday(today) && index.isReady($0, today: today) }.count,
             claude: open.filter { $0.assignee == .claude }.count,
             doneThisWeek: filter { $0.status == .done && ($0.completedAt ?? .distantPast) >= weekAgo }.count
         )
@@ -205,7 +210,7 @@ extension TodoTask {
 /// This is what the widget shows.
 public struct DueOverview: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable, Hashable, Codable {
-        case overdue, today, upcoming, later
+        case overdue, today, upcoming, later, waiting
 
         public var label: String {
             switch self {
@@ -213,6 +218,7 @@ public struct DueOverview: Sendable, Equatable {
             case .today: "Today"
             case .upcoming: "Coming up"
             case .later: "Also open"
+            case .waiting: "Waiting on"
             }
         }
     }
@@ -224,24 +230,37 @@ public struct DueOverview: Sendable, Equatable {
         public var id: Kind { kind }
     }
 
+    /// Overdue and due today: only what is ready (see TaskIndex).
     public var overdue: [TodoTask]
     public var today: [TodoTask]
     /// Due after today and within `upcomingDays`, soonest first.
     public var upcoming: [TodoTask]
-    /// Every other open task: no date, or due further off. In the list's order.
+    /// Every other open task: no date, or due further off, or due now but not ready. In
+    /// the list's order.
     public var later: [TodoTask]
+    /// Open tasks waiting on something outside the list, longest first, whenever due.
+    public var waiting: [TodoTask]
+    /// Open tasks overdue or due today that aren't ready, other than those waiting: what
+    /// the Today view leaves out and names.
+    public var held: [TodoTask]
 
-    public init(overdue: [TodoTask] = [], today: [TodoTask] = [], upcoming: [TodoTask] = [], later: [TodoTask] = []) {
+    public init(overdue: [TodoTask] = [], today: [TodoTask] = [], upcoming: [TodoTask] = [], later: [TodoTask] = [], waiting: [TodoTask] = [], held: [TodoTask] = []) {
         self.overdue = overdue
         self.today = today
         self.upcoming = upcoming
         self.later = later
+        self.waiting = waiting
+        self.held = held
     }
 
     public init(tasks: [TodoTask], on day: Day, calendar: Calendar = .current, upcomingDays: Int = 7) {
+        let index = TaskIndex(tasks)
         let open = tasks.inListOrder().filter(\.status.isOpen)
-        overdue = open.filter { $0.isOverdue(on: day) }.sorted { ($0.due ?? day) < ($1.due ?? day) }
-        today = open.filter { $0.isDueToday(day) }
+        let dueNow = open.filter { $0.isOverdue(on: day) || $0.isDueToday(day) }
+        overdue = open.filter { $0.isOverdue(on: day) && index.isReady($0, today: day) }.sorted { ($0.due ?? day) < ($1.due ?? day) }
+        today = open.filter { $0.isDueToday(day) && index.isReady($0, today: day) }
+        waiting = open.filter { $0.waitingOn != nil }.sorted(by: TaskSort([.init(.waiting)]))
+        held = dueNow.filter { $0.waitingOn == nil && !index.isReady($0, today: day) }.sorted(by: .today)
         upcoming = open
             .filter { task in task.due.map { $0 > day && $0.days(since: day, calendar: calendar) <= upcomingDays } ?? false }
             .sorted { ($0.due ?? day) < ($1.due ?? day) } // a stable sort: within a day, the list's own order

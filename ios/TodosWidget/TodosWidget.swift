@@ -271,7 +271,7 @@ struct DueWidgetView: View {
         switch kind {
         case .overdue: "overdue since \(when)"
         case .today: "due today"
-        case .upcoming, .later: when.isEmpty ? "" : "due \(when)"
+        case .upcoming, .later, .waiting: when.isEmpty ? "" : "due \(when)"
         }
     }
 

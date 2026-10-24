@@ -30,6 +30,15 @@ final class AppModel {
     private(set) var address: HubAddress?
     /// The version of Todos running on the Mac, once it has said.
     private(set) var macVersion: String?
+    /// The API revision the Mac speaks, once it has said this time the app ran.
+    private(set) var macRevision: Int?
+
+    /// Whether the Mac keeps dependencies, start dates, estimates, waiting and links (API
+    /// revision 8), so they can be edited here. Before the Mac has said, a list that has
+    /// any of them answers for it.
+    var planningSupported: Bool {
+        macRevision.map { $0 >= 8 } ?? tasks.contains { !$0.dependsOn.isEmpty || !$0.links.isEmpty || $0.startDate != nil || $0.estimateMinutes != nil || $0.waitingOn != nil }
+    }
 
     /// The list as shown: what the Mac last sent, with this iPhone's waiting changes on top.
     private(set) var tasks: [TodoTask] = []
@@ -140,6 +149,7 @@ final class AppModel {
             guard check.result == .compatible else { return ConnectionIssue(check.result) }
             try credentials.save(new)
             macVersion = check.meta?.app?.version
+            macRevision = check.meta?.api.revision
         } catch let error as HubError {
             log.error("pairing failed: \(error.logName, privacy: .public)")
             return ConnectionIssue(error, tailscaleConnected: Tailscale.isConnected())
@@ -185,6 +195,7 @@ final class AppModel {
         engine = nil
         address = nil
         macVersion = nil
+        macRevision = nil
         list = CachedList()
         cachedHabits = CachedHabits()
         changes = []
@@ -237,6 +248,7 @@ final class AppModel {
             do {
                 let check = try await client.checkCompatibility()
                 macVersion = check.meta?.app?.version ?? macVersion
+                macRevision = check.meta?.api.revision ?? macRevision
                 guard check.result == .compatible else {
                     issue = ConnectionIssue(check.result)
                     stopLive()
@@ -363,6 +375,9 @@ final class AppModel {
     var due: DueOverview {
         DueOverview(tasks: tasks, on: .today())
     }
+
+    /// The list by id, which readiness is worked out from (see TodosKit's TaskIndex).
+    var taskIndex: TaskIndex { TaskIndex(tasks) }
 
     /// A task as shown, with its history if that has been fetched.
     func task(_ id: Int) -> TodoTask? {
@@ -681,9 +696,17 @@ final class AppModel {
 
     func complete(_ id: Int) async {
         guard let task = task(id) else { return }
+        let index = TaskIndex(tasks)
+        let waitingForIt = tasks.filter { $0.status.isOpen && index.blockedBy($0) == [id] }
         await make(.complete(task: id))
         if task.repeats != nil, issue == nil, let next = tasks.first(where: { $0.title == task.title && $0.status == .todo && $0.repeats == task.repeats && $0.id > id }) {
             notice = Notice(text: "Done. The next one is due \(next.due?.label(relativeTo: .today()).lowercased() ?? "later").")
+        } else if issue == nil {
+            // The tasks that waited only for this one, and can now be worked on.
+            let now = TaskIndex(tasks)
+            let ready = waitingForIt.compactMap { self.task($0.id) }.filter { now.isReady($0, today: .today()) }
+            if ready.count == 1 { notice = Notice(text: "“\(ready[0].title)” is ready now.") }
+            else if ready.count > 1 { notice = Notice(text: "\(ready.count) tasks are ready now.") }
         }
     }
 

@@ -23,6 +23,10 @@ public enum TaskField: String, Sendable, CaseIterable, Codable {
     case title, notes, status, priority, assignee, tags, due, project
     case repeats = "repeat"
     case remindAt
+    /// From API revision 8.
+    case dependsOn, startDate
+    case estimate = "estimateMinutes"
+    case waitingOn, links
 
     public var label: String {
         switch self {
@@ -36,6 +40,11 @@ public enum TaskField: String, Sendable, CaseIterable, Codable {
         case .project: "Project"
         case .repeats: "Repeat"
         case .remindAt: "Reminder"
+        case .dependsOn: "Depends on"
+        case .startDate: "Start date"
+        case .estimate: "Estimate"
+        case .waitingOn: "Waiting on"
+        case .links: "Links"
         }
     }
 }
@@ -51,11 +60,20 @@ public struct TaskPatch: Sendable, Equatable {
     public var project: Clearable<String>?
     public var repeats: Clearable<TaskRepeat>?
     public var remindAt: Clearable<Date>?
+    /// The whole list of what the task depends on; [] empties it.
+    public var dependsOn: [Int]?
+    public var startDate: Clearable<Day>?
+    /// In minutes.
+    public var estimate: Clearable<Int>?
+    public var waitingOn: Clearable<String>?
+    /// The whole list of links; [] empties it.
+    public var links: [String]?
 
     public init(
         title: String? = nil, notes: String? = nil, status: TaskStatus? = nil, priority: TaskPriority? = nil,
         assignee: TaskAssignee? = nil, tags: [String]? = nil, due: Clearable<Day>? = nil, project: Clearable<String>? = nil,
-        repeats: Clearable<TaskRepeat>? = nil, remindAt: Clearable<Date>? = nil
+        repeats: Clearable<TaskRepeat>? = nil, remindAt: Clearable<Date>? = nil, dependsOn: [Int]? = nil, startDate: Clearable<Day>? = nil,
+        estimate: Clearable<Int>? = nil, waitingOn: Clearable<String>? = nil, links: [String]? = nil
     ) {
         self.title = title
         self.notes = notes
@@ -67,6 +85,11 @@ public struct TaskPatch: Sendable, Equatable {
         self.project = project
         self.repeats = repeats
         self.remindAt = remindAt
+        self.dependsOn = dependsOn
+        self.startDate = startDate
+        self.estimate = estimate
+        self.waitingOn = waitingOn
+        self.links = links
     }
 
     /// The edits that turn `old` into `new`. Fields that are equal are left out.
@@ -81,6 +104,11 @@ public struct TaskPatch: Sendable, Equatable {
         if new.project != old.project { project = Clearable(new.project) }
         if new.repeats != old.repeats { repeats = Clearable(new.repeats) }
         if new.remindAt != old.remindAt { remindAt = Clearable(new.remindAt) }
+        if new.dependsOn != old.dependsOn { dependsOn = new.dependsOn }
+        if new.startDate != old.startDate { startDate = Clearable(new.startDate) }
+        if new.estimateMinutes != old.estimateMinutes { estimate = Clearable(new.estimateMinutes) }
+        if new.waitingOn != old.waitingOn { waitingOn = Clearable(new.waitingOn) }
+        if new.links != old.links { links = new.links }
     }
 
     public var fields: [TaskField] {
@@ -95,6 +123,11 @@ public struct TaskPatch: Sendable, Equatable {
         if project != nil { out.append(.project) }
         if repeats != nil { out.append(.repeats) }
         if remindAt != nil { out.append(.remindAt) }
+        if dependsOn != nil { out.append(.dependsOn) }
+        if startDate != nil { out.append(.startDate) }
+        if estimate != nil { out.append(.estimate) }
+        if waitingOn != nil { out.append(.waitingOn) }
+        if links != nil { out.append(.links) }
         return out
     }
 
@@ -102,6 +135,7 @@ public struct TaskPatch: Sendable, Equatable {
 
     /// The task as it will look once these edits are applied, for showing them straight away.
     /// `rev`, the history and the completion time are the Mac's to set and are left alone.
+    /// When it starts or stops waiting, when that was is shown as now until the Mac says.
     public func applied(to task: TodoTask) -> TodoTask {
         var t = task
         if let title { t.title = title }
@@ -114,6 +148,14 @@ public struct TaskPatch: Sendable, Equatable {
         if let project { t.project = project.value }
         if let repeats { t.repeats = repeats.value }
         if let remindAt { t.remindAt = remindAt.value }
+        if let dependsOn { t.dependsOn = dependsOn }
+        if let startDate { t.startDate = startDate.value }
+        if let estimate { t.estimateMinutes = estimate.value }
+        if let waitingOn {
+            if waitingOn.value == nil { t.waitingSince = nil } else if task.waitingOn == nil { t.waitingSince = Date() }
+            t.waitingOn = waitingOn.value
+        }
+        if let links { t.links = links }
         return t
     }
 }
@@ -141,6 +183,11 @@ extension TaskPatch: Codable {
         try Self.encode(project, .project, into: &c)
         try Self.encode(repeats, .repeats, into: &c)
         try Self.encode(remindAt, .remindAt, into: &c)
+        try c.encodeIfPresent(dependsOn, forKey: Keys(.dependsOn))
+        try Self.encode(startDate, .startDate, into: &c)
+        try Self.encode(estimate, .estimate, into: &c)
+        try Self.encode(waitingOn, .waitingOn, into: &c)
+        try c.encodeIfPresent(links, forKey: Keys(.links))
     }
 
     public init(from decoder: Decoder) throws {
@@ -155,6 +202,11 @@ extension TaskPatch: Codable {
         project = try Self.decode(String.self, .project, from: c)
         repeats = try Self.decode(TaskRepeat.self, .repeats, from: c)
         remindAt = try Self.decode(Date.self, .remindAt, from: c)
+        dependsOn = try c.decodeIfPresent([Int].self, forKey: Keys(.dependsOn))
+        startDate = try Self.decode(Day.self, .startDate, from: c)
+        estimate = try Self.decode(Int.self, .estimate, from: c)
+        waitingOn = try Self.decode(String.self, .waitingOn, from: c)
+        links = try c.decodeIfPresent([String].self, forKey: Keys(.links))
     }
 
     private static func encode<V: Encodable>(_ value: Clearable<V>?, _ field: TaskField, into c: inout KeyedEncodingContainer<Keys>) throws {

@@ -8,13 +8,15 @@ import TodosKit
 
 extension TaskSort.Key {
     /// The keys the list can be sorted by. Not status: the sections already are.
-    static let choices: [TaskSort.Key] = [.default, .due, .priority, .created, .updated, .completed, .title, .project]
+    static let choices: [TaskSort.Key] = [.default, .due, .priority, .start, .waiting, .created, .updated, .completed, .title, .project]
 
     var label: String {
         switch self {
         case .default: "Default"
         case .due: "Due Date"
         case .priority: "Priority"
+        case .start: "Start Date"
+        case .waiting: "Waiting"
         case .created: "Created"
         case .updated: "Updated"
         case .completed: "Completed"
@@ -28,7 +30,8 @@ extension TaskSort.Key {
     /// Each direction in words: ascending, then descending.
     var directions: (up: String, down: String) {
         switch self {
-        case .due: ("Earliest First", "Latest First")
+        case .due, .start: ("Earliest First", "Latest First")
+        case .waiting: ("Longest First", "Shortest First")
         case .priority: ("High First", "Low First")
         case .created, .updated, .completed: ("Oldest First", "Newest First")
         case .title, .project: ("A to Z", "Z to A")

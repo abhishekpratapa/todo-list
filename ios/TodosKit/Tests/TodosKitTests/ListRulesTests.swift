@@ -14,22 +14,38 @@ enum SharedCases {
         var view: String?
         var error: String?
         var expect: Expectation?
+        var readiness: [String: Readiness]?
 
         var testDescription: String { name }
     }
 
     enum Expectation: Decodable {
         case ids([Int])
-        case groups(overdue: [Int], today: [Int])
+        case groups([String: [Int]])
 
         init(from decoder: Decoder) throws {
             if let ids = try? decoder.singleValueContainer().decode([Int].self) {
                 self = .ids(ids)
             } else {
-                let groups = try decoder.singleValueContainer().decode([String: [Int]].self)
-                self = .groups(overdue: groups["overdue"] ?? [], today: groups["today"] ?? [])
+                self = .groups(try decoder.singleValueContainer().decode([String: [Int]].self))
             }
         }
+    }
+
+    /// What is worked out about one task.
+    struct Readiness: Decodable, Equatable {
+        var blockedBy: [Int]
+        var dependents: [Int]
+        var scheduled: Bool
+        var ready: Bool
+    }
+
+    /// Texts and the minutes each reads as (nil when it is refused); minutes and how each is written.
+    struct Estimates: Decodable {
+        struct Reading: Decodable { var text: String; var minutes: Int?; var error: Bool? }
+        struct Writing: Decodable { var minutes: Int; var text: String }
+        var estimates: [Reading]
+        var formats: [Writing]
     }
 
     static let file = URL(fileURLWithPath: #filePath)
@@ -79,18 +95,51 @@ struct ListRulesTests {
         case nil: break
         default: Issue.record("an error is \"sort\" or \"filter\", not \(c.error!)")
         }
+        if let readiness = c.readiness {
+            let index = TaskIndex(tasks)
+            let dependents = index.dependents
+            for (id, want) in readiness {
+                let task = index.tasks[Int(id)!]!
+                let got = SharedCases.Readiness(blockedBy: index.blockedBy(task), dependents: dependents[task.id] ?? [], scheduled: task.isScheduled(today: today), ready: index.isReady(task, today: today))
+                #expect(got == want, "#\(id)")
+            }
+            return
+        }
         switch (c.view, c.expect) {
-        case ("today", .groups(let overdue, let dueToday)?):
+        case ("today", .groups(let groups)?):
             // The Today view is built on DueOverview, which the widget shows.
-            let sections = DueOverview(tasks: tasks, on: today).todaySections
-            #expect(sections.first { $0.kind == .overdue }?.tasks.map(\.id) ?? [] == overdue)
-            #expect(sections.first { $0.kind == .today }?.tasks.map(\.id) ?? [] == dueToday)
+            let due = DueOverview(tasks: tasks, on: today)
+            let sections = due.todaySections
+            for kind in [DueOverview.Kind.overdue, .today, .waiting] {
+                #expect(sections.first { $0.kind == kind }?.tasks.map(\.id) ?? [] == groups[kind.rawValue], "\(kind)")
+            }
+            #expect(due.held.map(\.id) == groups["held"])
         case (nil, .ids(let ids)?):
             let filter = try ListFilter(text: c.filter ?? [:])
             let sort = try TaskSort(c.sort ?? "")
-            #expect(tasks.filter { filter.matches($0, today: today) }.sorted(by: sort).map(\.id) == ids)
+            #expect(tasks.filtered(by: filter, today: today).sorted(by: sort).map(\.id) == ids)
         default:
-            Issue.record("a case is a list with ids, or the \"today\" view with its groups")
+            Issue.record("a case is a list with ids, the \"today\" view with its groups, or readiness")
+        }
+    }
+
+    @Test("the shared estimates")
+    func estimates() throws {
+        let file = try JSONDecoder().decode(SharedCases.Estimates.self, from: Data(contentsOf: SharedCases.file))
+        #expect(file.estimates.count > 20 && file.formats.count > 5)
+        for reading in file.estimates {
+            if reading.error == true {
+                #expect(throws: ListRuleError.self, "\(reading.text)") { try Estimate.parse(reading.text) }
+            } else {
+                #expect(try Estimate.parse(reading.text) == reading.minutes, "\(reading.text)")
+            }
+        }
+        for writing in file.formats {
+            #expect(Estimate.format(writing.minutes) == writing.text)
+            #expect(try Estimate.parse(writing.text) == writing.minutes, "\(writing.text) reads back")
+        }
+        #expect(throws: ListRuleError(description: #"Invalid estimate "90". Expected a duration like 15m, 1h, 1h30m, 1.5h or 0.5d (a day is 8 hours)."#)) {
+            try Estimate.parse("90")
         }
     }
 
@@ -107,7 +156,7 @@ struct ListRulesTests {
         let saved = try JSONEncoder().encode(sort)
         #expect(String(decoding: saved, as: UTF8.self) == #""due,-priority""#)
         #expect(try JSONDecoder().decode(TaskSort.self, from: saved) == sort)
-        #expect(throws: ListRuleError(description: #"Unknown sort key "dew". Sort by any of: default, status, priority, due, created, updated, completed, title, project, id. Separate keys with commas, and put - in front of one to reverse it, as in "due,-priority"."#)) {
+        #expect(throws: ListRuleError(description: #"Unknown sort key "dew". Sort by any of: default, status, priority, due, start, waiting, created, updated, completed, title, project, id. Separate keys with commas, and put - in front of one to reverse it, as in "due,-priority"."#)) {
             try TaskSort("due,dew")
         }
     }
