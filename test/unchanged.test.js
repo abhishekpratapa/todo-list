@@ -6,7 +6,7 @@
 // socket open, since that is how the app runs it.
 //
 // Known, intended differences, each checked here rather than ignored:
-//   - GET /api/v1/meta reports API revision 7 instead of 3, and the app's own
+//   - GET /api/v1/meta reports API revision 8 instead of 3, and the app's own
 //     version from package.json instead of 1.6.1.
 //   - GET /api/v1/tasks refuses an unknown `due` just as before, but the message
 //     also names the values revision 7 added (tomorrow, before:, after:).
@@ -17,11 +17,15 @@
 //     todo_today. todo_list takes more arguments (sort, due, lists of projects,
 //     tags and priorities) and says so; every argument it took means what it did,
 //     and every other tool it had is described and behaves exactly as before.
+//     With schema 2, todo_add, todo_update and todo_list take more arguments,
+//     todo_get, todo_update, todo_complete and todo_list say more after what they
+//     said, and todo_list's summary line says how many tasks are ready.
 //   - Every task has the fields schema 2 added (dependsOn, startDate,
 //     estimateMinutes, waitingOn, waitingSince, links), at their empty values,
 //     since these tasks use none of them; the data file says `schema: 2`; and
 //     every summary has three more counts (ready, blocked_by_deps, waiting).
-//     Each is checked and then set aside by withoutPlanning() below. A change
+//     Each is checked and then set aside by withoutPlanning() below, as are the
+//     new fields' names in the list an unknown field is refused with. A change
 //     answers `unblocked` beside `todo` and `next`: here always an empty list.
 //   - A task marked blocked isn't ready, and the Today view, and so the overdue
 //     and due-today counts, the 9 AM summary and GET /api/v1/due's first two
@@ -390,10 +394,10 @@ test('with remote access on, the API, the dashboard and every refusal are what 1
   const expected = await walk(was, ON, 'browser');
   const actual = await walk(now, ON, 'browser');
   same(actual, expected, {
-    // The API's revision went from 3 to 7.
+    // The API's revision went from 3 to 8.
     'phone: GET /api/v1/meta': (after, earlier) => {
       assert.equal(earlier.body.api.revision, 3);
-      assert.equal(after.body.api.revision, 7);
+      assert.equal(after.body.api.revision, 8);
       assert.equal(earlier.body.app.version, '1.6.1');
       assert.equal(after.body.app.version, JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version);
       assert.deepEqual({ ...after, body: { api: { ...after.body.api, revision: 3 }, app: { ...after.body.app, version: '1.6.1' } } }, earlier);
@@ -483,7 +487,16 @@ test('the MCP server says and does what 1.6.1\'s did', { skip }, async () => {
       const had = earlier.result.tools.length;
       const [listNow, ...othersNow] = after.result.tools.slice(0, had);
       const [listWas, ...othersWas] = earlier.result.tools;
-      assert.deepEqual(othersNow, othersWas, 'every other tool it had, described as before');
+      // Every other tool it had: what it said, maybe followed by more; every argument it
+      // took, exactly as it took it; and the only new ones are schema 2's.
+      const PLANNING_ARGS = ['depends_on', 'start_date', 'estimate', 'waiting_on', 'links', 'add_depends_on', 'remove_depends_on'];
+      for (let i = 0; i < othersWas.length; i++) {
+        const [now, was] = [othersNow[i], othersWas[i]];
+        assert.ok(now.description.startsWith(was.description.replace(/\.$/, '')), `${was.name} says what it said`);
+        for (const [name, arg] of Object.entries(was.inputSchema.properties)) assert.deepEqual(now.inputSchema.properties[name], arg, `${was.name} ${name}`);
+        for (const name of Object.keys(now.inputSchema.properties)) assert.ok(name in was.inputSchema.properties || PLANNING_ARGS.includes(name), `${was.name} ${name}`);
+        assert.deepEqual({ ...now, description: was.description, inputSchema: { ...now.inputSchema, properties: was.inputSchema.properties } }, was);
+      }
       // todo_list: what it said, and more; every argument it took, taking what it took.
       assert.equal(listNow.name, 'todo_list');
       assert.ok(listNow.description.startsWith(listWas.description));
@@ -498,14 +511,17 @@ test('the MCP server says and does what 1.6.1\'s did', { skip }, async () => {
       assert.ok(after.result.tools.length > had + 1 && after.result.tools.slice(had + 1).every((t) => t.name.startsWith('habit_')), 'and after it, only habit tools');
     },
   };
-  // todo_list's summary line, while task 5 is marked blocked: one fewer overdue
-  // (and none said at all when that leaves none).
+  // todo_list's summary line says how many are ready and, while task 5 is marked
+  // blocked, one fewer overdue (and none said at all when that leaves none).
   const oneLessOverdue = (text) => text.replace(/ · (\d+) overdue/, (_, n) => (n === '1' ? '' : ` · ${n - 1} overdue`));
   for (const n of [3, 4, 12]) { // the todo_list calls
     differences[n] = (after, earlier) => {
       const [line, ...rest] = earlier.result.content[0].text.split('\n');
+      const [lineNow, ...restNow] = after.result.content[0].text.split('\n');
       assert.match(line, / overdue /);
-      assert.deepEqual(after, { ...earlier, result: { ...earlier.result, content: [{ type: 'text', text: [oneLessOverdue(line), ...rest].join('\n') }] } });
+      assert.match(lineNow, / · \d+ ready · \d+ done in last 7d/);
+      const now = { ...after, result: { ...after.result, content: [{ type: 'text', text: [lineNow.replace(/ · \d+ ready/, ''), ...restNow].join('\n') }] } };
+      assert.deepEqual(now, { ...earlier, result: { ...earlier.result, content: [{ type: 'text', text: [oneLessOverdue(line), ...rest].join('\n') }] } });
     };
   }
   for (let i = 0; i < was.answers.length; i++) {

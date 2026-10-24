@@ -249,7 +249,7 @@ test('today: what is overdue, then what is due today, each most important first'
 
   const res = await api('GET', '/today');
   assert.equal(res.status, 200);
-  assert.deepEqual(Object.keys(res.body), ['overdue', 'today', 'counts', 'date']);
+  assert.deepEqual(Object.keys(res.body), ['overdue', 'today', 'waiting', 'held', 'counts', 'date']);
   const mine = (list) => list.filter((t) => t.tags.includes(tag)).map((t) => t.id);
   assert.deepEqual(mine(res.body.overdue), [oldest.id, later.id, late.id], 'by priority, then oldest first, whatever the status, as long as it is ready');
   assert.ok(!mine(res.body.overdue).includes(stuck.id), 'a task marked blocked isn\'t ready');
@@ -264,7 +264,8 @@ test('today: what is overdue, then what is due today, each most important first'
   assert.deepEqual(res.body.overdue.map(id).sort(), groups.overdue.map(id).sort());
   assert.deepEqual(res.body.today.map(id).sort(), groups.today.map(id).sort());
   const counts = store.summarize(store.load().todos);
-  assert.deepEqual(res.body.counts, { overdue: counts.overdue, today: counts.due_today, total: counts.overdue + counts.due_today });
+  assert.deepEqual(res.body.counts, { overdue: counts.overdue, today: counts.due_today, total: counts.overdue + counts.due_today, waiting: res.body.waiting.length, held: res.body.held.length });
+  assert.ok(mine(res.body.held).includes(stuck.id), 'what is left out for not being ready is held');
   assert.ok(res.body.counts.overdue >= 3 && res.body.counts.today >= 2);
 
   // Built from the same filters and sort as the list itself.

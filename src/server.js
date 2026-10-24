@@ -441,7 +441,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
         const { rev, ...patch } = await readJson(req, ctx.bodyLimit);
         return json(res, 200, updateTodo(m[1], patch, 'me', { ifRev: rev, via: await viaLabel(req, ctx) }));
       }
-      if (req.method === 'DELETE') return json(res, 200, deleteTodo(m[1], { ifRev: url.searchParams.get('rev') }));
+      if (req.method === 'DELETE') return json(res, 200, deleteTodo(m[1], { ifRev: url.searchParams.get('rev'), via: await viaLabel(req, ctx) }));
     }
 
     // Habits, for the dashboard: today's list, one habit's past, and what is done

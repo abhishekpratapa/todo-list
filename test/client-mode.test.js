@@ -66,6 +66,14 @@ function stopHost() {
 
 // Asks the host directly, as another device with its token would.
 const atHost = (method, p, { body, headers = {} } = {}) => send(hostPort, method, p, { body, headers: { host: `127.0.0.1:${hostPort}`, authorization: `Bearer ${token}`, ...headers } });
+const hasTag = (tag) => {
+  try {
+    execFileSync('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], { cwd: REPO, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
 const hostList = () => JSON.parse(fs.readFileSync(HOST_DATA, 'utf8')).todos;
 const hostTask = (id) => hostList().find((t) => t.id === id);
 
@@ -452,6 +460,88 @@ test('Claude sessions on this Mac work on the host\'s list, and are credited wit
     assert.match((await claude.call('habit_delete', { id: habitId })).text, /Deleted habit #\d+ Floss/);
   } finally {
     claude.close();
+  }
+});
+
+test('Claude sessions on this Mac use dependencies, start dates, estimates, waiting and links on the host\'s list', async () => {
+  const claude = await mcpSession({ settings: { host: { url: host.url.origin, name: hostName(host.url) } } });
+  try {
+    const add = async (args) => {
+      const res = await claude.call('todo_add', args);
+      assert.equal(res.error, false, res.text);
+      return Number(res.text.match(/#(\d+)/)[1]);
+    };
+    const first = await add({ title: 'Remote first', due: 'today' });
+    const second = await add({ title: 'Remote second', depends_on: [first], start_date: 'today', estimate: '2h', waiting_on: 'Remote reply', links: ['https://example.com/r'], due: 'today' });
+    const made = hostTask(second);
+    assert.deepEqual([made.dependsOn, made.estimateMinutes, made.waitingOn, made.links], [[first], 120, 'Remote reply', ['https://example.com/r']]);
+
+    const third = await add({ title: 'Remote third' });
+    assert.equal((await claude.call('todo_update', { id: third, add_depends_on: [first, second] })).error, false);
+    assert.deepEqual(hostTask(third).dependsOn, [first, second]);
+    assert.equal((await claude.call('todo_update', { id: third, remove_depends_on: [second] })).error, false);
+    assert.deepEqual(hostTask(third).dependsOn, [first]);
+    const loop = await claude.call('todo_update', { id: first, add_depends_on: [third] });
+    assert.equal(loop.error, true);
+    assert.match(loop.text, /so that would be a loop/);
+
+    const got = (await claude.call('todo_get', { id: first })).text;
+    assert.match(got, new RegExp(`Dependents \\(these wait for it\\):\\n  #${second} \\[To do\\] Remote second\\n  #${third} \\[To do\\] Remote third`));
+    assert.match((await claude.call('todo_list', { blocked_by_deps: true, query: 'remote' })).text, new RegExp(`#${second} [\\s\\S]*#${third} `));
+    assert.doesNotMatch((await claude.call('todo_list', { ready: true, query: 'remote' })).text, new RegExp(`#${second} `));
+    const today = (await claude.call('todo_today')).text;
+    assert.match(today, new RegExp(`Waiting on, longest first:\\n#${second} `));
+
+    const done = (await claude.call('todo_complete', { ids: [first] })).text;
+    assert.match(done, new RegExp(`\\nNow ready: #${third} Remote third\\n#${second} Remote second no longer waits on other todos, but isn't ready yet: waiting on Remote reply since today\\.$`));
+    const deleted = (await claude.call('todo_delete', { id: third })).text;
+    assert.equal(deleted, `Deleted #${third} Remote third`);
+  } finally {
+    claude.close();
+  }
+});
+
+test('on the list of a Mac with Todos 1.8, Claude is told the new fields and filters need its app updated, and nothing is changed there', { skip: !hasTag('v1.8.0') && 'needs the v1.8.0 git tag' }, async () => {
+  const root = path.join(tmp, 'v1.8.0');
+  fs.mkdirSync(root);
+  execFileSync('tar', ['-x', '-C', root], { input: execFileSync('git', ['archive', 'v1.8.0', 'src', 'public', 'package.json'], { cwd: REPO, maxBuffer: 64 * 1024 * 1024 }) });
+  const data = path.join(tmp, 'old-host', 'data', 'todos.json');
+  fs.mkdirSync(path.dirname(data), { recursive: true });
+  const old = spawn(process.execPath, [RUNNER, root, path.join(tmp, 'old-host', 'token'), '0'], { env: { ...process.env, TODO_DATA_FILE: data }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const { port, token: oldToken } = await new Promise((resolve) => readline.createInterface({ input: old.stdout }).once('line', (l) => resolve(JSON.parse(l))));
+  const oldHost = createHost({ url: hostAddress(`http://127.0.0.1:${port}`), token: oldToken, label: LABEL });
+  const oldClient = await startServer({ port: 0, socketPath: path.join(socketDir, 'old.sock'), host: oldHost });
+  const claude = await mcpSession({ settings: { host: { url: oldHost.url.origin, name: hostName(oldHost.url) } }, socket: oldClient.socket });
+  try {
+    const plain = await claude.call('todo_add', { title: 'On the older Mac' });
+    assert.equal(plain.error, false, plain.text);
+    const id = Number(plain.text.match(/#(\d+)/)[1]);
+    const before = fs.readFileSync(data, 'utf8');
+    const refusal = new RegExp(`^Error: Dependencies, start dates, estimates, waiting and links need a newer Todos app on ${hostName(oldHost.url)}\\. Update it there; everything else works as it is\\.$`);
+    for (const [tool, args] of [
+      ['todo_add', { title: 'Needs the new fields', estimate: '1h' }],
+      ['todo_update', { id, depends_on: [id] }],
+      ['todo_update', { id, add_depends_on: [id] }],
+      ['todo_update', { id, waiting_on: 'Someone', priority: 'high' }],
+      ['todo_list', { ready: true }],
+      ['todo_list', { waiting: false }],
+      ['todo_list', { sort: 'start,-priority' }],
+    ]) {
+      const res = await claude.call(tool, args);
+      assert.equal(res.error, true, `${tool} ${JSON.stringify(args)}`);
+      assert.match(res.text, refusal, `${tool} ${JSON.stringify(args)}`);
+    }
+    assert.equal(fs.readFileSync(data, 'utf8'), before, 'nothing was changed there');
+    // Everything else works as it did.
+    assert.match((await claude.call('todo_list', {})).text, /On the older Mac/);
+    assert.match((await claude.call('todo_today')).text, /^Nothing is overdue or due today/);
+    assert.equal((await claude.call('todo_update', { id, priority: 'high' })).error, false);
+    assert.match((await claude.call('todo_get', { id })).text, new RegExp(`^#${id} \\[To do\\] On the older Mac — high priority`));
+  } finally {
+    claude.close();
+    oldClient.close();
+    oldHost.close();
+    old.kill();
   }
 });
 

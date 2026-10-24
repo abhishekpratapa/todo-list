@@ -166,11 +166,14 @@ export async function boot({ enabled = true, requireOwner = true, handoff = null
 // off-mode.test.js): an answer without what schema 2 added, for tasks that use
 // none of it. The stored fields, and what /api/v1 works out about each task, are
 // checked to be at their empty values and taken out, along with the summaries'
-// new counts, the data file's schema and the empty `unblocked` of a change.
+// new counts, the data file's schema, the empty `unblocked` of a change, and the
+// new fields' names in the list of allowed ones that an unknown field is refused with.
 const PLANNING = { dependsOn: [], startDate: null, estimateMinutes: null, waitingOn: null, waitingSince: null, links: [] };
 const WORKED_OUT = { blockedBy: [], dependents: [], scheduled: false };
 const NEW_COUNTS = ['ready', 'blocked_by_deps', 'waiting'];
 export function withoutPlanning(value) {
+  // A refused unknown field names the fields that are allowed, which now include these.
+  if (typeof value === 'string' && value.startsWith('Unknown field')) return value.replace(', dependsOn, startDate, estimate, estimateMinutes, waitingOn, links', '');
   if (Array.isArray(value)) return value.map(withoutPlanning);
   if (!value || typeof value !== 'object') return value;
   const out = { ...value };

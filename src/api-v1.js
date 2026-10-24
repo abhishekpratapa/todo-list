@@ -18,7 +18,7 @@ import path from 'node:path';
 import { clearedCookie, sessionCookie } from './auth.js';
 import { checkIn, createHabit, deleteHabit, getHabit, habitHistory, listHabits, setZone, skipDay, undo, updateHabit } from './habits.js';
 import { RequestError, json, readJson, readJsonOrText } from './http.js';
-import { QueryError, selectTasks, todayView } from './query.js';
+import { QueryError, selectTasks, todayView, withReadiness } from './query.js';
 import { parseQuickAdd } from './quickadd.js';
 import {
   ROOT, ConflictError, NotFoundError, TodoError,
@@ -38,8 +38,12 @@ import {
 //      list from another Mac is credited with what it does.
 //   7  Todos 1.8. Sorting and more filters on GET /tasks: `sort`, lists of projects and tags, `tagMode`,
 //      and due tomorrow, before: and after:. GET /today.
+//   8  Dependencies, start dates, estimates, waiting and links: the fields on every task, with what is
+//      worked out from them (blockedBy, dependents, scheduled, ready); /tasks/{id}/dependencies; the
+//      filters ready, blockedByDeps, waiting, hasStart and start; the sort keys start and waiting;
+//      `unblocked` when a task is completed; the waiting and held groups in GET /today.
 export const API_VERSION = 1;
-export const API_REVISION = 7;
+export const API_REVISION = 8;
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 // The oldest version of each kind of client that still works with this app. A
@@ -51,7 +55,8 @@ export const MIN_CLIENT_VERSIONS = { cli: '0.1.0', ios: '1.0' };
 // up, and what it speaks. Nothing about the list, so it needs no sign-in.
 export const health = () => ({ status: 'ok', appVersion: APP_VERSION, apiVersion: { version: API_VERSION, revision: API_REVISION } });
 
-const EDITABLE = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt'];
+const EDITABLE = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt',
+  'dependsOn', 'startDate', 'estimate', 'estimateMinutes', 'waitingOn', 'links'];
 const HABIT_EDITABLE = ['name', 'icon', 'color', 'dayStart', 'schedule', 'paused', 'archived'];
 
 const error = (res, status, code, message, extra = {}) => json(res, status, { error: { code, message, ...extra } });
@@ -59,9 +64,24 @@ const error = (res, status, code, message, extra = {}) => json(res, status, { er
 // Lists leave out each task's activity log to stay small; `comments` says how many there are.
 const brief = ({ activity, ...task }) => ({ ...task, comments: activity.filter((a) => a.kind === 'comment').length });
 
-function sendTask(res, status, task, extra = {}) {
+// Tasks as the API gives them: each with what is worked out about it from the
+// whole list `todos` (see withReadiness in query.js). Returns a function of one task.
+function describing(todos = load().todos) {
+  const worked = new Map(withReadiness(todos, today()).map((t) => [t.id, t]));
+  return (t) => worked.get(t.id) ?? t;
+}
+
+// `next` is a repeating task's next occurrence; `unblocked` the tasks that completing
+// it left with nothing unfinished to depend on, in brief.
+function sendTask(res, status, task, { next, unblocked, ...extra } = {}) {
+  const describe = describing();
   res.setHeader('ETag', `"${task.rev}"`);
-  json(res, status, { task, ...extra });
+  json(res, status, {
+    task: describe(task),
+    ...(next !== undefined ? { next: next && describe(next) } : {}),
+    ...(unblocked ? { unblocked: unblocked.map((t) => brief(describe(t))) } : {}),
+    ...extra,
+  });
 }
 
 function sendHabit(res, status, habit, extra = {}) {
@@ -136,7 +156,7 @@ function listTasks(q) {
   const offset = wholeNumber(q, 'offset', 0, Number.MAX_SAFE_INTEGER);
   const filter = { status: q.get('status') || 'open', ...Object.fromEntries(FILTERS.map((name) => [name, q.get(name)])) };
   const db = load();
-  const matching = selectTasks(db.todos, { filter, sort: q.get('sort') }, today());
+  const matching = selectTasks(withReadiness(db.todos, today()), { filter, sort: q.get('sort') }, today());
   // `version` is the list's version, the same number live updates announce.
   return { tasks: matching.slice(offset, offset + limit).map(brief), total: matching.length, summary: summarize(db.todos), version: db.version };
 }
@@ -221,11 +241,13 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     ['GET', '/tasks/{id}', ({ res, params }) => sendTask(res, 200, getTodo(params.id))],
     ['PATCH', '/tasks/{id}', async ({ req, res, ctx, params }) => {
       const { rev, ...patch } = only(await readJson(req, ctx.bodyLimit), [...EDITABLE, 'rev']);
-      const { todo, next } = updateTodo(params.id, patch, author(req), { ifRev: expectedRev(req, rev), ...(await write(req, ctx)) });
-      return sendTask(res, 200, todo, { next });
+      const { todo, next, unblocked } = updateTodo(params.id, patch, author(req), { ifRev: expectedRev(req, rev), ...(await write(req, ctx)) });
+      return sendTask(res, 200, todo, { next, unblocked });
     }],
-    ['DELETE', '/tasks/{id}', ({ req, res, url, params }) => {
-      deleteTodo(params.id, { ifRev: expectedRev(req, url.searchParams.get('rev')) });
+    // Tasks that depended on this one no longer do, and say so in their activity.
+    ['DELETE', '/tasks/{id}', async ({ req, res, ctx, url, params }) => {
+      const ifRev = expectedRev(req, url.searchParams.get('rev'));
+      deleteTodo(params.id, { ifRev, by: author(req), via: (await write(req, ctx)).via });
       res.writeHead(204);
       return res.end();
     }],
@@ -233,8 +255,23 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     // Additive changes below need no revision: they can't overwrite anyone else's work.
     ['POST', '/tasks/{id}/complete', async ({ req, res, ctx, params }) => {
       const body = req.headers['content-length'] > 0 ? only(await readJson(req, ctx.bodyLimit), ['comment']) : {};
-      const { todo, next } = updateTodo(params.id, { status: 'done', comment: body.comment }, author(req), await write(req, ctx));
-      return sendTask(res, 200, todo, { next });
+      const { todo, next, unblocked } = updateTodo(params.id, { status: 'done', comment: body.comment }, author(req), await write(req, ctx));
+      return sendTask(res, 200, todo, { next, unblocked });
+    }],
+
+    // One dependency at a time. Adding one needs no revision, as adding a subtask
+    // doesn't; one that names no task, or would make a loop, is refused (400).
+    ['POST', '/tasks/{id}/dependencies', async ({ req, res, ctx, params }) => {
+      const body = only(await readJson(req, ctx.bodyLimit), ['id', 'ids']);
+      const ids = [body.id, ...(Array.isArray(body.ids) ? body.ids : [])].filter((id) => id !== undefined && id !== null);
+      if (!ids.length) throw new RequestError(400, 'invalid', 'Send "id", or "ids" as a list: the tasks this one depends on.');
+      return sendTask(res, 201, updateTodo(params.id, { add_depends_on: ids }, author(req), await write(req, ctx)).todo);
+    }],
+    ['DELETE', '/tasks/{id}/dependencies/{dependencyId}', async ({ req, res, ctx, params }) => {
+      const task = getTodo(params.id);
+      const id = Number(params.dependencyId);
+      if (!task.dependsOn.includes(id)) throw new NotFoundError(`Task #${task.id} doesn't depend on #${id}`);
+      return sendTask(res, 200, updateTodo(params.id, { remove_depends_on: [id] }, author(req), await write(req, ctx)).todo);
     }],
 
     ['POST', '/tasks/{id}/subtasks', async ({ req, res, ctx, params }) => {
@@ -300,17 +337,24 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
 
     // What the Mac's menu bar item lists, plus tasks due later than a week out.
     ['GET', '/due', ({ res }) => {
-      const groups = dueGroups(load().todos);
+      const { todos } = load();
+      const describe = describing(todos);
+      const groups = dueGroups(todos);
       const counts = Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.length]));
-      return json(res, 200, { ...Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.map(brief)])), counts, date: today() });
+      return json(res, 200, { ...Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.map((t) => brief(describe(t)))])), counts, date: today() });
     }],
-    // The Today view (see query.js): what is overdue, then what is due today, each
-    // most important first. Its total is what the Dock badge and the menu bar count.
+    // The Today view (see query.js): what is ready and overdue, then what is ready
+    // and due today, each most important first; then what is waiting on something
+    // outside the list, longest first; and `held`, what is due now but not ready.
+    // Its total, of the first two, is what the Dock badge and the menu bar count.
     ['GET', '/today', ({ res }) => {
       const date = today();
-      const { overdue, today: dueToday } = todayView(load().todos, date);
-      const counts = { overdue: overdue.length, today: dueToday.length, total: overdue.length + dueToday.length };
-      return json(res, 200, { overdue: overdue.map(brief), today: dueToday.map(brief), counts, date });
+      const { todos } = load();
+      const describe = describing(todos);
+      const view = todayView(todos, date);
+      const list = (name) => view[name].map((t) => brief(describe(t)));
+      const counts = { overdue: view.overdue.length, today: view.today.length, total: view.overdue.length + view.today.length, waiting: view.waiting.length, held: view.held.length };
+      return json(res, 200, { overdue: list('overdue'), today: list('today'), waiting: list('waiting'), held: list('held'), counts, date });
     }],
     // The counts on the dashboard's tiles, and what the 9 AM notification would say right now.
     ['GET', '/summary', ({ res }) => {

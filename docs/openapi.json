@@ -3,7 +3,7 @@
   "info": {
     "title": "Todos API",
     "version": "1",
-    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos → Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos → Remote Access → Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own (Todos → Use Another Mac's List…). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
+    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos \u2192 Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos \u2192 Remote Access \u2192 Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own (Todos \u2192 Use Another Mac's List\u2026). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Dependencies, start dates and waiting** (revision 8). A task can depend on other tasks (`dependsOn`), start on a later day (`startDate`), and wait on something outside the list (`waitingOn`). Whether it is ready is never stored: every task comes with `blockedBy`, `dependents`, `scheduled` and `ready`, worked out from the whole list when it is read. A task is ready when it is open and not marked blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting. A dependency must name a task and can't make a loop (400, naming the chain). Deleting a task takes it out of the others' dependencies. The Today view lists only what is ready.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
   },
   "servers": [
     {
@@ -292,7 +292,7 @@
           "Session"
         ],
         "summary": "What does this server speak?",
-        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`.",
+        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`. Revision 8 added dependencies, start dates, estimates, waiting and links: the fields on every task and what is worked out from them, `/tasks/{id}/dependencies`, the filters `ready`, `blockedByDeps`, `waiting`, `hasStart` and `start`, the sort keys `start` and `waiting`, `unblocked` when a task is completed, and the `waiting` and `held` groups in `GET /today`.",
         "responses": {
           "200": {
             "description": "The API version and revision, and the app that is serving it.",
@@ -553,12 +553,68 @@
             "description": "overdue (open, and due before today), today, tomorrow, week (today through the next 7 days), none (no due date), any (has one), before:YYYY-MM-DD or after:YYYY-MM-DD (that day left out), or a date YYYY-MM-DD for everything due on or before it. tomorrow, before: and after: added in revision 7."
           },
           {
+            "name": "start",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The start date: today, tomorrow, week (today through the next 7 days), none (no start date), any (has one), before:YYYY-MM-DD or after:YYYY-MM-DD (that day left out; after: today is what is scheduled), or a date YYYY-MM-DD for everything starting on or before it. Added in revision 8."
+          },
+          {
+            "name": "hasStart",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "true: has a start date; false: has none. Added in revision 8."
+          },
+          {
+            "name": "ready",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "true: ready (open, not marked blocked, every dependency done, started, not waiting); false: not ready, finished tasks included unless `status` leaves them out. Added in revision 8."
+          },
+          {
+            "name": "blockedByDeps",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "true: depends on a task that isn't done; false: doesn't. Added in revision 8."
+          },
+          {
+            "name": "waiting",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "true: waiting on something outside the list; false: not. Added in revision 8."
+          },
+          {
             "name": "q",
             "in": "query",
             "schema": {
               "type": "string"
             },
-            "description": "Words that must all appear in the title, notes, project, tags or subtasks."
+            "description": "Words that must all appear in the title, notes, project, tags, subtasks or what the task is waiting on (that last since revision 8)."
           },
           {
             "name": "sort",
@@ -568,7 +624,7 @@
               "default": "default",
               "example": "due,-priority"
             },
-            "description": "Keys separated by commas, each ascending unless it starts with -: status (in progress, blocked, to do, done), priority (ascending is high first, so the most important come first), due, created, updated, completed, title (ignoring case), project, id. A task with nothing to sort by, such as no due date or no project, comes last whichever way the key runs. Ties go to the lower id, so the order is the same every time. `default`, or leaving it out, is the usual order described above, and can follow other keys. An unknown key is refused with 400, naming the valid ones. Added in revision 7."
+            "description": "Keys separated by commas, each ascending unless it starts with -: status (in progress, blocked, to do, done), priority (ascending is high first, so the most important come first), due, start (the start date), waiting (when it started waiting, so ascending is the longest wait first), created, updated, completed, title (ignoring case), project, id. A task with nothing to sort by, such as no due date or no project, comes last whichever way the key runs. Ties go to the lower id, so the order is the same every time. `default`, or leaving it out, is the usual order described above, and can follow other keys. An unknown key is refused with 400, naming the valid ones. Added in revision 7; start and waiting in revision 8."
           },
           {
             "name": "limit",
@@ -746,6 +802,53 @@
                       "type": "string"
                     },
                     "description": "Titles for an initial checklist."
+                  },
+                  "dependsOn": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Ids of the tasks this one waits on: it isn't ready until each is done. Each must be a task, and none may already depend on this one, directly or through others. Also accepted on input: \"#12\", or ids as text separated by commas. null or [] clears it. Added in revision 8."
+                  },
+                  "startDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "YYYY-MM-DD: the task isn't to be started before this day, and isn't ready until then. Accepts the same forms as `due` on input. Can't be after `due`. null clears it. Added in revision 8."
+                  },
+                  "estimateMinutes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+                  },
+                  "waitingOn": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300,
+                    "description": "Someone or something outside the list that the task is waiting for, e.g. \"Raguram's reply\". A waiting task isn't ready. null or \"\" clears it. Added in revision 8."
+                  },
+                  "links": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "description": "URLs (http, https, mailto, file) and paths to files (starting with / or ~). A single string is taken as a list of one. null or [] clears it. Added in revision 8."
+                  },
+                  "estimate": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "null"
+                    ],
+                    "description": "How long the task should take: \"15m\", \"1h\", \"1h30m\", \"1.5h\", \"0.5d\" (a day is 8 hours), or a number of minutes. Stored as `estimateMinutes`. null clears it. Added in revision 8."
                   }
                 }
               }
@@ -1048,6 +1151,53 @@
                   "rev": {
                     "type": "integer",
                     "description": "Alternative to the If-Match header."
+                  },
+                  "dependsOn": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Ids of the tasks this one waits on: it isn't ready until each is done. Each must be a task, and none may already depend on this one, directly or through others. Also accepted on input: \"#12\", or ids as text separated by commas. null or [] clears it. Added in revision 8."
+                  },
+                  "startDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "YYYY-MM-DD: the task isn't to be started before this day, and isn't ready until then. Accepts the same forms as `due` on input. Can't be after `due`. null clears it. Added in revision 8."
+                  },
+                  "estimateMinutes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+                  },
+                  "waitingOn": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300,
+                    "description": "Someone or something outside the list that the task is waiting for, e.g. \"Raguram's reply\". A waiting task isn't ready. null or \"\" clears it. Added in revision 8."
+                  },
+                  "links": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "description": "URLs (http, https, mailto, file) and paths to files (starting with / or ~). A single string is taken as a list of one. null or [] clears it. Added in revision 8."
+                  },
+                  "estimate": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "null"
+                    ],
+                    "description": "How long the task should take: \"15m\", \"1h\", \"1h30m\", \"1.5h\", \"0.5d\" (a day is 8 hours), or a number of minutes. Stored as `estimateMinutes`. null clears it. Added in revision 8."
                   }
                 }
               }
@@ -1086,6 +1236,13 @@
                         }
                       ],
                       "description": "The next occurrence, when a repeating task was completed."
+                    },
+                    "unblocked": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TaskSummary"
+                      },
+                      "description": "When the change completed the task: the open tasks that depended on it and now depend on nothing unfinished. Whether each is ready also depends on its start date, waiting and status (see `ready`). Added in revision 8."
                     }
                   }
                 }
@@ -1196,7 +1353,7 @@
           "Tasks"
         ],
         "summary": "Delete a task",
-        "description": "Permanent. Needs the revision, like an edit (If-Match, or ?rev=).",
+        "description": "Permanent. Needs the revision, like an edit (If-Match, or ?rev=). Tasks that depended on it no longer do, and say so in their activity (revision 8).",
         "parameters": [
           {
             "name": "If-Match",
@@ -1310,7 +1467,7 @@
           "Tasks"
         ],
         "summary": "Mark a task done",
-        "description": "Needs no revision. A repeating task's next occurrence is created and returned as `next`.",
+        "description": "Needs no revision. A repeating task's next occurrence is created and returned as `next`. The tasks this one held up that now depend on nothing unfinished come back as `unblocked`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -1358,6 +1515,13 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "unblocked": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TaskSummary"
+                      },
+                      "description": "When the change completed the task: the open tasks that depended on it and now depend on nothing unfinished. Whether each is ready also depends on its start date, waiting and status (see `ready`). Added in revision 8."
                     }
                   }
                 }
@@ -1430,6 +1594,252 @@
             "$ref": "#/components/parameters/ClaudeSession"
           }
         ]
+      }
+    },
+    "/tasks/{id}/dependencies": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Task id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Add dependencies",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The task with the dependencies added.",
+            "headers": {
+              "ETag": {
+                "description": "The task's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Task"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid. See error.code (invalid, invalid_json, unknown_field) and error.message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, subtask or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many changes (120 a minute per client) or too many failed sign-ins. Retry after the number of seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "description": "Makes the task depend on more tasks, without sending the whole list. Needs no revision. Ids it already depends on are left as they are. An id that names no task, or one that would make a loop, is refused with 400 and nothing changes. Added in revision 8."
+      }
+    },
+    "/tasks/{id}/dependencies/{dependencyId}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Task id."
+        },
+        {
+          "name": "dependencyId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The id of a task this one depends on."
+        }
+      ],
+      "delete": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Remove a dependency",
+        "responses": {
+          "200": {
+            "description": "The task without that dependency.",
+            "headers": {
+              "ETag": {
+                "description": "The task's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Task"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, subtask or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many changes (120 a minute per client) or too many failed sign-ins. Retry after the number of seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "description": "The task no longer depends on that one. Needs no revision. 404 if it didn't depend on it. Added in revision 8."
       }
     },
     "/tasks/{id}/subtasks": {
@@ -2198,7 +2608,7 @@
           "Quick capture"
         ],
         "summary": "Add a task from one line",
-        "description": "The line is read exactly as the app's capture box (⌃⌥T) and add bar read it: dates (fri, tomorrow, oct 20), times (3pm sets a reminder), repeats (every week), !high / !med / !low, #project and @tag. Made for scripts and iOS Shortcuts: send the line as JSON, or as the whole body with Content-Type: text/plain.",
+        "description": "The line is read exactly as the app's capture box (\u2303\u2325T) and add bar read it: dates (fri, tomorrow, oct 20), times (3pm sets a reminder), repeats (every week), !high / !med / !low, #project and @tag. Made for scripts and iOS Shortcuts: send the line as JSON, or as the whole body with Content-Type: text/plain.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2544,10 +2954,10 @@
           "Overview"
         ],
         "summary": "Today",
-        "description": "Open tasks that are overdue, then those due today, each group most important first, then oldest first. The same as `GET /tasks?due=overdue&sort=priority,due` and `GET /tasks?due=today&sort=priority,due`, together. `counts.total` is what the Mac's Dock badge and menu bar count. Added in revision 7.",
+        "description": "Open tasks that are ready and overdue, then those ready and due today, each group most important first, then oldest first. The same as `GET /tasks?due=overdue&ready=true&sort=priority,due` and `GET /tasks?due=today&ready=true&sort=priority,due`, together. `counts.total` is what the Mac's Dock badge and menu bar count. Then `waiting`: open tasks waiting on something outside the list, longest wait first (`GET /tasks?waiting=true&sort=waiting`); and `held`: open tasks overdue or due today that aren't ready and aren't waiting, which the first two groups leave out. Added in revision 7; only what is ready, `waiting` and `held` in revision 8.",
         "responses": {
           "200": {
-            "description": "The two groups, with how many are in each.",
+            "description": "The groups, with how many are in each.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2565,6 +2975,20 @@
                         "$ref": "#/components/schemas/TaskSummary"
                       }
                     },
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TaskSummary"
+                      },
+                      "description": "Added in revision 8."
+                    },
+                    "held": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TaskSummary"
+                      },
+                      "description": "Added in revision 8."
+                    },
                     "counts": {
                       "type": "object",
                       "properties": {
@@ -2576,6 +3000,14 @@
                         },
                         "total": {
                           "type": "integer"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "description": "Added in revision 8."
+                        },
+                        "held": {
+                          "type": "integer",
+                          "description": "Added in revision 8."
                         }
                       }
                     },
@@ -2636,7 +3068,7 @@
                           "properties": {
                             "title": {
                               "type": "string",
-                              "example": "2 due today · 1 overdue"
+                              "example": "2 due today \u00b7 1 overdue"
                             },
                             "body": {
                               "type": "string"
@@ -4138,7 +4570,7 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The access token from Todos → Remote Access → Copy Access Token."
+        "description": "The access token from Todos \u2192 Remote Access \u2192 Copy Access Token."
       },
       "sessionCookie": {
         "type": "apiKey",
@@ -4271,6 +4703,80 @@
             "items": {
               "$ref": "#/components/schemas/ActivityEntry"
             }
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Ids of the tasks this one waits on: it isn't ready until each is done. Each must be a task, and none may already depend on this one, directly or through others. Also accepted on input: \"#12\", or ids as text separated by commas. null or [] clears it. Added in revision 8."
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD: the task isn't to be started before this day, and isn't ready until then. Accepts the same forms as `due` on input. Can't be after `due`. null clears it. Added in revision 8."
+          },
+          "estimateMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+          },
+          "waitingOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "description": "Someone or something outside the list that the task is waiting for, e.g. \"Raguram's reply\". A waiting task isn't ready. null or \"\" clears it. Added in revision 8."
+          },
+          "waitingSince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "readOnly": true,
+            "description": "When the task started waiting: set when `waitingOn` is set on a task that wasn't waiting, kept when it is reworded, and cleared with it. Added in revision 8."
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "description": "URLs (http, https, mailto, file) and paths to files (starting with / or ~). A single string is taken as a list of one. null or [] clears it. Added in revision 8."
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "readOnly": true,
+            "description": "The tasks in `dependsOn` that aren't done yet. Worked out when read, never stored. Added in revision 8."
+          },
+          "dependents": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "readOnly": true,
+            "description": "The tasks that depend on this one, lowest id first. Worked out when read. Added in revision 8."
+          },
+          "scheduled": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Whether the start date is after today. Worked out when read. Added in revision 8."
+          },
+          "ready": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Open, not marked blocked, every task it depends on done, started, and not waiting. Worked out when read. Added in revision 8."
           }
         }
       },
@@ -4313,7 +4819,7 @@
           },
           "by": {
             "type": "string",
-            "description": "\"me\", or a Claude session such as \"Claude Code · my-repo\"."
+            "description": "\"me\", or a Claude session such as \"Claude Code \u00b7 my-repo\"."
           },
           "via": {
             "type": "string",
@@ -4397,16 +4903,30 @@
             "type": "integer"
           },
           "overdue": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Open tasks that are ready and overdue: the Today view's first group. Ready only since revision 8."
           },
           "due_today": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Open tasks that are ready and due today: the Today view's second group. Ready only since revision 8."
           },
           "claude": {
             "type": "integer"
           },
           "done_7d": {
             "type": "integer"
+          },
+          "ready": {
+            "type": "integer",
+            "description": "Open tasks that are ready. Added in revision 8."
+          },
+          "blocked_by_deps": {
+            "type": "integer",
+            "description": "Open tasks that depend on a task that isn't done. Added in revision 8."
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Open tasks waiting on something outside the list. Added in revision 8."
           }
         }
       },
@@ -4885,7 +5405,7 @@
               {
                 "type": "string",
                 "description": "An emoji.",
-                "example": "🪥"
+                "example": "\ud83e\udea5"
               },
               {
                 "type": "null"
@@ -5118,7 +5638,7 @@
         "schema": {
           "type": "string",
           "maxLength": 60,
-          "example": "Claude Code · my-repo"
+          "example": "Claude Code \u00b7 my-repo"
         },
         "description": "Sent by the MCP server when a Claude session works on this list from another Mac (one that uses this Mac's list). The change is credited to that session in the task's activity, as it would be had the session run here. Only names that start with \"Claude\" or \"Cowork\" count; anything else is recorded as yours. Like the device labels, it says who did something and grants nothing."
       }

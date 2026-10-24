@@ -12,9 +12,9 @@ import path from 'node:path';
 import readline from 'node:readline';
 import {
   DASHBOARD_URL, STATUS_LABELS, STATUSES, PRIORITIES, ASSIGNEES, REPEATS, REPEAT_LABELS, TodoError,
-  createTodo, updateTodo, deleteTodo, getTodo, listTodos, load, today, localStamp,
+  createTodo, updateTodo, deleteTodo, listTodos, load, today, localStamp, todoWithReadiness, todosWithReadiness,
 } from './store.js';
-import { QueryError, SORT_KEYS, TODAY_VIEW, sortTasks, todayView } from './query.js';
+import { QueryError, SORT_KEYS, TODAY_VIEW, formatEstimate, sortTasks, todayView } from './query.js';
 import { HABIT_COLORS, checkIn, createHabit, deleteHabit, getHabit, habitHistory, listHabits, undo } from './habits.js';
 import * as habitText from './habit-text.js';
 import { createAppClient, hostInUse } from './app-client.js';
@@ -29,7 +29,8 @@ const INSTRUCTIONS = `This is the user's personal todo list. The user and all of
 - A task can repeat, and can have a reminder time that notifies the user on their Mac. Set these when the user asks ("every Monday", "remind me at 3pm").
 - This list is for the user's real to-dos. Don't add your own step-by-step work items unless the user asks you to.
 - The user also tracks habits here: routines such as brushing their teeth or going to the gym, each with a streak. Use habit_list to see them and how today stands, and habit_log when the user tells you they did one. Don't create or delete a habit unless the user explicitly asks you to.
-- When the user asks what to work on today, or what needs doing now, start with todo_today: what is overdue, then what is due today, most important first.`;
+- When the user asks what to work on today, or what needs doing now, start with todo_today: what is overdue, then what is due today, most important first.
+- A task can depend on other tasks (depends_on), have a start date before which it can't begin (start_date), an estimate, links, and something outside the list it is waiting for (waiting_on, e.g. "Raguram's reply"). It is ready when every task it depends on is done, its start date has come, and it isn't waiting. todo_today and todo_list with ready: true show what can be worked on now. When the user says they are waiting on someone or something, set waiting_on; when one task can't start until another is done, set depends_on.`;
 
 // Label for activity entries, e.g. "Claude Code · my-repo".
 let actor = 'Claude';
@@ -57,26 +58,76 @@ function dueHint(due, status) {
   return `due ${due} (in ${days}d)`;
 }
 
+// Whole days from one YYYY-MM-DD to another.
+const daysBetween = (from, to) => Math.round((new Date(to + 'T00:00') - new Date(from + 'T00:00')) / 864e5);
+
+function startHint(t) {
+  if (!t.startDate) return '';
+  const days = daysBetween(today(), t.startDate);
+  return t.status === 'done' || days <= 0 ? `starts ${t.startDate}` : `starts ${t.startDate} (in ${days}d)`;
+}
+
+// How many whole days a task has been waiting.
+const daysWaiting = (t) => (t.waitingSince ? daysBetween(localStamp(t.waitingSince).slice(0, 10), today()) : 0);
+
+// "3d", or "since today", for how long a task has been waiting.
+const waitedFor = (t) => (daysWaiting(t) > 0 ? `${daysWaiting(t)}d` : 'since today');
+
+const ids = (list) => list.map((id) => `#${id}`).join(', ');
+
 function line(t) {
+  const open = t.status !== 'done';
   const meta = [
     t.priority !== 'medium' ? `${t.priority} priority` : null,
     dueHint(t.due, t.status) || null,
+    startHint(t) || null,
+    t.estimateMinutes ? `est ${formatEstimate(t.estimateMinutes)}` : null,
     t.project ? `project: ${t.project}` : null,
     t.tags.length ? t.tags.map((x) => '@' + x).join(' ') : null,
     t.assignee === 'claude' ? 'assigned: claude' : null,
     t.subtasks.length ? `subtasks ${t.subtasks.filter((x) => x.done).length}/${t.subtasks.length} done` : null,
     t.repeat ? `repeats ${REPEAT_LABELS[t.repeat]}` : null,
-    t.remindAt && !t.remindedAt && t.status !== 'done' ? `reminder ${localStamp(t.remindAt)}` : null,
+    t.remindAt && !t.remindedAt && open ? `reminder ${localStamp(t.remindAt)}` : null,
+    open && t.blockedBy?.length ? `blocked by ${ids(t.blockedBy)}` : null,
+    open && t.waitingOn ? `waiting on ${t.waitingOn} (${waitedFor(t)})` : null,
   ].filter(Boolean);
   return `#${t.id} [${STATUS_LABELS[t.status]}] ${t.title}${meta.length ? ' — ' + meta.join(' · ') : ''}`;
 }
 
-function detail(t) {
+// Why an open task isn't ready, in short phrases. `related` (id -> task) names
+// the tasks it waits on, when it has them.
+function notReadyBecause(t, related = new Map()) {
+  const named = (id) => (related.get(id) ? `#${id} "${related.get(id).title}"` : `#${id}`);
+  return [
+    t.status === 'blocked' ? 'marked blocked' : null,
+    t.blockedBy?.length ? `waits on ${t.blockedBy.map(named).join(', ')}` : null,
+    t.scheduled ? `starts ${t.startDate}` : null,
+    t.waitingOn ? `waiting on ${t.waitingOn} ${daysWaiting(t) > 0 ? `for ${daysWaiting(t)}d, since ${localStamp(t.waitingSince).slice(0, 10)}` : 'since today'}` : null,
+  ].filter(Boolean);
+}
+
+// One task in full. `related` (id -> task) has the tasks it depends on and the
+// ones that depend on it. A task from a Mac older than API revision 8 has none
+// of the fields that came with it.
+function detail(t, related = new Map()) {
+  const dependsOn = t.dependsOn || [];
+  const links = t.links || [];
   const out = [
     line(t),
     `created ${localStamp(t.createdAt)} by ${t.createdBy === 'me' ? 'user' : t.createdBy}` +
       (t.completedAt ? ` · completed ${localStamp(t.completedAt)}` : ''),
   ];
+  const dependents = t.dependents || [];
+  if (t.status !== 'done' && typeof t.ready === 'boolean' && (dependsOn.length || dependents.length || t.startDate || t.waitingOn)) {
+    out.push(t.ready ? 'Ready to work on.' : `Not ready: ${notReadyBecause(t, related).join('; ')}.`);
+  }
+  const brief = (id) => {
+    const r = related.get(id);
+    return r ? `  #${id} [${STATUS_LABELS[r.status]}] ${r.title}` : `  #${id}`;
+  };
+  if (dependsOn.length) out.push('', 'Depends on (it is ready once each of these is done):', ...dependsOn.map(brief));
+  if (dependents.length) out.push('', 'Dependents (these wait for it):', ...dependents.map(brief));
+  if (links.length) out.push('', 'Links:', ...links.map((l) => `  ${l}`));
   if (t.subtasks.length) {
     out.push('', 'Subtasks (number = subtask id):');
     for (const x of t.subtasks) out.push(`  [${x.done ? 'x' : ' '}] ${x.id}. ${x.title}`);
@@ -94,29 +145,57 @@ function detail(t) {
 
 const nextLine = (next) => (next ? `\nIt repeats, so the next occurrence was created: ${line(next)}` : '');
 
+// What completing a task did for the tasks that waited for it.
+function unblockedLines(unblocked = []) {
+  const ready = unblocked.filter((t) => t.ready);
+  const notYet = unblocked.filter((t) => !t.ready);
+  return [
+    ready.length ? `\nNow ready: ${ready.map((t) => `#${t.id} ${t.title}`).join(', ')}` : '',
+    ...notYet.map((t) => `\n#${t.id} ${t.title} no longer waits on other todos, but isn't ready yet: ${notReadyBecause(t).join('; ')}.`),
+  ].join('');
+}
+
 function summaryLine(s) {
   const parts = [`${s.open} open`, `${s.in_progress} in progress`];
   if (s.blocked) parts.push(`${s.blocked} blocked`);
   if (s.overdue) parts.push(`${s.overdue} overdue`);
   if (s.due_today) parts.push(`${s.due_today} due today`);
+  if (s.ready !== undefined) parts.push(`${s.ready} ready`); // not from a Mac older than API revision 8
+  if (s.blocked_by_deps) parts.push(`${s.blocked_by_deps} blocked by dependencies`);
+  if (s.waiting) parts.push(`${s.waiting} waiting`);
   parts.push(`${s.done_7d} done in last 7d`);
   return `${parts.join(' · ')}  (today is ${today()})`;
 }
 
 // ---------- where the list is ----------
 
-// This Mac's own list, in its files.
+// Every task with what is worked out about it, by id.
+const byId = (tasks) => new Map(tasks.map((t) => [t.id, t]));
+
+// A change's result, with what is worked out about each task in it from the list as it is now.
+function described({ todo, next, unblocked }) {
+  const now = byId(todosWithReadiness());
+  return { todo: now.get(todo.id), next: next && now.get(next.id), unblocked: unblocked.map((t) => now.get(t.id)) };
+}
+
+// This Mac's own list, in its files. Tasks come with what is worked out about
+// them (see withReadiness in query.js).
 const here = {
   listTodos: (args) => listTodos({ limit: 100, ...args, tagMode: args.tag_mode }),
   todayView() {
     const date = today();
-    return { ...todayView(load().todos, date), date };
+    return { ...todayView(todosWithReadiness(), date), date };
   },
-  getTodo: (id) => getTodo(id),
-  addTodo: (args) => createTodo(args, actor),
-  updateTodo: (id, patch) => updateTodo(id, patch, actor),
-  complete: (id, comment) => updateTodo(id, { status: 'done', comment }, actor),
-  deleteTodo: (id) => deleteTodo(id),
+  getTodo: (id) => todoWithReadiness(id),
+  related: async () => byId(todosWithReadiness()),
+  addTodo: (args) => todoWithReadiness(createTodo(args, actor).id),
+  updateTodo: (id, patch) => described(updateTodo(id, patch, actor)),
+  complete: (id, comment) => described(updateTodo(id, { status: 'done', comment }, actor)),
+  deleteTodo(id) {
+    const task = todoWithReadiness(id); // to say which tasks no longer depend on it
+    deleteTodo(id, { by: actor });
+    return task;
+  },
   listHabits: ({ archived }) => listHabits({ archived }),
   getHabit: (id) => getHabit(id),
   checkIn: (id, input) => checkIn(id, input, actor),
@@ -127,6 +206,10 @@ const here = {
 };
 
 const TASK_FIELDS = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat'];
+// The tools' names for what API revision 8 added, and the API's.
+const PLANNING_FIELDS = { depends_on: 'dependsOn', start_date: 'startDate', estimate: 'estimate', waiting_on: 'waitingOn', links: 'links' };
+const PLANNING_FILTERS = { ready: 'ready', blocked_by_deps: 'blockedByDeps', waiting: 'waiting', has_start: 'hasStart', start: 'start' };
+const planningFields = (args) => Object.fromEntries(Object.entries(PLANNING_FIELDS).filter(([k]) => args[k] !== undefined).map(([k, api]) => [api, args[k]]));
 const pick = (from, keys) => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]));
 const idOf = (id) => {
   const n = String(id ?? '').replace(/^#/, '');
@@ -151,15 +234,24 @@ function there(app, host) {
     return res.body;
   }
   const overwrite = { 'if-match': '*' }; // as on this Mac, where a session's change is not checked against a revision
-  // Sorting, lists of projects and tags, and the Today view came with API revision 7.
+  // Sorting, lists of projects and tags, and the Today view came with API revision 7;
+  // dependencies, start dates, estimates, waiting and links with revision 8.
   const revision = async () => (await call('GET', '/api/v1/meta')).api?.revision ?? 1;
+  async function needsPlanning() {
+    if ((await revision()) < 8) {
+      throw new TodoError(`Dependencies, start dates, estimates, waiting and links need a newer Todos app on ${host.name}. Update it there; everything else works as it is.`);
+    }
+  }
+  const usesPlanning = (args) => [...Object.keys(PLANNING_FIELDS), 'add_depends_on', 'remove_depends_on'].some((k) => args[k] !== undefined);
   const list = {
-    async listTodos({ status, project, tag, tag_mode: tagMode, priority, assignee, query, due, overdue, sort, limit } = {}) {
+    async listTodos({ status, project, tag, tag_mode: tagMode, priority, assignee, query, due, overdue, sort, limit, ...rest } = {}) {
       const several = (v) => (Array.isArray(v) ? v.length > 1 : String(v ?? '').includes(','));
       // An older Mac would ignore a sort and read a list as one name: it is refused instead.
       if ((given(sort) || several(project) || several(tag) || given(tagMode) || /^(tomorrow|before:|after:)/i.test(String(due ?? ''))) && (await revision()) < 7) {
         throw new TodoError(`Sorting, lists of projects or tags, tag_mode and due tomorrow, before: or after: need a newer Todos app on ${host.name}. Update it there; everything else works as it is.`);
       }
+      // And it would ignore these filters, and list everything.
+      if (Object.keys(PLANNING_FILTERS).some((k) => given(rest[k])) || /(^|,)\s*-?\s*(start|waiting)\s*(,|$)/i.test(String(sort ?? ''))) await needsPlanning();
       const q = new URLSearchParams({ status: status || 'open', limit: String(limit || 100) });
       const text = (v) => [].concat(v).join(',');
       if (Array.isArray(project) ? given(project) : project) q.set('project', text(project));
@@ -170,6 +262,7 @@ function there(app, host) {
       if (query) q.set('q', query);
       if (due || overdue) q.set('due', due || 'overdue');
       if (given(sort)) q.set('sort', sort);
+      for (const [name, api] of Object.entries(PLANNING_FILTERS)) if (given(rest[name])) q.set(api, String(rest[name]));
       const { tasks, total, summary } = await call('GET', `/api/v1/tasks?${q}`);
       return { todos: tasks, total, summary };
     },
@@ -180,8 +273,14 @@ function there(app, host) {
       return { overdue: sortTasks(due.overdue, TODAY_VIEW.sort), today: sortTasks(due.today, TODAY_VIEW.sort), date: due.date };
     },
     getTodo: async (id) => (await call('GET', `/api/v1/tasks/${idOf(id)}`)).task,
+    // The tasks a task depends on and that depend on it, when it has any.
+    async related(task) {
+      if (!task.dependsOn?.length && !task.dependents?.length) return new Map();
+      return byId((await call('GET', '/api/v1/tasks?status=all&limit=500')).tasks);
+    },
     async addTodo(args) {
-      const body = { ...pick(args, TASK_FIELDS), ...(args.remind_at !== undefined ? { remindAt: args.remind_at } : {}) };
+      if (usesPlanning(args)) await needsPlanning();
+      const body = { ...pick(args, TASK_FIELDS), ...planningFields(args), ...(args.remind_at !== undefined ? { remindAt: args.remind_at } : {}) };
       if (args.subtasks) body.subtasks = args.subtasks;
       let { task } = await call('POST', '/api/v1/tasks', body);
       if (args.comment) ({ task } = await call('POST', `/api/v1/tasks/${task.id}/comments`, { text: args.comment }));
@@ -189,21 +288,25 @@ function there(app, host) {
     },
     async updateTodo(id, patch) {
       const n = idOf(id);
-      const fields = pick(patch, TASK_FIELDS);
+      if (usesPlanning(patch)) await needsPlanning();
+      const fields = { ...pick(patch, TASK_FIELDS), ...planningFields(patch) };
       if (patch.remind_at !== undefined) fields.remindAt = patch.remind_at;
       let task = null;
       let next = null;
-      if (Object.keys(fields).length) ({ task, next } = await call('PATCH', `/api/v1/tasks/${n}`, fields, overwrite));
+      let unblocked = [];
+      if (Object.keys(fields).length) ({ task, next, unblocked = [] } = await call('PATCH', `/api/v1/tasks/${n}`, fields, overwrite));
+      if (listArg(patch.add_depends_on).length) ({ task } = await call('POST', `/api/v1/tasks/${n}/dependencies`, { ids: listArg(patch.add_depends_on) }));
+      for (const dep of listArg(patch.remove_depends_on)) ({ task } = await call('DELETE', `/api/v1/tasks/${n}/dependencies/${idOf(dep)}`));
       if (listArg(patch.add_subtasks).length) ({ task } = await call('POST', `/api/v1/tasks/${n}/subtasks`, { titles: listArg(patch.add_subtasks) }));
       for (const sub of listArg(patch.check_subtasks)) ({ task } = await call('PATCH', `/api/v1/tasks/${n}/subtasks/${sub}`, { done: true }));
       for (const sub of listArg(patch.uncheck_subtasks)) ({ task } = await call('PATCH', `/api/v1/tasks/${n}/subtasks/${sub}`, { done: false }));
       for (const sub of listArg(patch.remove_subtasks)) ({ task } = await call('DELETE', `/api/v1/tasks/${n}/subtasks/${sub}`));
       if (patch.comment) ({ task } = await call('POST', `/api/v1/tasks/${n}/comments`, { text: patch.comment }));
-      return { todo: task || (await list.getTodo(n)), next: next || null };
+      return { todo: task || (await list.getTodo(n)), next: next || null, unblocked };
     },
     async complete(id, comment) {
-      const { task, next } = await call('POST', `/api/v1/tasks/${idOf(id)}/complete`, comment ? { comment } : undefined);
-      return { todo: task, next: next || null };
+      const { task, next, unblocked = [] } = await call('POST', `/api/v1/tasks/${idOf(id)}/complete`, comment ? { comment } : undefined);
+      return { todo: task, next: next || null, unblocked };
     },
     async deleteTodo(id) {
       const task = await list.getTodo(id);
@@ -249,7 +352,15 @@ const fieldProps = {
   assignee: { type: 'string', enum: ASSIGNEES, description: '"me" = the user does it; "claude" = a Claude session is doing it.' },
   repeat: { type: 'string', enum: [...REPEATS, 'none'], description: 'Makes the task repeat. When it is completed, the next occurrence is created automatically with the next due date. "none" stops it repeating.' },
   remind_at: { type: ['string', 'null'], description: 'When to notify the user on their Mac, in their local time: "YYYY-MM-DD HH:MM", "tomorrow 9am", "fri 14:30", or relative like "+2h". null clears it.' },
+  depends_on: { type: ['array', 'null'], items: { type: 'integer' }, description: 'Ids of todos this one waits on: it is ready only once each of them is done. Replaces the list; null or [] clears it. A dependency that would make a loop is refused.' },
+  start_date: { type: ['string', 'null'], description: 'The day work can start, in the same forms as due. Until then the todo is scheduled, not ready. Can\'t be after the due date. null clears it.' },
+  estimate: { type: ['string', 'integer', 'null'], description: 'How long it should take: "15m", "1h", "1h30m", "0.5d" (a day is 8 hours), or a number of minutes. null clears it.' },
+  waiting_on: { type: ['string', 'null'], description: 'Someone or something outside the list this is waiting for, e.g. "Raguram\'s reply". While it is set the todo isn\'t ready, and when it started waiting is kept. null clears it.' },
+  links: { type: ['array', 'null'], items: { type: 'string' }, description: 'URLs, or paths to files (starting with / or ~). Replaces the list; null or [] clears it.' },
 };
+
+// How many waiting todos todo_today lists before it says how many more there are.
+const WAITING_SHOWN = 10;
 
 const subtaskIds = (what) => ({ type: 'array', items: { type: 'integer' }, description: `Ids of subtasks to ${what} (see todo_get).` });
 
@@ -257,7 +368,7 @@ const TOOLS = [
   {
     name: 'todo_list',
     title: 'List todos',
-    description: 'List the user\'s todos with a summary (open, overdue, due today...). By default shows open items (to do, in progress, blocked), sorted by status, then priority, then due date. project, tag and priority take a list as well as one value: a todo with any of them matches. For what to work on today, todo_today is quicker.',
+    description: 'List the user\'s todos with a summary (open, overdue, due today...). By default shows open items (to do, in progress, blocked), sorted by status, then priority, then due date. project, tag and priority take a list as well as one value: a todo with any of them matches. For what to work on today, todo_today is quicker. ready: true lists what can be worked on now: every todo it depends on done, its start date come, not waiting on anything, and not marked blocked.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -270,6 +381,11 @@ const TOOLS = [
         query: { type: 'string', description: 'Words that must all appear, ignoring case, in the title, notes, project, tags or subtasks.' },
         due: { type: 'string', description: 'overdue, today, tomorrow, week (today through 7 days out), none, any, before:YYYY-MM-DD or after:YYYY-MM-DD (leaving that day out), or a date YYYY-MM-DD (due on or before it).' },
         overdue: { type: 'boolean', description: 'Only overdue items (the same as due "overdue").' },
+        ready: { type: 'boolean', description: 'true: only todos that can be worked on now. false: only those that can\'t.' },
+        blocked_by_deps: { type: 'boolean', description: 'true: only todos that depend on a todo that isn\'t done. false: only those that don\'t.' },
+        waiting: { type: 'boolean', description: 'true: only todos waiting on something outside the list (waiting_on). false: only those that aren\'t.' },
+        has_start: { type: 'boolean', description: 'true: only todos with a start date. false: only those without.' },
+        start: { type: 'string', description: 'The start date, in the forms due takes (all but overdue): today, tomorrow, week, none, any, before:YYYY-MM-DD, after:YYYY-MM-DD, or a date YYYY-MM-DD (starting on or before it). after: today\'s date lists what is scheduled for later.' },
         sort: { type: 'string', description: `Keys separated by commas, each ascending unless it starts with -: ${SORT_KEYS.join(', ')}. priority ascending is most important first; todos with no due date or no project go last either way. Example: "due,-priority".` },
         limit: { type: 'integer', minimum: 1, description: 'Max items to return (default 100).' },
       },
@@ -285,10 +401,13 @@ const TOOLS = [
   {
     name: 'todo_get',
     title: 'Get todo details',
-    description: 'Get one todo with its full notes and activity history.',
+    description: 'Get one todo with its full notes and activity history, what it depends on and what depends on it, and whether it is ready.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
     annotations: { readOnlyHint: true },
-    run: async ({ id }, list) => detail(await list.getTodo(id)),
+    async run({ id }, list) {
+      const t = await list.getTodo(id);
+      return detail(t, await list.related(t));
+    },
   },
   {
     name: 'todo_add',
@@ -312,7 +431,7 @@ const TOOLS = [
   {
     name: 'todo_update',
     title: 'Update todo',
-    description: 'Change fields on a todo, like status, priority, due date, notes, or assignee; add, check off, or remove subtasks; and/or leave a progress comment. Only the fields you pass change. Use comment to post progress updates the user will see on the dashboard.',
+    description: 'Change fields on a todo, like status, priority, due date, notes, or assignee; add, check off, or remove subtasks; and/or leave a progress comment. Only the fields you pass change. Use comment to post progress updates the user will see on the dashboard. add_depends_on and remove_depends_on change one dependency at a time, without resending depends_on.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -323,19 +442,21 @@ const TOOLS = [
         check_subtasks: subtaskIds('check off'),
         uncheck_subtasks: subtaskIds('uncheck'),
         remove_subtasks: subtaskIds('remove'),
+        add_depends_on: { type: 'array', items: { type: 'integer' }, description: 'Ids of todos to add to what this one depends on, keeping the rest.' },
+        remove_depends_on: { type: 'array', items: { type: 'integer' }, description: 'Ids of todos this one should no longer depend on.' },
         comment: { type: 'string', description: 'Progress note added to the activity log, e.g. "Opened PR #42, waiting on review".' },
       },
       required: ['id'],
     },
     async run({ id, ...patch }, list) {
-      const { todo, next } = await list.updateTodo(id, patch);
-      return `Updated ${line(todo)}${nextLine(next)}`;
+      const { todo, next, unblocked } = await list.updateTodo(id, patch);
+      return `Updated ${line(todo)}${nextLine(next)}${unblockedLines(unblocked)}`;
     },
   },
   {
     name: 'todo_complete',
     title: 'Complete todos',
-    description: 'Mark one or more todos as done, with an optional closing comment such as what was done or a link to the result. Completing a repeating todo creates its next occurrence.',
+    description: 'Mark one or more todos as done, with an optional closing comment such as what was done or a link to the result. Completing a repeating todo creates its next occurrence. The result says which todos that waited for it are now ready.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -348,8 +469,8 @@ const TOOLS = [
       const lines = [];
       for (const id of ids) {
         try {
-          const { todo, next } = await list.complete(id, comment);
-          lines.push(`Completed ${line(todo)}${nextLine(next)}`);
+          const { todo, next, unblocked } = await list.complete(id, comment);
+          lines.push(`Completed ${line(todo)}${nextLine(next)}${unblockedLines(unblocked)}`);
         } catch (e) {
           if (e instanceof TodoError) lines.push(`Error on #${id}: ${e.message}`);
           else throw e;
@@ -366,20 +487,29 @@ const TOOLS = [
     annotations: { destructiveHint: true },
     async run({ id }, list) {
       const t = await list.deleteTodo(id);
-      return `Deleted #${t.id} ${t.title}`;
+      const freed = t.dependents || [];
+      return `Deleted #${t.id} ${t.title}${freed.length ? `\n${ids(freed)} no longer ${freed.length > 1 ? 'depend' : 'depends'} on it.` : ''}`;
     },
   },
   {
     name: 'todo_today',
     title: 'What to do today',
-    description: 'What the user should work on today: open todos that are overdue, then those due today, each most important first and then oldest first. Use it when the user asks what to work on today, what is due, or what needs doing now. It is the Today view of the user\'s Todos app, and its count is the one on the app\'s Dock badge.',
+    description: 'What the user should work on today: open todos that are ready (nothing they depend on is unfinished, their start date has come, and they aren\'t waiting on anything) and overdue, then those due today, each most important first and then oldest first; then what the user is waiting on, longest first. Use it when the user asks what to work on today, what is due, or what needs doing now. It is the Today view of the user\'s Todos app, and its count is the one on the app\'s Dock badge.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     async run(_args, list) {
-      const { overdue, today: dueToday, date } = await list.todayView();
-      if (!overdue.length && !dueToday.length) return `Nothing is overdue or due today (today is ${date}).`;
-      const groups = [['Overdue', overdue], ['Due today', dueToday]].filter(([, tasks]) => tasks.length);
-      return `${overdue.length} overdue · ${dueToday.length} due today  (today is ${date})\n\n${groups.map(([label, tasks]) => `${label}:\n${tasks.map(line).join('\n')}`).join('\n\n')}`;
+      // An older Mac (before API revision 8) has no waiting or held groups.
+      const { overdue, today: dueToday, waiting = [], held = [], date } = await list.todayView();
+      if (!overdue.length && !dueToday.length && !waiting.length && !held.length) return `Nothing is overdue or due today (today is ${date}).`;
+      const counts = [`${overdue.length} overdue`, `${dueToday.length} due today`, waiting.length ? `${waiting.length} waiting` : null].filter(Boolean);
+      const sections = [['Overdue', overdue], ['Due today', dueToday]].filter(([, tasks]) => tasks.length).map(([label, tasks]) => `${label}:\n${tasks.map(line).join('\n')}`);
+      if (!overdue.length && !dueToday.length) sections.push('Nothing that is ready is overdue or due today.');
+      if (waiting.length) {
+        const more = waiting.length > WAITING_SHOWN ? `\n…and ${waiting.length - WAITING_SHOWN} more (todo_list with waiting: true)` : '';
+        sections.push(`Waiting on, longest first:\n${waiting.slice(0, WAITING_SHOWN).map(line).join('\n')}${more}`);
+      }
+      if (held.length) sections.push(`Due now but not ready, so not listed: ${held.map((t) => `#${t.id} ${t.title} (${notReadyBecause(t).join('; ')})`).join(' · ')}`);
+      return `${counts.join(' · ')}  (today is ${date})\n\n${sections.join('\n\n')}`;
     },
   },
 ];
