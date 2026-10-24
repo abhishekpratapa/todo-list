@@ -11,7 +11,9 @@
 //   - GET /api/v1/tasks refuses an unknown `due` just as before, but the message
 //     also names the values revision 7 added (tomorrow, before:, after:).
 //   - The dashboard's page and its script (/, /index.html, /app.js) gained the
-//     Habits section. The stylesheet is untouched: habits have their own.
+//     Habits section, and later the new fields in the task's panel; the
+//     stylesheet (/styles.css) gained the styles for those fields and the
+//     chips that say a task is blocked, waiting or starts later.
 //   - The MCP server offers todo_today and the habit tools after the ones it had,
 //     and its instructions end with a paragraph about habits and one about
 //     todo_today. todo_list takes more arguments (sort, due, lists of projects,
@@ -61,7 +63,7 @@ const hasBaseline = (() => {
 })();
 const skip = !hasBaseline && `needs the ${BASELINE} git tag`;
 
-const CHANGED = new Set(['/', '/index.html', '/app.js']); // dashboard files changed on purpose since the baseline
+const CHANGED = new Set(['/', '/index.html', '/app.js', '/styles.css']); // dashboard files changed on purpose since the baseline
 
 // ---------- two servers, old and new, started the same way ----------
 

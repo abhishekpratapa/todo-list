@@ -247,6 +247,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
 .chip.subs .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .chip.subs.complete { color: var(--ok); }
 .chip.subs.complete .bar i { background: var(--ok); }
+/* Not ready: held up by other tasks, waiting on something outside the list, or not started yet. */
+.chip.held { background: var(--danger-soft); color: var(--danger); }
+.chip.waiting { background: var(--warn-soft); color: var(--warn); }
+.chip.later { background: transparent; border: 1px solid var(--border); color: var(--muted); }
 
 .card-foot { grid-column: 2; display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 11.5px; min-width: 0; }
 .card-foot .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -327,6 +331,13 @@ main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
 }
 .fields input:focus, .fields select:focus { border-color: var(--accent); }
 .due-row { display: flex; gap: 6px; align-items: center; }
+.field-note { grid-column: 2; margin-top: -6px; color: var(--faint); font-size: 12px; }
+.field-note[hidden] { display: none; }
+
+/* Why a task isn't ready yet, under its status. */
+.readiness { margin: -4px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; line-height: 1.4; }
+.readiness[hidden] { display: none; }
+.readiness button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 .section-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); margin-top: 4px; }
 
@@ -337,6 +348,25 @@ main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
 
 /* subtasks */
 .subtasks-box { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); overflow: hidden; }
+
+/* Dependencies, the tasks that need this one, and links: rows like the checklist's. */
+.related-block { display: flex; flex-direction: column; gap: 14px; }
+.related-block[hidden] { display: none; }
+.subtasks.related:empty { display: none; }
+.subtasks.related li { min-height: 36px; padding-right: 4px; }
+.subtasks.related .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--border-strong); }
+.subtasks.related .dot[data-status="in_progress"] { background: var(--info); }
+.subtasks.related .dot[data-status="blocked"] { background: var(--danger); }
+.subtasks.related .dot[data-status="done"] { background: var(--ok); }
+.rel-link { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+a.rel-link { color: var(--accent); text-decoration: none; }
+.rel-link .rel-id { color: var(--faint); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.rel-path { flex: 1; min-width: 0; padding: 4px 0; font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.rel-state { flex: none; color: var(--faint); font-size: 12px; }
+.subtasks.related li.done .rel-link { color: var(--faint); text-decoration: line-through; }
+.rel-copy { flex: none; border: 0; background: none; color: var(--faint); font-size: 12px; padding: 2px 4px; }
+.rel-copy:hover { color: var(--text); }
 .progress { height: 3px; background: var(--surface-3); }
 .progress[hidden] { display: none; }
 .progress i { display: block; height: 100%; background: var(--ok); transition: width .2s; }

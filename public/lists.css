@@ -93,6 +93,11 @@
 .today-head .count { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
 .today-group[data-group="overdue"] .dot { background: var(--danger); }
 .today-group[data-group="today"] .dot { background: var(--warn); }
+.today-group[data-group="waiting"] .dot { background: var(--faint); }
+/* What is due now but not ready: named, not listed. */
+.today-held { margin: 18px 4px 0; color: var(--faint); font-size: 12.5px; line-height: 1.6; }
+.today-held button { border: 0; padding: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.today-held button:hover { color: var(--text); }
 .today-list { display: flex; flex-direction: column; gap: 8px; }
 .today-list .card { cursor: pointer; }
 .today-empty { padding: 40px 12px; }

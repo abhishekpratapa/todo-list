@@ -22,6 +22,8 @@ const SORTS = {
   completed: { label: 'Completed', up: 'Oldest first', down: 'Newest first', desc: true },
   title: { label: 'Title', up: 'A to Z', down: 'Z to A' },
   project: { label: 'Project', up: 'A to Z', down: 'Z to A' },
+  start: { label: 'Start date', up: 'Earliest first', down: 'Latest first' },
+  waiting: { label: 'Waiting', up: 'Longest first', down: 'Shortest first' },
 };
 
 const PRIORITIES = [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
@@ -31,10 +33,11 @@ const DUE_CHIPS = { overdue: 'Overdue', today: 'Due today', tomorrow: 'Due tomor
 
 // The stat tiles, as the filters they stand for. A tile replaces whatever the
 // other tiles had set, as picking one always has; projects, priorities and tags stay.
-const TILES = { today: { due: 'today' }, overdue: { due: 'overdue' }, claude: { assignee: 'claude' }, done: { status: 'done' } };
-const TILE_FIELDS = ['due', 'assignee', 'status'];
+// Due today and overdue count what the Today view lists: only what is ready.
+const TILES = { today: { due: 'today', ready: 'true' }, overdue: { due: 'overdue', ready: 'true' }, claude: { assignee: 'claude' }, done: { status: 'done' } };
+const TILE_FIELDS = ['due', 'ready', 'assignee', 'status'];
 
-const blank = () => ({ project: [], priority: [], tag: [], tagMode: 'any', assignee: '', due: '', status: '' });
+const blank = () => ({ project: [], priority: [], tag: [], tagMode: 'any', assignee: '', due: '', ready: '', status: '' });
 const DEFAULT = [{ key: 'default', desc: false }];
 
 const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -98,11 +101,11 @@ export function createListControls({ esc, changed }) {
   function tile() {
     const set = TILE_FIELDS.filter((k) => f[k]);
     if (!set.length) return '';
-    if (set.length > 1) return null;
-    return Object.keys(TILES).find((name) => TILES[name][set[0]] === f[set[0]]) ?? null;
+    const exactly = (filter) => set.length === Object.keys(filter).length && set.every((k) => filter[k] === f[k]);
+    return Object.keys(TILES).find((name) => exactly(TILES[name])) ?? null;
   }
 
-  const filtering = () => !!(f.project.length || f.priority.length || f.tag.length || f.assignee || f.due || f.status || query);
+  const filtering = () => !!(f.project.length || f.priority.length || f.tag.length || f.assignee || f.due || f.ready || f.status || query);
 
   // ---------- the bar ----------
 
@@ -240,6 +243,7 @@ export function createListControls({ esc, changed }) {
       ...f.tag.map((t) => ['tag', t, `@${t}`]),
       f.assignee && ['assignee', f.assignee, f.assignee === 'claude' ? 'With Claude' : 'Mine'],
       f.due && ['due', f.due, DUE_CHIPS[f.due]],
+      f.ready && ['ready', f.ready, f.ready === 'true' ? 'Ready to work on' : 'Not ready'],
       f.status && ['status', f.status, 'Done'],
     ].filter(Boolean);
     const mode = f.tag.length > 1

@@ -1,7 +1,9 @@
 import { render as renderMarkdown, inline as inlineMarkdown } from '/markdown.js';
 import { createHabits } from '/habits.js';
 import { createListControls } from '/lists.js';
-import { TODAY_VIEW, matches, parseFilter, sortTasks, todayView } from '/query.js';
+import {
+  TODAY_VIEW, blockedBy, dependentsIndex, formatEstimate, isReady, isScheduled, matches, parseEstimate, parseFilter, sortTasks, taskIndex, todayView,
+} from '/query.js';
 
 const STATUSES = [
   { key: 'todo', label: 'To do' },
@@ -22,6 +24,9 @@ const ICONS = {
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2.5h-15zM10 21h4"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M3.5 7l1.7 1.7L8.5 5.5M3.5 16l1.7 1.7 3.3-3.2M12 7h8.5M12 16h8.5"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+  hourglass: '<svg viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3v3l4 6 4-6V3M8 21v-3l4-6 4 6v3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
 };
 
 const state = {
@@ -39,6 +44,13 @@ const state = {
 
 const $ = (sel) => document.querySelector(sel);
 const byId = (id) => state.todos.find((t) => t.id === id);
+
+// What /query.js works out from the whole list: which tasks hold up which. Worked
+// out again whenever the board is drawn.
+let worked = { index: new Map(), dependents: new Map() };
+const workOut = () => (worked = { index: taskIndex(state.todos), dependents: dependentsIndex(state.todos) });
+const blockers = (t) => blockedBy(t, worked.index);
+const STATUS_LABEL = Object.fromEntries(STATUSES.map(({ key, label }) => [key, label]));
 
 // ---------- helpers ----------
 
@@ -70,6 +82,41 @@ function remindText(iso) {
 
 function dayDiff(ymd) {
   return Math.round((new Date(ymd + 'T00:00') - new Date(todayStr() + 'T00:00')) / 864e5);
+}
+
+// A day still to come, briefly: "tomorrow", "Fri", "Nov 3".
+function soon(ymd) {
+  const diff = dayDiff(ymd);
+  const date = new Date(ymd + 'T00:00');
+  if (diff === 1) return 'tomorrow';
+  if (diff > 1 && diff < 7) return date.toLocaleDateString(undefined, { weekday: 'short' });
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+
+// Whole days a task has been waiting, counted in local days.
+const daysWaiting = (t) => (t.waitingSince ? -dayDiff(ymdOf(new Date(t.waitingSince))) : 0);
+
+// "for 3 days, since Wed, Oct 21", or "since today".
+function waitingFor(t) {
+  const days = daysWaiting(t);
+  if (!t.waitingSince || days < 1) return 'since today';
+  return `for ${days} day${days === 1 ? '' : 's'}, since ${fmtDay(ymdOf(new Date(t.waitingSince)))}`;
+}
+
+// "a", "a and b", "a, b and c".
+const andList = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+// Why an open task isn't ready, as short phrases, each as HTML. A task it waits
+// on is a button that opens it.
+function notReadyBecause(t) {
+  const by = blockers(t);
+  const task = (id) => `<button type="button" data-open="${id}">#${id} ${esc(byId(id)?.title ?? '')}</button>`;
+  return [
+    t.status === 'blocked' ? 'marked blocked' : '',
+    by.length ? `waits on ${andList(by.map(task))}` : '',
+    isScheduled(t, todayStr()) ? `starts ${esc(soon(t.startDate))}` : '',
+    t.waitingOn ? `waiting on ${esc(t.waitingOn)} ${esc(waitingFor(t))}` : '',
+  ].filter(Boolean);
 }
 
 function dueChip(t) {
@@ -164,10 +211,24 @@ async function refresh() {
 
 // Applies a patch to the local copy so the UI responds before the server confirms.
 function applyOptimistic(t, fields) {
-  for (const key of ['title', 'notes', 'status', 'priority', 'assignee', 'due', 'project', 'tags', 'repeat']) {
+  for (const key of ['title', 'notes', 'status', 'priority', 'assignee', 'due', 'project', 'tags', 'repeat', 'startDate', 'links']) {
     if (key in fields) t[key] = fields[key];
   }
   if (fields.status) t.completedAt = fields.status === 'done' ? new Date().toISOString() : null;
+  if ('waitingOn' in fields) {
+    if (!fields.waitingOn) t.waitingSince = null;
+    else if (!t.waitingOn) t.waitingSince = new Date().toISOString();
+    t.waitingOn = fields.waitingOn;
+  }
+  if ('estimate' in fields) {
+    try {
+      t.estimateMinutes = parseEstimate(fields.estimate);
+    } catch {
+      // the server says what is wrong with it
+    }
+  }
+  if (fields.add_depends_on) t.dependsOn = [...new Set([...t.dependsOn, ...fields.add_depends_on])];
+  if (fields.remove_depends_on) t.dependsOn = t.dependsOn.filter((id) => !fields.remove_depends_on.includes(id));
 
   const ids = (key) => (fields[key] || []).map(Number);
   for (const sub of t.subtasks) {
@@ -195,9 +256,16 @@ function patch(id, fields, { guard = false } = {}) {
     const current = byId(id);
     let draft = null;
     try {
-      const { todo, next } = await api('PATCH', `/api/todos/${id}`, guard && current ? { ...fields, rev: current.rev } : fields);
+      const { todo, next, unblocked = [] } = await api('PATCH', `/api/todos/${id}`, guard && current ? { ...fields, rev: current.rev } : fields);
       if (current && todo) current.rev = todo.rev;
-      if (next) toast(`Repeats ${REPEAT_LABELS[next.repeat].toLowerCase()}. The next one is due ${fmtDay(next.due)}.`);
+      const notes = [];
+      if (next) notes.push(`Repeats ${REPEAT_LABELS[next.repeat].toLowerCase()}. The next one is due ${fmtDay(next.due)}.`);
+      // The tasks that waited for this one, now with nothing else to wait for.
+      const index = taskIndex(state.todos);
+      const nowReady = unblocked.filter((u) => isReady(u, index, todayStr()));
+      if (nowReady.length === 1) notes.push(`"${nowReady[0].title}" is ready now.`);
+      else if (nowReady.length) notes.push(`${nowReady.length} tasks are ready now: ${nowReady.map((u) => u.title).join(', ')}.`);
+      if (notes.length) toast(notes.join(' '), { ms: 6000 });
     } catch (e) {
       if (e.status === 409) {
         if ('notes' in fields) draft = fields.notes;
@@ -268,12 +336,13 @@ function searched(list) {
 function visibleTodos() {
   const { q, ...filter } = lists.filter();
   const f = parseFilter(filter);
-  return searched(state.todos.filter((t) => matches(t, f, todayStr())));
+  return searched(state.todos.filter((t) => matches(t, f, todayStr(), worked.index)));
 }
 
 // ---------- rendering ----------
 
 function render() {
+  workOut();
   renderStats();
   renderLists();
   renderBoard();
@@ -311,6 +380,19 @@ function subtaskChip(t) {
   return `<span class="chip subs${done === t.subtasks.length ? ' complete' : ''}" title="${done} of ${t.subtasks.length} subtasks done">${ICONS.list}${done}/${t.subtasks.length}<span class="bar"><i style="width:${pct}%"></i></span></span>`;
 }
 
+// Why an open task can't be worked on yet: other tasks it waits for, something
+// outside the list, or a start date still to come.
+function heldChips(t) {
+  if (t.status === 'done') return '';
+  const by = blockers(t);
+  const days = daysWaiting(t);
+  return [
+    by.length ? `<span class="chip held" title="Waits on ${esc(by.map((id) => `#${id} ${byId(id)?.title ?? ''}`).join(', '))}">${ICONS.lock}Blocked by ${by.length === 1 ? `#${by[0]}` : by.length}</span>` : '',
+    t.waitingOn ? `<span class="chip waiting" title="Waiting on ${esc(t.waitingOn)} ${esc(waitingFor(t))}">${ICONS.hourglass}Waiting${days > 0 ? ` · ${days}d` : ''}</span>` : '',
+    isScheduled(t, todayStr()) ? `<span class="chip later" title="Starts ${esc(fmtDay(t.startDate))}">${ICONS.clock}Starts ${esc(soon(t.startDate))}</span>` : '',
+  ].join('');
+}
+
 function remindChip(t) {
   if (!t.remindAt || t.remindedAt || t.status === 'done') return '';
   const late = Date.parse(t.remindAt) < Date.now();
@@ -327,6 +409,7 @@ function cardHtml(t, { listed = false } = {}) {
   const chips = [
     listed && t.status === 'in_progress' ? '<span class="chip under-way">In progress</span>' : '',
     listed && t.status === 'blocked' ? '<span class="chip stuck">Blocked</span>' : '',
+    heldChips(t),
     t.priority === 'high' ? '<span class="chip prio-high">High</span>' : '',
     t.priority === 'low' ? '<span class="chip prio-low">Low</span>' : '',
     dueChip(t),
@@ -379,16 +462,24 @@ function boardHtml() {
   }).join('');
 }
 
-// Today: one list, overdue first, then due today, in the view's own order. The
-// board's filters and sort don't apply; the search does.
+// Today: one list of what is ready, overdue first, then due today, then what is
+// waiting on something outside the list, in the view's own order; and a line
+// naming what is due now but not ready. The board's filters and sort don't
+// apply; the search does. The view is worked out from the whole list, so a task
+// that waits on one the search hides is still held back.
 function todayHtml() {
-  const groups = todayView(searched(state.todos), todayStr());
+  const view = todayView(state.todos, todayStr());
+  const shown = new Set(searched(state.todos).map((t) => t.id));
+  const groups = Object.fromEntries(Object.entries(view).map(([name, list]) => [name, list.filter((t) => shown.has(t.id))]));
   const html = TODAY_VIEW.groups.map(({ name, label }) => (groups[name].length ? `
     <section class="today-group" data-group="${name}" aria-label="${label}">
       <h2 class="today-head"><span class="dot"></span>${label}<span class="count">${groups[name].length}</span></h2>
       <div class="today-list">${groups[name].map((t) => cardHtml(t, { listed: true })).join('')}</div>
     </section>` : '')).join('');
-  return html || `<div class="empty today-empty">${lists.query() ? 'Nothing overdue or due today matches the search' : 'Nothing overdue or due today 🎉'}</div>`;
+  const held = groups.held.length
+    ? `<p class="today-held">Due now but not ready: ${groups.held.map((t) => `<button type="button" data-open="${t.id}">${esc(t.title)}</button> (${notReadyBecause(t).map((r) => r.replace(/<[^>]+>/g, '')).join(', ')})`).join(' · ')}</p>`
+    : '';
+  return html + held || `<div class="empty today-empty">${lists.query() ? 'Nothing overdue or due today matches the search' : 'Nothing overdue or due today 🎉'}</div>`;
 }
 
 // ---------- drawer ----------
@@ -428,6 +519,11 @@ function renderDrawer() {
   setSeg($('#d-priority'), t.priority);
   setSeg($('#d-assignee'), t.assignee);
   setField($('#d-due'), t.due || '');
+  setField($('#d-start'), t.startDate || '');
+  setField($('#d-estimate'), formatEstimate(t.estimateMinutes));
+  setField($('#d-waiting'), t.waitingOn || '');
+  $('#d-waiting-since').hidden = !t.waitingOn;
+  $('#d-waiting-since').textContent = t.waitingOn ? `Waiting ${waitingFor(t)}` : '';
   setField($('#d-project'), t.project || '');
   setField($('#d-tags'), t.tags.join(', '));
   // "Start with Claude" needs the desktop app, and only makes sense for unfinished tasks.
@@ -439,6 +535,8 @@ function renderDrawer() {
   if (state.handoff) setField($('#d-handoff-target'), state.handoffChoice ?? state.handoff.target);
   setField($('#d-repeat'), t.repeat || '');
   setField($('#d-remind'), t.remindAt ? toLocalInput(t.remindAt) : '');
+  renderReadiness(t);
+  renderRelated(t);
   renderSubtasks(t);
   renderNotes(t);
 
@@ -448,6 +546,73 @@ function renderDrawer() {
       <div class="meta"><b>${esc(who(a))}</b> ${a.kind === 'comment' ? 'commented' : esc(a.text)}<time datetime="${esc(a.at)}" title="${esc(new Date(a.at).toLocaleString())}">${ago(a.at)}</time></div>
       ${a.kind === 'comment' ? `<div class="bubble md">${inlineMarkdown(a.text)}</div>` : ''}
     </li>`).join('');
+}
+
+// Under the status: why an open task isn't ready, when something other than its
+// status says so (the status already says when it is marked blocked).
+function renderReadiness(t) {
+  const el = $('#d-readiness');
+  const reasons = t.status === 'done' ? [] : notReadyBecause(t).filter((r) => r !== 'marked blocked');
+  el.hidden = !reasons.length;
+  const html = reasons.length ? `Not ready yet: ${reasons.join('; ')}.` : '';
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+
+// Replaces a list's rows only when what they show changes, so a click on one
+// survives a live refresh.
+const filled = new WeakMap();
+function fillList(el, html) {
+  if (filled.get(el) === html) return;
+  el.innerHTML = html;
+  filled.set(el, html);
+}
+
+const isUrl = (link) => /^(https?|mailto):/i.test(link);
+
+// What this task depends on, the tasks that depend on it, and its links.
+function renderRelated(t) {
+  const row = (id, removable) => {
+    const r = byId(id);
+    const status = r?.status ?? 'todo';
+    return `
+      <li data-rel="${id}"${status === 'done' ? ' class="done"' : ''}>
+        <span class="dot" data-status="${status}"></span>
+        <button class="rel-link" type="button" data-open="${id}"><span class="rel-id">#${id}</span>${esc(r?.title ?? '')}</button>
+        <span class="rel-state">${STATUS_LABEL[status]}</span>
+        ${removable ? `<button class="icon-btn sub-remove" type="button" data-dep-remove aria-label="Stop waiting on #${id}">${ICONS.x}</button>` : ''}
+      </li>`;
+  };
+  const deps = t.dependsOn.filter((id) => byId(id));
+  const done = deps.filter((id) => byId(id).status === 'done').length;
+  $('#d-dep-count').textContent = deps.length ? `${done} of ${deps.length} done` : '';
+  fillList($('#d-deps'), deps.map((id) => row(id, true)).join(''));
+
+  const dependents = worked.dependents.get(t.id) || [];
+  $('#d-dependents-block').hidden = !dependents.length;
+  $('#d-dependents-count').textContent = dependents.length ? String(dependents.length) : '';
+  fillList($('#d-dependents'), dependents.map((id) => row(id, false)).join(''));
+
+  fillList($('#d-links'), t.links.map((link) => `
+    <li data-link="${esc(link)}">
+      ${isUrl(link)
+        ? `<a class="rel-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="${esc(link)}">${esc(link)}</a>`
+        : `<span class="rel-path" title="${esc(link)}">${esc(link)}</span><button class="rel-copy" type="button" data-copy>Copy</button>`}
+      <button class="icon-btn sub-remove" type="button" data-link-remove aria-label="Remove link">${ICONS.x}</button>
+    </li>`).join(''));
+
+  // What it can depend on: open tasks other than itself, the ones it already
+  // depends on, and the ones that already wait on it (that would be a loop).
+  const waitingOnIt = new Set();
+  for (const queue = [t.id]; queue.length;) {
+    for (const id of worked.dependents.get(queue.pop()) || []) {
+      if (!waitingOnIt.has(id)) queue.push(id);
+      waitingOnIt.add(id);
+    }
+  }
+  const options = state.todos
+    .filter((o) => o.status !== 'done' && o.id !== t.id && !t.dependsOn.includes(o.id) && !waitingOnIt.has(o.id))
+    .map((o) => `<option value="#${o.id} ${esc(o.title)}"></option>`).join('');
+  fillList($('#dep-options'), options);
 }
 
 // Updates the checklist in place, rebuilding rows only when the set of subtasks
@@ -530,7 +695,7 @@ function saveField(key, raw) {
   if (!t) return;
   let value = raw;
   if (key === 'tags') value = raw.split(',').map((s) => s.trim().replace(/^[#@]/, '').toLowerCase()).filter(Boolean);
-  if (key === 'due' || key === 'project') value = raw.trim() || null;
+  if (key === 'due' || key === 'project' || key === 'startDate' || key === 'waitingOn') value = raw.trim() || null;
   if (key === 'title') {
     value = raw.trim();
     if (!value) return render();
@@ -575,6 +740,8 @@ const board = $('#board');
 board.addEventListener('click', (e) => {
   if (e.target.closest('[data-show-done]')) { state.showAllDone = true; return render(); }
   if (e.target.closest('[data-hide-done]')) { state.showAllDone = false; return render(); }
+  const open = e.target.closest('[data-open]');
+  if (open) return openDrawer(Number(open.dataset.open));
   const card = e.target.closest('.card');
   if (!card) return;
   const id = Number(card.dataset.id);
@@ -668,6 +835,85 @@ $('#d-handoff-target').addEventListener('change', (e) => {
 });
 $('#d-handoff-start').addEventListener('click', () => startWithClaude(false));
 $('#d-handoff-folder').addEventListener('click', () => startWithClaude(true));
+
+$('#d-start').addEventListener('change', (e) => saveField('startDate', e.target.value));
+$('#d-start-clear').addEventListener('click', () => { $('#d-start').value = ''; saveField('startDate', ''); });
+
+// An estimate is checked here first, by the same rules the server uses, so a
+// typo is pointed out at once and the field goes back to what it was.
+const dEstimate = $('#d-estimate');
+dEstimate.addEventListener('change', () => {
+  const t = byId(state.openId);
+  if (!t) return;
+  let minutes;
+  try {
+    minutes = parseEstimate(dEstimate.value);
+  } catch (err) {
+    toast(err.message, { ms: 6000 });
+    dEstimate.value = formatEstimate(t.estimateMinutes);
+    return;
+  }
+  if (minutes === t.estimateMinutes) dEstimate.value = formatEstimate(minutes);
+  else patch(t.id, { estimate: dEstimate.value.trim() || null }, { guard: true });
+});
+dEstimate.addEventListener('keydown', (e) => { if (e.key === 'Enter') dEstimate.blur(); });
+
+const dWaiting = $('#d-waiting');
+dWaiting.addEventListener('change', () => saveField('waitingOn', dWaiting.value));
+dWaiting.addEventListener('keydown', (e) => { if (e.key === 'Enter') dWaiting.blur(); });
+$('#d-waiting-clear').addEventListener('click', () => { dWaiting.value = ''; saveField('waitingOn', ''); });
+
+// A task named in the drawer (a dependency, a task that needs this one, or one
+// in "Not ready yet") opens when clicked.
+for (const sel of ['#d-readiness', '#d-deps', '#d-dependents']) {
+  $(sel).addEventListener('click', (e) => {
+    const open = e.target.closest('[data-open]');
+    if (open) return openDrawer(Number(open.dataset.open));
+    const remove = e.target.closest('[data-dep-remove]');
+    if (remove && state.openId !== null) patch(state.openId, { remove_depends_on: [Number(remove.closest('li').dataset.rel)] });
+  });
+}
+
+// "#12 Buy paint" from the suggestions, "#12" or "12", or a title that only one open task has.
+$('#d-dep-add').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#d-dep-new');
+  const text = input.value.trim();
+  if (!text || state.openId === null) return;
+  let id = Number(/^#?(\d+)\b/.exec(text)?.[1]);
+  if (!id) {
+    const named = state.todos.filter((o) => o.status !== 'done' && o.id !== state.openId && o.title.toLowerCase() === text.toLowerCase());
+    if (named.length !== 1) return toast(named.length ? 'More than one task has that title: pick one from the list.' : 'No open task has that title. Pick one from the list, or type its number, like #12.');
+    id = named[0].id;
+  }
+  input.value = '';
+  patch(state.openId, { add_depends_on: [id] });
+});
+
+$('#d-links').addEventListener('click', async (e) => {
+  const t = byId(state.openId);
+  const li = e.target.closest('li[data-link]');
+  if (!t || !li) return;
+  const link = li.dataset.link;
+  if (e.target.closest('[data-link-remove]')) return patch(t.id, { links: t.links.filter((l) => l !== link) }, { guard: true });
+  if (e.target.closest('[data-copy]')) {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('Copied');
+    } catch {
+      toast('Couldn\'t copy it here: select the path and copy it instead.');
+    }
+  }
+});
+$('#d-link-add').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#d-link-new');
+  const link = input.value.trim();
+  const t = byId(state.openId);
+  if (!link || !t) return;
+  input.value = '';
+  if (!t.links.includes(link)) patch(t.id, { links: [...t.links, link] }, { guard: true });
+});
 
 $('#d-repeat').addEventListener('change', (e) => {
   if (state.openId !== null) patch(state.openId, { repeat: e.target.value || null }, { guard: true });

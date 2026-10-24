@@ -47,3 +47,17 @@ test('the page sorts and filters with the server\'s own rules, not a copy of the
   // The T key opens Today, beside N and /.
   assert.match(app, /e\.key === 't' \|\| e\.key === 'T'/);
 });
+
+test('the task panel has the new fields, and the page works out readiness with the server\'s rules', async () => {
+  const page = (await off.local('GET', '/')).body;
+  for (const id of ['d-readiness', 'd-start', 'd-estimate', 'd-waiting', 'd-waiting-since', 'd-deps', 'd-dep-add', 'dep-options', 'd-dependents', 'd-links', 'd-link-add']) {
+    assert.match(page, new RegExp(`id="${id}"`), id);
+  }
+  const app = (await off.local('GET', '/app.js')).body;
+  for (const name of ['blockedBy', 'isReady', 'isScheduled', 'parseEstimate', 'formatEstimate', 'todayView']) assert.match(app, new RegExp(`\\b${name}\\b[^;]*from '/query\\.js'|import \\{[^}]*\\b${name}\\b[^}]*\\} from '/query\\.js'`), name);
+  assert.doesNotMatch(app, /\.startDate [<>]=? /, 'app.js compares no start dates of its own');
+  assert.doesNotMatch(app, /(function|const) (isReady|blockedBy|isScheduled|parseEstimate)\b/, 'app.js has no readiness or estimate rules of its own');
+  // The stat tiles for what is due count only what is ready, as the Today view does.
+  const lists = (await off.local('GET', '/lists.js')).body;
+  assert.match(lists, /today: \{ due: 'today', ready: 'true' \}, overdue: \{ due: 'overdue', ready: 'true' \}/);
+});

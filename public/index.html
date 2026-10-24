@@ -81,6 +81,7 @@
         <button data-value="blocked">Blocked</button>
         <button data-value="done">Done</button>
       </div>
+      <p class="readiness" id="d-readiness" hidden></p>
 
       <div class="handoff" id="d-handoff" hidden>
         <div class="handoff-row">
@@ -119,6 +120,22 @@
           <button class="link-btn" id="d-due-clear" type="button">Clear</button>
         </div>
 
+        <label class="field-label" for="d-start">Starts</label>
+        <div class="due-row">
+          <input id="d-start" type="date">
+          <button class="link-btn" id="d-start-clear" type="button">Clear</button>
+        </div>
+
+        <label class="field-label" for="d-estimate">Estimate</label>
+        <input id="d-estimate" placeholder="e.g. 45m, 1h30m, 0.5d" autocomplete="off">
+
+        <label class="field-label" for="d-waiting">Waiting on</label>
+        <div class="due-row">
+          <input id="d-waiting" placeholder="Someone or something" autocomplete="off">
+          <button class="link-btn" id="d-waiting-clear" type="button">Clear</button>
+        </div>
+        <span class="field-note" id="d-waiting-since" hidden></span>
+
         <label class="field-label" for="d-repeat">Repeat</label>
         <select id="d-repeat">
           <option value="">Never</option>
@@ -141,6 +158,38 @@
 
         <label class="field-label" for="d-tags">Tags</label>
         <input id="d-tags" placeholder="comma, separated">
+      </div>
+
+      <div class="section-row">
+        <span class="section-label">Depends on</span>
+        <span class="section-count" id="d-dep-count"></span>
+      </div>
+      <div class="subtasks-box">
+        <ul class="subtasks related" id="d-deps"></ul>
+        <form class="sub-add" id="d-dep-add">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <input id="d-dep-new" list="dep-options" placeholder="Add a task this one waits on (#id or title)" aria-label="Task this one waits on" autocomplete="off">
+          <datalist id="dep-options"></datalist>
+        </form>
+      </div>
+
+      <div class="related-block" id="d-dependents-block" hidden>
+        <div class="section-row">
+          <span class="section-label">Needed by</span>
+          <span class="section-count" id="d-dependents-count"></span>
+        </div>
+        <ul class="subtasks related subtasks-box" id="d-dependents"></ul>
+      </div>
+
+      <div class="section-row">
+        <span class="section-label">Links</span>
+      </div>
+      <div class="subtasks-box">
+        <ul class="subtasks related" id="d-links"></ul>
+        <form class="sub-add" id="d-link-add">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <input id="d-link-new" placeholder="Add a URL, or a file path from / or ~" aria-label="New link" autocomplete="off">
+        </form>
       </div>
 
       <div class="section-row">
