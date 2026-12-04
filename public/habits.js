@@ -159,7 +159,7 @@ export function createHabits({ api, toast, esc, closeTask }) {
       state.history = null;
       panel.classList.remove('open');
       panel.setAttribute('aria-hidden', 'true');
-      if (!document.querySelector('#drawer.open')) scrim.hidden = true;
+      if (!document.querySelector('.drawer.open')) scrim.hidden = true; // unless another panel is open
       return;
     }
     panel.className = `drawer habit-drawer open tint-${h.color}`;

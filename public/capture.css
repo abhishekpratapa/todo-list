@@ -44,3 +44,7 @@ body.capture {
   border: 1px solid var(--border-strong); color: var(--muted);
 }
 .capture .status { margin-left: auto; color: var(--ok); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A wish: what saying it will do, in full, since that is the whole point. */
+.capture .preview .chip.wish { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.capture .preview.said { color: var(--muted); white-space: normal; }

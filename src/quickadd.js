@@ -11,6 +11,8 @@
 // only count at the start or end of the line, next to other markers or dates, so
 // "Reply to @sam about PR #42" keeps its title intact. A leading backslash
 // (\friday) keeps any word literal.
+//
+// A line starting with ~ or "wish:" is not a task at all but a wish (parseWish).
 
 import { nowMs, parseDue, today } from './store.js';
 
@@ -80,6 +82,18 @@ function classify(tokens, i) {
     return { type: 'marker', n: 1, tag: who };
   }
   return { type: 'word', n: 1, text: word };
+}
+
+// A line that is a wish rather than a task: "~ add a typing habit" or "wish: add a
+// typing habit". Returns { text } (the wish, without its marker, possibly empty)
+// or null for a task. A leading backslash keeps the marker literal, as for the
+// other markers: "\~ 5 minutes" is a task titled "~ 5 minutes" (parseQuickAdd
+// drops the backslash).
+const WISH = /^(?:~|wish:)\s*/i;
+export function parseWish(text) {
+  const line = String(text ?? '').trim();
+  if (!WISH.test(line)) return null;
+  return { text: line.replace(WISH, '').trim() };
 }
 
 // Returns { title, fields }. `fields` holds only what the line specified, using the

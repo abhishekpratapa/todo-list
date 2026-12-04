@@ -23,6 +23,8 @@ import {
 import { checkIn, listHabits, watchHabits } from '../src/habits.js';
 import * as habitText from '../src/habit-text.js';
 import { dueReminders } from '../src/habit-reminders.js';
+import { listAspirations, watchAspirations } from '../src/aspirations.js';
+import * as aspirationNotices from '../src/aspiration-notices.js';
 import { localParts } from '../src/streaks.js';
 import { COOKIE } from '../src/auth.js';
 import { createRemote } from '../src/remote.js';
@@ -178,6 +180,8 @@ const settings = {
   reminderNotifications: true, // off for someone who gets their reminders on the iPhone instead
   habitNotifications: false, // habit reminders come from the iPhone; on for someone who wants them here too
   habitReminded: [], // the habit reminders already shown (see src/habit-reminders.js), so none is shown twice
+  prehabitNotifications: true, // a wish becoming a pre-habit, a round ending, and pre-habit reminders (see src/aspiration-notices.js)
+  aspirationNoticed: [], // those already shown, so none is shown twice
   captureShortcut: 'Control+Alt+T',
   showTray: true,
   claudeNotifications: true,
@@ -519,7 +523,7 @@ function writeHostToken(token) {
 // What the menu bar item, the badge and the notifications are worked out from while
 // using another Mac's list: that list as last fetched. `reached` says whether the
 // last try worked.
-const emptyCopy = () => ({ todos: [], habits: { habits: [], zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, fetched: false, reached: false });
+const emptyCopy = () => ({ todos: [], habits: { habits: [], zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, aspirations: [], fetched: false, reached: false });
 let hostCopy = emptyCopy();
 let unfollow = null;
 
@@ -527,10 +531,11 @@ async function refreshFromHost() {
   const conn = hostConn;
   if (!conn) return;
   try {
-    const [list, habits] = await Promise.all([conn.request('GET', '/api/todos'), conn.request('GET', '/api/v1/habits')]);
+    const [list, habits, aspirations] = await Promise.all([conn.request('GET', '/api/todos'), conn.request('GET', '/api/v1/habits'), conn.request('GET', '/api/v1/aspirations')]);
     if (conn !== hostConn) return; // switched lists meanwhile
     if (list.status === 200) hostCopy.todos = list.body.todos;
     if (habits.status === 200) hostCopy.habits = { habits: habits.body.habits, zone: habits.body.zone };
+    hostCopy.aspirations = aspirations.status === 200 ? aspirations.body.aspirations : []; // none on a Mac older than revision 9
     hostCopy.reached = list.status === 200;
     hostCopy.fetched ||= hostCopy.reached;
   } catch {
@@ -942,6 +947,28 @@ function dueLabel(due, t0) {
   return ` · due ${new Date(due + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
 }
 
+// Pre-habits as they stand now (wishes are not in this list), or none if their
+// file can't be read at the moment.
+function aspirationsNow() {
+  if (hostConn) return hostCopy.aspirations;
+  try {
+    return listAspirations().aspirations;
+  } catch {
+    return [];
+  }
+}
+
+// Shows what src/aspiration-notices.js says is due about pre-habits, each once.
+// Only while "Pre-habit Notifications on This Mac" is on.
+function checkAspirationNotices() {
+  if (!settings.prehabitNotifications) return;
+  const due = aspirationNotices.dueNotices(aspirationsNow(), Date.now(), settings.aspirationNoticed);
+  if (!due.length) return;
+  settings.aspirationNoticed = [...settings.aspirationNoticed, ...due.map((n) => n.key)].slice(-100); // first, so none can be shown twice
+  saveSettings();
+  for (const n of due) notify({ title: n.title, body: n.body, onClick: () => runInPage(`window.todos.openAspiration(${n.aspiration})`) });
+}
+
 // Shows the habit reminders that have come due (see src/habit-reminders.js), each
 // once. Only while "Habit Reminders on This Mac" is on.
 function checkHabitReminders() {
@@ -966,6 +993,7 @@ function checkReminders() {
   }
   const t0 = today();
   checkHabitReminders();
+  checkAspirationNotices();
 
   const due = pendingReminders(todos);
   if (due.length) markReminded(due.map((t) => t.id)); // first, so a crash can't deliver the same reminder twice
@@ -982,6 +1010,7 @@ function checkHostReminders() {
   const now = Date.now();
   const t0 = today();
   checkHabitReminders();
+  checkAspirationNotices();
   const shownHere = new Set(settings.hostReminded);
   const due = hostCopy.todos.filter((t) => t.status !== 'done' && t.remindAt && Date.parse(t.remindAt) <= now
     && now - Date.parse(t.remindAt) < HOST_REMINDER_HOURS * 3600_000 && !shownHere.has(`${t.id}@${t.remindAt}`));
@@ -1015,7 +1044,7 @@ function checkDailySummary(todos, t0) {
   if (settings.dailySummary && settings.lastSummaryDate !== t0 && new Date().getHours() >= SUMMARY_HOUR) {
     settings.lastSummaryDate = t0;
     saveSettings();
-    const parts = [dailySummary(todos), habitText.dailyHabitSummary(habitsNow().habits)].filter(Boolean);
+    const parts = [dailySummary(todos), habitText.dailyHabitSummary(habitsNow().habits), aspirationNotices.dailySummary(aspirationsNow())].filter(Boolean);
     if (parts.length) notify({ title: parts.map((s) => s.title).join(' · '), body: parts.map((s) => s.body).join('\n'), onClick: showWindow });
   }
 }
@@ -1101,6 +1130,17 @@ function buildMenu() {
             settings.habitNotifications = item.checked;
             saveSettings();
             if (item.checked) checkReminders(); // what is due right now, without waiting for the next look
+          },
+        },
+        {
+          id: 'prehabit-notifications',
+          label: 'Pre-habit Notifications on This Mac',
+          type: 'checkbox',
+          checked: settings.prehabitNotifications,
+          click: (item) => {
+            settings.prehabitNotifications = item.checked;
+            saveSettings();
+            if (item.checked) checkReminders();
           },
         },
         {
@@ -1328,6 +1368,7 @@ app.whenReady().then(async () => {
   const ownChanged = () => !hostConn && refreshIndicators();
   watchStore(ownChanged);
   watchHabits(ownChanged);
+  watchAspirations(() => !hostConn && checkAspirationNotices()); // a promotion is announced as it happens
   if (hostConn) {
     refreshFromHost();
     followHost();

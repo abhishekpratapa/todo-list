@@ -1,8 +1,14 @@
 // Quick-capture panel. Type one line, see what it will become, press Enter.
 // The desktop app shows this in a small floating window (see electron/main.js);
 // `window.captureWindow.hide()` is provided by the preload script there.
+//
+// A line starting with ~ or "wish:" is a wish, not a task (see aspirations.js):
+// the preview says what saying it will do. No feedback questions are ever shown here.
 
-const HINT = 'Try:  Renew passport fri !high #personal   ·   Call dentist tomorrow 3pm   ·   Water plants every day';
+import { isWishLine } from '/aspiration-forms.js';
+
+const HINT = 'Try:  Renew passport fri !high #personal   ·   Call dentist tomorrow 3pm   ·   ~ type faster (a wish)';
+const OLD_MAC = 'Wishes need a newer Todos app on the Mac whose list this is.';
 const REPEAT_LABELS = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly', yearly: 'Yearly' };
 const ICONS = {
   cal: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
@@ -20,7 +26,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 async function api(url, body) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
   return data;
 }
 
@@ -62,6 +68,20 @@ async function refreshPreview() {
   const text = input.value;
   const mine = ++seq;
   if (!text.trim()) return showHint();
+  if (isWishLine(text)) {
+    try {
+      const { line } = await api('/api/aspirations/preview', { quick: text });
+      if (mine !== seq) return;
+      preview.className = 'preview';
+      preview.innerHTML = `<span class="chip wish">Wish</span><span class="title">${esc(line ?? 'Say what you’d like to do.')}</span>`;
+    } catch (e) {
+      if (mine === seq && e.status === 404) {
+        preview.className = 'preview error';
+        preview.textContent = OLD_MAC;
+      }
+    }
+    return;
+  }
   try {
     const { title, fields } = await api('/api/parse', { text });
     if (mine !== seq) return;
@@ -77,6 +97,7 @@ async function refreshPreview() {
 async function add(keepOpen) {
   const text = input.value.trim();
   if (!text) return;
+  if (isWishLine(text)) return wish(text, keepOpen);
   try {
     const todo = await api('/api/todos', { quick: text });
     seq++;
@@ -88,6 +109,24 @@ async function add(keepOpen) {
   } catch (e) {
     preview.className = 'preview error';
     preview.textContent = e.message;
+  }
+}
+
+// Says a wish, and shows what came of it ("Said twice before; once more and it
+// becomes a pre-habit") long enough to read.
+async function wish(text, keepOpen) {
+  try {
+    const { message } = await api('/api/aspirations', { quick: text });
+    seq++;
+    input.value = '';
+    preview.className = 'preview said';
+    preview.textContent = message;
+    status.textContent = 'Wish noted';
+    if (keepOpen) input.focus();
+    else setTimeout(close, 2500);
+  } catch (e) {
+    preview.className = 'preview error';
+    preview.textContent = e.status === 404 ? OLD_MAC : e.message;
   }
 }
 

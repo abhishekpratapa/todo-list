@@ -28,7 +28,7 @@ import {
   load, getTodo, createTodo, updateTodo, deleteTodo, summarize, watchStore,
 } from './store.js';
 import { sortTasks } from './query.js';
-import { parseQuickAdd } from './quickadd.js';
+import { parseQuickAdd, parseWish } from './quickadd.js';
 import { HabitError, checkIn, habitHistory, habitsState, listHabits, skipDay, undo, updateHabit, watchHabits } from './habits.js';
 import * as habitText from './habit-text.js';
 import * as aspirations from './aspirations.js';
@@ -102,9 +102,19 @@ function habitsSnapshot() {
 
 // Aspirations as the dashboard shows them: the pre-habits and the habits they
 // became (wishes only when asked for, and their count always), with the
-// question to show now, if any.
+// question to show now, if any, and the plan a pre-habit made now would start
+// with (for the form that makes one).
 function aspirationsSnapshot(stage, faded) {
-  return { ...aspirations.listAspirations({ stage, faded }), questions: feedback.questionsDue() };
+  return { ...aspirations.listAspirations({ stage, faded }), questions: feedback.questionsDue(), defaultPlan: aspirations.defaultPlan(tuning.getSettings()) };
+}
+
+// What a wish says: `text`, or `quick`, a line from the add bar or quick capture
+// that starts with ~ or "wish:" (see parseWish in quickadd.js).
+function wishText({ text, quick }) {
+  if (quick === undefined) return text ?? '';
+  const wish = parseWish(quick);
+  if (!wish) throw new TodoError('A wish starts with ~ or "wish:", for example "~ type faster".');
+  return wish.text;
 }
 
 const withoutPort = (host) => host.replace(/:\d+$/, '');
@@ -498,10 +508,10 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
       const list = () => aspirationsSnapshot(url.searchParams.get('stage') ?? undefined, url.searchParams.get('faded') === 'true');
       if (p === '/api/aspirations' && req.method === 'GET') return json(res, 200, list());
       if (p === '/api/aspirations' && req.method === 'POST') {
-        const { text, id } = await body();
-        return json(res, 200, { ...aspirations.express(text ?? '', 'me', { id, ...(await via()) }), list: list() });
+        const input = await body();
+        return json(res, 200, { ...aspirations.express(wishText(input), 'me', { id: input.id, ...(await via()) }), list: list() });
       }
-      if (p === '/api/aspirations/preview' && req.method === 'POST') return json(res, 200, aspirations.previewExpress(String((await body()).text ?? '')));
+      if (p === '/api/aspirations/preview' && req.method === 'POST') return json(res, 200, aspirations.previewExpress(String(wishText(await body()))));
       if (p === '/api/aspirations/tuning' && req.method === 'GET') return json(res, 200, feedback.tuningView());
       const t = p.match(/^\/api\/aspirations\/tuning\/(settings|reset|undo|proposals)$/);
       if (t && req.method === 'POST') {

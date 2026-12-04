@@ -13,7 +13,9 @@
 //   - The dashboard's page and its script (/, /index.html, /app.js) gained the
 //     Habits section, and later the new fields in the task's panel; the
 //     stylesheet (/styles.css) gained the styles for those fields and the
-//     chips that say a task is blocked, waiting or starts later.
+//     chips that say a task is blocked, waiting or starts later. Quick capture
+//     (/capture.js, /capture.css) gained wishes: a line starting with ~ is said
+//     as a wish, and its preview says what that will do. Tasks are captured as before.
 //   - The MCP server offers todo_today, the habit tools and then the aspiration
 //     tools after the ones it had, and its instructions end with a paragraph
 //     about habits, one about todo_today, one about dependencies and one about
@@ -64,7 +66,7 @@ const hasBaseline = (() => {
 })();
 const skip = !hasBaseline && `needs the ${BASELINE} git tag`;
 
-const CHANGED = new Set(['/', '/index.html', '/app.js', '/styles.css']); // dashboard files changed on purpose since the baseline
+const CHANGED = new Set(['/', '/index.html', '/app.js', '/styles.css', '/capture.js', '/capture.css']); // dashboard files changed on purpose since the baseline
 
 // ---------- two servers, old and new, started the same way ----------
 

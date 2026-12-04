@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/habits.css">
   <link rel="stylesheet" href="/lists.css">
+  <link rel="stylesheet" href="/aspirations.css">
   <script src="/boot.js"></script>
 </head>
 <body>
@@ -37,7 +38,7 @@
     <section class="stats" id="stats" aria-label="Summary"></section>
 
     <form class="quickadd" id="quickadd" autocomplete="off">
-      <input id="qa-title" class="qa-title" placeholder="Add a task…  e.g. Renew passport fri !high #personal" aria-label="Task title" title="Press N to jump here. Dates (fri, tomorrow 3pm, oct 20), !high, #project, @tag and “every week” are understood." required>
+      <input id="qa-title" class="qa-title" placeholder="Add a task…  e.g. Renew passport fri !high #personal" aria-label="Task title" title="Press N to jump here. Dates (fri, tomorrow 3pm, oct 20), !high, #project, @tag and “every week” are understood. A line starting with ~ is a wish, not a task." required>
       <div class="qa-extras">
         <input id="qa-project" list="project-list" placeholder="Project" aria-label="Project">
         <select id="qa-priority" aria-label="Priority">
@@ -49,17 +50,20 @@
         <button type="submit" class="btn primary">Add</button>
       </div>
     </form>
+    <p class="qa-hint" id="qa-hint" aria-live="polite" hidden></p>
     <datalist id="project-list"></datalist>
 
     <section class="habits" id="habits" aria-label="Habits" hidden></section>
+    <section class="habits prehabits" id="prehabits" aria-label="Pre-habits" hidden></section>
 
     <div class="listbar" id="listbar"></div>
     <div class="active-filters" id="active-filters" aria-label="Filters in use" hidden></div>
 
     <section class="board" id="board"></section>
 
-    <footer class="page-foot" id="page-foot" hidden>
-      <button class="link-btn" id="signout" type="button">Sign out of this device</button>
+    <footer class="page-foot" id="page-foot">
+      <button class="link-btn quiet" id="aspirations-open" type="button" title="Wishes, and the settings of the road from a wish to a habit. Press A." hidden>Aspirations</button>
+      <button class="link-btn" id="signout" type="button" hidden>Sign out of this device</button>
     </footer>
   </main>
 
@@ -233,6 +237,16 @@
       </button>
     </div>
     <div class="drawer-body" id="h-body"></div>
+  </aside>
+
+  <aside class="drawer habit-drawer asp-drawer" id="asp-drawer" aria-hidden="true" aria-label="Aspirations">
+    <div class="drawer-head">
+      <span class="drawer-created" id="a-label">Aspirations</span>
+      <button class="icon-btn" id="a-close" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="a-body"></div>
   </aside>
 
   <div class="toast" id="toast" role="status" hidden></div>

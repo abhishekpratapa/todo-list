@@ -8259,6 +8259,28 @@
               }
             ],
             "description": "What to try next, once a round has ended below its bar or can no longer reach it. Never applied by itself."
+          },
+          "began": {
+            "oneOf": [
+              {
+                "enum": [
+                  "promote",
+                  "revise"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the list's round under way: what started it. A promotion (by hand, by being said often enough, or from the queue) or a revision."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "In the list's round under way: when what started it happened."
           }
         }
       },
@@ -8442,6 +8464,25 @@
                 "type": "integer"
               }
             }
+          },
+          "remind": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{2}:\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A pre-habit only: when it reminds, on the clock: its plan's time less the reminder.lead setting. Null with no time in the plan, or with reminder.on off. Revision 9."
+          },
+          "lastPlace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pre-habit only: where it was last done, for a Done that fills the place in by itself."
           },
           "rounds": {
             "type": "array",

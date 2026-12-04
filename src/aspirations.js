@@ -353,6 +353,15 @@ function dayView(round, byDay, day) {
   return { day, asked, outcome: attempt?.outcome ?? null, ...(attempt ? { attempt: attempt.id } : {}) };
 }
 
+// When a pre-habit reminds, on the clock: its intended time less the settings'
+// lead, or null without a time or with reminders off. The settings in force now,
+// not the round's: reminders are not part of what a round is judged on.
+function remindAt(plan, settings) {
+  if (!plan.time || !settings['reminder.on']) return null;
+  const m = (((Number(plan.time.slice(0, 2)) * 60 + Number(plan.time.slice(3, 5)) - settings['reminder.lead']) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
 const ROUND_SUMMARY = ['n', 'start', 'end', 'day', 'left', 'complete', 'outcome', 'asked', 'done', 'missed', 'unlogged', 'total', 'rate', 'met', 'canMeet', 'calendar'];
 const summary = (a) => ({ ...Object.fromEntries(ROUND_SUMMARY.map((k) => [k, a[k]])), line: roundLine(a) });
 
@@ -384,9 +393,18 @@ function view(db, asp, { detail = false } = {}) {
   if (round) {
     const a = analyzeRound(round, roundEvents(events, round), day, asp.title);
     const byDay = indexAttempts(roundEvents(events, round));
-    shown.round = { ...summary(a), plan: round.plan, tuning: round.tuning ?? null, check: a.check, suggestion: a.suggestion };
+    // What started the round: a promotion (by hand, by being said often enough,
+    // or from the queue) or a revision. Notices say "is now a pre-habit" only for the first.
+    const began = events.findLast((e) => (e.kind === 'promote' || e.kind === 'revise') && e.round === round.n);
+    shown.round = {
+      ...summary(a), plan: round.plan, tuning: round.tuning ?? null, check: a.check, suggestion: a.suggestion,
+      began: began?.kind ?? null, startedAt: began?.at ?? null,
+    };
     shown.today = dayView(round, byDay, day);
     shown.yesterday = dayView(round, byDay, addDays(day, -1));
+    shown.remind = remindAt(round.plan, settings);
+    // Where it was last done, for a "Done" that fills the place in by itself.
+    shown.lastPlace = events.findLast((e) => e.kind === 'attempt' && e.place)?.place ?? null;
   }
   if (!detail) return shown;
   const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));

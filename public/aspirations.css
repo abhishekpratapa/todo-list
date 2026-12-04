@@ -1,0 +1,233 @@
+/* Aspirations on the dashboard: the pre-habit strip under the Habits strip, the
+   panel a pre-habit (or the list of wishes and the Tuning screen) opens in, the
+   question cards, and the quiet entry at the foot of the page. Built on
+   habits.css: a pre-habit looks like a habit, marked as a trial with a dashed
+   edge, the flask and the "Trial" tag. */
+
+.asp-drawer, .prehabit, .trial-late { --tint: var(--accent); }
+
+.btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.pill.small { height: 24px; padding: 0 9px; font-size: 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grow { flex: 1; }
+
+/* ---------- the strip ---------- */
+
+.trial-note { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+.prehabits .habit-grid { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+.prehabit { border-style: dashed; }
+.trial-name { display: flex; align-items: center; min-width: 0; }
+.trial-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trial-name .trial-tag { flex: none; }
+.prehabit.ended { opacity: .85; }
+.trial-icon svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.trial-tag {
+  display: inline-block; margin-left: 7px; padding: 0 6px; border-radius: 5px; vertical-align: 1px;
+  font-size: 10.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--accent); background: var(--accent-soft);
+}
+.habit-schedule .trial-tag { margin: 0 4px 0 0; }
+
+.trial-buttons { display: flex; align-items: center; gap: 6px; flex: none; }
+.trial-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 10px; border-radius: 14px;
+  border: 1.5px solid var(--border-strong); background: transparent; color: var(--muted);
+  font-size: 12.5px; font-weight: 600;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.trial-btn svg { width: 13px; height: 13px; stroke-width: 3; }
+.trial-btn:hover { border-color: var(--tint); color: var(--text); }
+.trial-btn.done.on { background: var(--ok); border-color: var(--ok); color: var(--accent-text); }
+.trial-btn.missed.on { background: var(--surface-3); border-color: var(--border-strong); color: var(--text); }
+.trial-btn.decide { border-color: var(--accent); color: var(--accent); }
+.trial-btn:focus-visible, .prehabit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trial-off { color: var(--faint); font-size: 12.5px; }
+.trial-buttons.panel { margin-top: -6px; }
+.trial-buttons.panel .trial-btn { height: 32px; padding: 0 14px; }
+
+/* The follow-up after Done or Missed: where, what was so, a note. */
+.trial-follow {
+  display: flex; flex-direction: column; gap: 8px;
+  margin-top: 10px; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.trial-follow-head { font-size: 13px; }
+.trial-follow-head .muted { font-size: 12px; }
+.trial-follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trial-follow-row input {
+  flex: 1 1 160px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-2); outline: 0;
+}
+.trial-follow-row input:focus { border-color: var(--accent); }
+.trial-cond { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-size: 13px; }
+.trial-cond .seg button { padding: 0 9px; }
+.trial-follow-actions { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- the question cards ---------- */
+
+.asp-question {
+  margin-top: 10px; padding: 10px 12px;
+  border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: var(--accent-soft);
+  touch-action: pan-y; transition: transform .15s, opacity .15s;
+}
+.drawer .asp-question { margin-top: 0; }
+.asp-question:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.asp-question.leaving { opacity: 0; transform: translateX(30px); }
+.asp-q-text { margin: 0 0 8px; font-size: 13.5px; font-weight: 550; }
+.asp-q-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.asp-q-quiet { margin-left: auto; display: inline-flex; gap: 2px; }
+.asp-q-quiet .link-btn { font-size: 12px; }
+
+.asp-proposal {
+  padding: 10px 12px; border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--border)); background: var(--ok-soft);
+}
+.asp-proposal.notice { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); background: var(--warn-soft); }
+.asp-proposal p { margin: 0 0 8px; font-size: 13px; }
+.tune-row .asp-proposal { margin-top: 4px; }
+
+/* ---------- the panel ---------- */
+
+.asp-drawer .habit-title .d-title { margin: 0; }
+.asp-empty { margin: -6px 0 0; color: var(--faint); font-size: 13px; }
+.asp-line { margin: -6px 0 0; font-size: 13px; }
+.asp-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.asp-note, .asp-input {
+  width: 100%; margin-top: -6px; padding: 7px 10px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--border); background: var(--surface); outline: 0; font-size: 13px;
+}
+.asp-input { margin-top: 0; height: 32px; }
+.asp-note:focus, .asp-input:focus { border-color: var(--accent); }
+
+.trial-tiles { grid-template-columns: repeat(4, 1fr); }
+.habit-tile.ok .num { color: var(--ok); }
+
+/* The round, a square a day. */
+.trial-days { display: flex; flex-wrap: wrap; gap: 3px; margin-top: -6px; }
+.trial-days i { display: block; width: 18px; height: 18px; border-radius: 4px; background: var(--surface-3); }
+.trial-days .t-d { background: var(--ok); }
+.trial-days .t-x { background: color-mix(in srgb, var(--danger) 55%, var(--surface-3)); }
+.trial-days .t-u { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.trial-days .t-o { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.trial-days .t-future { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.trial-days .t-off { background: transparent; box-shadow: inset 0 0 0 1px var(--border); opacity: .5; }
+
+.asp-check { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.asp-check li { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--muted); }
+.asp-check li.met { color: var(--text); }
+.asp-check .mark {
+  display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+}
+.asp-check li.met .mark { background: var(--ok); border-color: var(--ok); color: var(--accent-text); }
+.asp-check .mark svg { width: 11px; height: 11px; stroke-width: 3.2; }
+
+.asp-suggestion { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border)); }
+.asp-suggestion p { flex: 1; margin: 0; font-size: 13px; }
+
+.asp-conditions { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.asp-conditions li { padding-left: 14px; position: relative; }
+.asp-conditions li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.asp-conditions li.down::before { background: var(--danger); }
+
+/* A day from midnight to midnight: the time windows shaded, each success a dot. */
+.clock-strip { margin-top: 2px; }
+.clock-track { position: relative; height: 24px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.clock-track .win { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.clock-track i { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--surface); }
+.clock-ticks { display: flex; justify-content: space-between; margin-top: 3px; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+.asp-rounds { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+
+.habit-actions { flex-wrap: wrap; align-items: center; }
+
+/* ---------- the forms ---------- */
+
+.asp-form { display: flex; flex-direction: column; gap: 14px; }
+.asp-form [hidden] { display: none !important; }
+.asp-form-title { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.asp-form .fields { grid-template-columns: 104px 1fr; }
+.asp-form .due-row input { flex: 0 0 84px; }
+.asp-form .due-row span { color: var(--muted); font-size: 13px; }
+.weekday-seg button { padding: 0; }
+.gf-slots { grid-template-columns: minmax(0, 1fr) auto; }
+.gf-slots .due-row input[type=time] { flex: 0 0 auto; width: 132px; }
+.asp-more summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.asp-more[open] summary { margin-bottom: 10px; }
+
+/* ---------- the list of wishes ---------- */
+
+.asp-tabs { flex: none; }
+.asp-add { display: flex; gap: 6px; }
+.asp-add input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); outline: 0; }
+.asp-add input:focus { border-color: var(--accent); }
+#a-wish-hint { margin-top: -8px; font-size: 12.5px; }
+
+.wishes { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.wish { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.wish:last-child { border-bottom: 0; }
+.wish.faded { opacity: .65; }
+.wish-title { font-weight: 550; overflow-wrap: anywhere; }
+.wish-meta { color: var(--muted); font-size: 12.5px; }
+.wish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.danger-link { color: var(--danger); }
+
+.asp-links { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.asp-links li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.asp-links .rel-link { border: 0; background: none; padding: 0; color: var(--text); font-weight: 550; text-align: left; }
+.asp-links .rel-link:hover { color: var(--accent); text-decoration: underline; }
+
+/* ---------- the Tuning screen ---------- */
+
+.tune-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-top: -6px; }
+.tune-head { display: flex; align-items: center; gap: 10px; }
+.tune-head label { flex: 1; font-weight: 550; }
+.tune-head select, .tune-head input[type=number] {
+  height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); outline: 0;
+}
+.tune-head input[type=number] { width: 76px; }
+.tune-head select:focus, .tune-head input:focus { border-color: var(--accent); }
+.tune-head .due-row span { font-size: 12.5px; }
+.tune-what { margin: 0; color: var(--muted); font-size: 12.5px; }
+.tune-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--faint); font-size: 12px; }
+.tune-meta .link-btn { padding: 0; font-size: 12px; }
+.tune-history summary { cursor: pointer; color: var(--faint); font-size: 12px; }
+.tune-history ol { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.tune-history li > span { display: block; }
+.tune-history .link-btn { padding: 0; font-size: 12px; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.switch input, .tune-ask input { width: 16px; height: 16px; accent-color: var(--accent); }
+.tune-asks { display: flex; flex-direction: column; gap: 6px; margin-top: -6px; }
+.tune-ask { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+
+/* ---------- the add bar and the quiet entry ---------- */
+
+.qa-hint { margin: -8px 4px 14px; color: var(--muted); font-size: 12.5px; }
+.qa-hint[hidden] { display: none; }
+
+.page-foot { display: flex; justify-content: center; gap: 16px; }
+.page-foot [hidden] { display: none; }
+.link-btn.quiet { color: var(--faint); font-size: 12.5px; }
+.link-btn.quiet:hover { color: var(--muted); }
+
+@media (hover: none) and (pointer: coarse) {
+  .trial-btn { height: 34px; padding: 0 12px; }
+  .btn.small { height: 36px; }
+  .trial-follow-row input, .asp-add input, .tune-head select, .tune-head input[type=number] { height: 40px; }
+  .switch input, .tune-ask input { width: 22px; height: 22px; }
+}
+
+@media (max-width: 760px) {
+  .prehabits .habit-grid { grid-template-columns: minmax(0, 1fr); }
+  .prehabit { flex-wrap: wrap; }
+  .prehabit .habit-main { flex-basis: calc(100% - 60px); }
+  .prehabit .trial-buttons { margin-left: 44px; }
+  .trial-tiles { grid-template-columns: repeat(2, 1fr); }
+  .asp-form .fields { grid-template-columns: 84px 1fr; }
+  .asp-q-quiet { margin-left: 0; }
+}

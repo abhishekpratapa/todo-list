@@ -1,5 +1,6 @@
 import { render as renderMarkdown, inline as inlineMarkdown } from '/markdown.js';
 import { createHabits } from '/habits.js';
+import { createAspirations } from '/aspirations.js';
 import { createListControls } from '/lists.js';
 import {
   TODAY_VIEW, blockedBy, dependentsIndex, formatEstimate, isReady, isScheduled, matches, parseEstimate, parseFilter, sortTasks, taskIndex, todayView,
@@ -180,7 +181,23 @@ async function api(method, url, body) {
 }
 
 // The Habits strip above the board and the panel a habit opens in (see habits.js).
-const habits = createHabits({ api, toast, esc, closeTask: () => state.openId !== null && closeDrawer() });
+const habits = createHabits({ api, toast, esc, closeTask: () => {
+  if (state.openId !== null) closeDrawer();
+  aspirations.close();
+} });
+
+// Pre-habits under the Habits strip, their panel, and the quiet Aspirations
+// entry with the wishes and the Tuning screen (see aspirations.js).
+const aspirations = createAspirations({
+  api,
+  toast,
+  esc,
+  closeOthers: () => {
+    if (state.openId !== null) closeDrawer();
+    habits.close();
+  },
+  openHabit: (id) => window.todos.openHabit(id),
+});
 
 // Board or Today, the filters, the sort and the search box (see lists.js).
 const lists = createListControls({ esc, changed: render });
@@ -199,7 +216,7 @@ async function refresh() {
     state.handoff = data.handoff || null;
     state.host = data.host || null;
     if ($('#live').classList.contains('on')) showLive();
-    $('#page-foot').hidden = data.session !== 'remote'; // only a signed-in browser has anything to sign out of
+    $('#signout').hidden = data.session !== 'remote'; // only a signed-in browser has anything to sign out of
     state.summary = data.summary;
     state.version = data.version;
     render();
@@ -305,9 +322,11 @@ function connect() {
     showLive();
     onVersion(e);
     habits.refresh();
+    aspirations.refresh();
   });
   es.addEventListener('change', onVersion);
   es.addEventListener('habits', () => habits.refresh());
+  es.addEventListener('aspirations', () => aspirations.refresh());
   let probed = 0;
   es.onerror = () => {
     live.className = 'live off';
@@ -504,7 +523,7 @@ function renderDrawer() {
     if (state.openId !== null) state.openId = null; // deleted elsewhere
     drawer.classList.remove('open');
     drawer.setAttribute('aria-hidden', 'true');
-    $('#scrim').hidden = !habits.isOpen();
+    $('#scrim').hidden = !document.querySelector('.drawer.open'); // a habit's or a pre-habit's panel may still be open
     return;
   }
   drawer.classList.add('open');
@@ -678,6 +697,7 @@ function openDrawer(id) {
   // Leaving a field saves it against the task that is still open.
   if (state.openId !== id && $('#drawer').contains(document.activeElement)) document.activeElement.blur();
   habits.close();
+  aspirations.close();
   state.editingNotes = false;
   state.openId = id;
   render();
@@ -711,10 +731,39 @@ $('#stats').addEventListener('click', (e) => {
   if (tile) lists.pickTile(tile.dataset.focus);
 });
 
+// A line starting with ~ or "wish:" is a wish, not a task: it is said, and kept
+// out of sight (see aspirations.js). What it will do is said under the bar as it
+// is typed.
+let wishHintSeq = 0;
+$('#qa-title').addEventListener('input', async () => {
+  const line = $('#qa-title').value;
+  const hint = $('#qa-hint');
+  const mine = ++wishHintSeq;
+  if (!aspirations.isWishLine(line)) {
+    hint.hidden = true;
+    return;
+  }
+  const text = await aspirations.previewLine(line);
+  if (mine !== wishHintSeq || !text) return;
+  hint.textContent = text;
+  hint.hidden = false;
+});
+
 $('#quickadd').addEventListener('submit', async (e) => {
   e.preventDefault();
   const title = $('#qa-title').value.trim();
   if (!title) return;
+  if (aspirations.isWishLine(title)) {
+    try {
+      toast(await aspirations.sayLine(title), { ms: 8000 });
+      $('#qa-title').value = '';
+      $('#qa-hint').hidden = true;
+      wishHintSeq++;
+    } catch (err) {
+      toast(err.message, { ms: 7000 });
+    }
+    return;
+  }
   // While the board is filtered to one project, or to Claude's tasks, a new task joins them.
   const { project, assignee } = lists.filter();
   const body = {
@@ -1008,6 +1057,7 @@ $('#d-delete').addEventListener('click', async () => {
 $('#d-close').addEventListener('click', closeDrawer);
 $('#scrim').addEventListener('click', () => {
   habits.close();
+  aspirations.close();
   closeDrawer();
 });
 
@@ -1015,6 +1065,7 @@ document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   if (e.key === 'Escape') {
     if (typing) return document.activeElement.blur();
+    if (aspirations.escape()) return;
     if (habits.isOpen()) return habits.close();
     if (state.openId !== null) return closeDrawer();
   }
@@ -1022,6 +1073,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); $('#qa-title').focus(); }
   if (e.key === 't' || e.key === 'T') { e.preventDefault(); lists.toggleView(); }
+  if ((e.key === 'a' || e.key === 'A') && !$('#aspirations-open').hidden) { e.preventDefault(); aspirations.openList(); }
 });
 
 $('#signout').addEventListener('click', async () => {
@@ -1043,6 +1095,10 @@ window.todos = {
     await habits.refresh();
     habits.open(id);
   },
+  async openAspiration(id) {
+    await aspirations.refresh();
+    aspirations.open(id);
+  },
 };
 
 // Keep relative timestamps and date-based counts (today/overdue) fresh, and
@@ -1050,6 +1106,7 @@ window.todos = {
 setInterval(() => {
   refresh();
   habits.refresh();
+  aspirations.refresh();
 }, 60_000);
 
 refresh();
