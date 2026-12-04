@@ -32,7 +32,7 @@ Because `tailscale serve` delivers everything from `127.0.0.1`, where a request 
 
 - **Start a Claude session**, or anything else that runs a program on the Mac. The button's route answers only the app's own windows. It is refused for every other session, including a browser on the Mac that signed in with the token. What the `todos` command uses for the same thing is not served on the port at all (see the next section).
 - **See local paths**: the data file's location and the folders used for Start with Claude are only shown to the app's own windows, and on the local socket.
-- The API has no endpoint that reads files, changes settings, or returns the token.
+- The API has no endpoint that reads files, changes the app's settings, or returns the token. The aspiration settings under `/aspirations/tuning` are part of the list's data, like the tasks: they decide when a wish becomes a pre-habit and what graduating takes, and nothing about remote access, the token or the Mac itself.
 
 ## The local socket and the `todos` command
 
@@ -93,6 +93,7 @@ Every task has a revision number that goes up with each change, whoever makes it
 - **A session cookie stays valid until it expires or the token is rotated**, because sessions aren't stored server-side.
 - **Availability.** The server runs only while the app runs and the Mac is awake. A browser on another device shows nothing without it. The iPhone app keeps its own copy of the list to read and change offline, and sends its changes when the Mac is reachable again.
 - **The iPhone app's extensions.** Its share sheet extension can send new tasks, so it shares the app's Keychain item through a Keychain group only the two of them belong to. Its widget only reads the copy of the list on the phone and has no access to the token.
-- **The iPhone app's copy.** That copy (tasks, notes, comments) and any changes waiting to be sent are stored on the iPhone, protected by its passcode and removed when the iPhone is unpaired in the app. Rotating the token stops the iPhone reaching the Mac; it does not erase what the iPhone already has.
+- **Places.** A pre-habit attempt can carry a place name, and that name is all that reaches the Mac. The iPhone app keeps any coordinates for named places on the iPhone only, asks for location only while it is in use and only when you tap to, and keeps no trail.
+- **The iPhone app's copy.** That copy (tasks, notes, comments, habits and aspirations) and any changes waiting to be sent are stored on the iPhone, protected by its passcode and removed when the iPhone is unpaired in the app. Rotating the token stops the iPhone reaching the Mac; it does not erase what the iPhone already has.
 - **Tailscale itself.** Encryption in transit, device identity, and who is on your tailnet are Tailscale's job. If your tailnet's access rules let other people's devices reach this Mac, the account check and the token are what stand between them and your list.
 - The MCP server is not exposed over the network. Claude sessions on another machine reach the list only from a Mac that uses it through its own Todos app (see above), with the token held by that app.

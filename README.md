@@ -26,9 +26,17 @@ src/tailscale.js     reads Tailscale's state; sets up and removes the `tailscale
 src/pairing.js       what the "Pair iPhone" QR code says, and the page that shows it
 src/qr.js            QR code generator (no dependencies)
 src/mcp.js           MCP server (stdio) that Claude launches
+src/habits.js, src/streaks.js  habits: their store, and the streaks and rates worked out from check-ins
+src/aspirations.js   aspirations: wishes, pre-habits and their rounds, in aspirations.json
+src/trials.js        everything worked out about a pre-habit's rounds (rates, anchors, the checklist, suggestions)
+src/tuning.js        the settings the aspiration rules read, with their bounds and history
+src/feedback.js      the questions the app asks about those settings, and the changes it proposes
+src/aspiration-text.js, src/aspiration-notices.js  how an aspiration reads in words; which Mac notices are due
+scripts/simulate-aspirations.js  a year of simulated wishes and attempts through the real rules (docs/ASPIRATIONS-TUNING.md)
 build/icon.png       app icon (regenerate with `npm run icon`)
 scripts/build-cli.js builds the `todos` command into the app (part of `npm run dist`)
 docs/openapi.json    API reference
+docs/ASPIRATIONS-TUNING.md  which aspiration settings matter, measured
 docs/SECURITY.md     what remote access and the local socket protect, and what they don't
 test/                `npm test` (Node's built-in runner, no dependencies); test/app/ runs the real app (`npm run test:app`)
 cli/                 the `todos` command-line client (Go)
@@ -67,11 +75,12 @@ Press **⌃⌥T** (Control-Option-T) in any app to open a small capture box. Typ
 | `!high`, `!med`, `!low` | Priority |
 | `#name` | Project |
 | `@name` | Tag (`@claude` assigns the task to Claude) |
+| `~` or `wish:` at the start | Not a task but a wish (see [Aspirations](#aspirations)). The box says what saying it will do |
 
 For example: `Renew passport fri !high #personal`, `Call dentist tomorrow 3pm`, `Water plants every day`.
 
 - Dates, times and repeats are picked up anywhere in the line. The `!`, `#` and `@` markers only count at the start or end of the line, so "Reply to @sam about PR #42" keeps its title.
-- To keep a word literal, put a backslash in front of it: `Watch \tomorrow never dies`.
+- To keep a word literal, put a backslash in front of it: `Watch \tomorrow never dies`. `\~ …` is a task that starts with `~`.
 - **Enter** adds the task and closes. **⌘Enter** adds it and stays open for another. **Esc** closes.
 - The same one-line entry works in the add bar at the top of the dashboard.
 - Change or turn off the shortcut under **Todos → Quick Capture Shortcut**. If another app already uses the keys, the menu says so.
@@ -152,9 +161,9 @@ curl -sS https://your-mac.your-tailnet.ts.net/api/v1/capture \
 
 ### The API
 
-`docs/openapi.json` documents every endpoint under `/api/v1`: tasks (list, filter, search, create, edit, complete, delete), subtasks, comments, history, quick capture, what's due, the daily summary, habits (see [Habits](#habits)), and live updates. Send the access token as `Authorization: Bearer …`.
+`docs/openapi.json` documents every endpoint under `/api/v1`: tasks (list, filter, search, create, edit, complete, delete), subtasks, comments, history, quick capture, what's due, the daily summary, habits (see [Habits](#habits)), aspirations (see [Aspirations](#aspirations)), and live updates. Send the access token as `Authorization: Bearer …`.
 
-`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`); Todos 1.9 is revision 8: [dependencies, start dates, estimates, waiting and links](#dependencies-start-dates-and-waiting): the fields on every task, with `blockedBy`, `dependents`, `scheduled` and `ready` worked out from the whole list, `POST /tasks/{id}/dependencies` and `DELETE /tasks/{id}/dependencies/{dependencyId}`, the filters and sort keys below, `unblocked` when a task is completed, and the `waiting` and `held` groups of `/today`.
+`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`); Todos 1.9 is revision 8: [dependencies, start dates, estimates, waiting and links](#dependencies-start-dates-and-waiting): the fields on every task, with `blockedBy`, `dependents`, `scheduled` and `ready` worked out from the whole list, `POST /tasks/{id}/dependencies` and `DELETE /tasks/{id}/dependencies/{dependencyId}`, the filters and sort keys below, `unblocked` when a task is completed, and the `waiting` and `held` groups of `/today`; revision 9 is [aspirations](#aspirations): everything under `/aspirations`, and an `aspirations` live update.
 
 Listing tasks (`GET /api/v1/tasks`) follows the same rules as the dashboard, the `todos` command and the iPhone app, written down once in `src/query.js`:
 
@@ -240,7 +249,7 @@ The command may also start the app on the Mac over SSH (`ssh your-mac open -g -a
 
 ### Is the app there?
 
-`GET /health` answers `{"status":"ok","appVersion":"…","apiVersion":{"version":1,"revision":7}}` as soon as the server is ready, on the socket and on the port, with no sign-in. It says nothing about your list. `GET /api/v1/info` adds `minClientVersions`, the oldest version of each client (`cli`, `ios`) that still works with this app.
+`GET /health` answers `{"status":"ok","appVersion":"…","apiVersion":{"version":1,"revision":9}}` as soon as the server is ready, on the socket and on the port, with no sign-in. It says nothing about your list. `GET /api/v1/info` adds `minClientVersions`, the oldest version of each client (`cli`, `ios`) that still works with this app.
 
 ```bash
 curl --unix-socket ~/Library/Application\ Support/Todos/todos.sock http://todos/health
@@ -250,7 +259,7 @@ curl --unix-socket ~/Library/Application\ Support/Todos/todos.sock http://todos/
 
 The check icon in the menu bar shows how many tasks are overdue or due today. Click it to see what's overdue, due today, coming in the next 7 days, and undated, and click a task to open it. **New Task…** opens quick capture. Hide the icon with **Todos → Show in Menu Bar**.
 
-Below the tasks the menu lists the [habits](#habits) still to do today, each with the time of day a click would check in ("Brush teeth · Evening"). **Clicking a habit checks it in**; there is nothing to confirm, and a check-in made by mistake can be taken back in the Todos window. Where a streak hangs on finishing yesterday, that is offered too, under **Still time for yesterday**. Habits are listed but not counted in the number beside the icon or on the Dock: an evening habit is not something to be nagged about all day.
+Below the tasks the menu lists the [habits](#habits) still to do today, each with the time of day a click would check in ("Brush teeth · Evening"). **Clicking a habit checks it in**; there is nothing to confirm, and a check-in made by mistake can be taken back in the Todos window. Where a streak hangs on finishing yesterday, that is offered too, under **Still time for yesterday**. Habits are listed but not counted in the number beside the icon or on the Dock: an evening habit is not something to be nagged about all day. Pre-habits and wishes are not in the menu at all.
 
 ## Habits
 
@@ -303,6 +312,143 @@ The Mac stays quiet about habits unless you turn on **Todos → Habit Reminders 
 
 A check-in counts for the date where it was made. Fly east over the date line and the same date comes round twice: it counts once. Fly west and a date is cut short: skip it. "Today" follows the time zone your devices last reported, so every client agrees on the day. Because days are dates and not 24-hour stretches, the spring and autumn clock changes don't affect anything.
 
+## Aspirations
+
+Most things you would like to do regularly never become habits. "I'd like to type faster" goes straight onto the list as a task or a habit, fails within a week, and is forgotten; or it is never written down at all. Aspirations are the road from that wish to a habit that sticks, in three stages:
+
+1. **Wish.** You say you'd like to do something. It is written down and kept, and it shows up nowhere you look day to day. If you say it again on another day, that is counted.
+2. **Pre-habit.** A wish said on enough different days becomes a trial: try it a fixed number of times in a fixed period ("every day for 14 days"), and log each day as done or missed, with when, where and what else was going on. The app works out how it is going. When a round ends below its bar, you revise the plan and start another round.
+3. **Habit.** When a round meets its bar, the pre-habit can graduate: a real [habit](#habits) is made from it, with its times of day taken from the times that worked.
+
+Aspirations came with API revision 9 (`/api/v1/aspirations`, in [`docs/openapi.json`](docs/openapi.json)). As with habits, the Mac keeps them and works out every number, so every client shows the same ones.
+
+### Why wishes are hidden
+
+A wish is not a commitment, and a list of things you haven't done yet is a list of small failures. So a wish has no card, no strip, no badge, no reminder and no menu bar entry. It doesn't appear in the 9 AM summary or the Dock count either. Nothing nags you about it. The only trace is a quiet **Aspirations · 4 wishes** at the foot of the window, where you look on purpose. What makes a wish worth trying is that it keeps coming back, so the app counts how often it comes back and waits for that.
+
+A wish not said again within 60 days fades out of the list. It is not deleted: **Show faded** in the panel lists them, and saying it again brings it back.
+
+### Saying a wish
+
+- **In the add bar or quick capture**, start the line with `~` or `wish:`: `~ add a typing habit`. As you type, the box says what it will do ("A wish: “Add a typing habit”. Said twice before; this makes it a pre-habit."). `\~` at the start keeps a literal `~` and makes a task, as the backslash does for the other markers.
+- **To Claude**: "I'd really like to start meditating." Claude notes it with `aspiration_express` and tells you the count in a sentence (see [MCP tools](#mcp-tools)).
+- **In a terminal**: `todos wish "add a typing habit"`. See the [command's README](cli/README.md#wishes-and-pre-habits).
+- **On the iPhone**: the Wish switch in quick capture, the box on the Aspirations screen, or the **Add a Wish** Shortcuts action. A wish said offline counts for the day it was said.
+
+What you say is matched against the wishes and pre-habits already there. Both wordings are put in lower case, filler is taken out ("I'd like to", "I should", "start", "a", "habit", "more"), the words are lightly stemmed, and the two sets of words are compared. "Typing faster" counts towards "type faster"; "type up notes" doesn't. When nothing matches closely enough, it is a new wish. Each wish keeps every wording it was said in.
+
+The matching can be wrong both ways. If two wordings were put together, the app asks once ("Counted as the same wish as *type faster*. Right?"), and **No, split them** really splits them. If it kept apart two that are the same, say it again with the wish named (`todos wish --as 3 …`, or `id` through the API or Claude). Both corrections are what tune the matching; you are never asked about the threshold itself.
+
+Saying a dropped wish again brings it back as a wish, with its history. Saying a pre-habit or a habit again is just recorded.
+
+### Becoming a pre-habit
+
+A wish becomes a pre-habit when it has been said on **3 different days within 60 days**. Saying it twice on one day counts once. It then starts its first round at once, with the default plan: **every day for 14 days**. You get a notification on the Mac when that happens.
+
+At most **2 pre-habits run at once**. A wish that is promoted while two are running waits its turn ("next in line to be tested") and starts when one of them graduates or is dropped. Too many trials at once is a common way for all of them to fail.
+
+You don't have to wait for the count: **Make it a pre-habit now** on a wish starts it at once, with a plan you choose. That doesn't wait in the queue.
+
+### A pre-habit's plan
+
+| | |
+| --- | --- |
+| **At least** | The smallest version that still counts: "2 minutes of typing". The plan form asks for it first. Start small: a trial is about whether you can do it at all. |
+| **How often** | Every day, chosen days of the week, or a number of days a week, as habits are. A plan counted in days a week runs in 7-day blocks from the round's start. |
+| **How long** | 3 to 120 days, or a number of weeks. |
+| **When, where, after what** | An optional intended time (HH:MM), place, and cue ("after coffee"). The time is when a reminder comes. |
+| **Conditions** | A short list of things to note on each attempt, yes or no: "slept well", "after coffee". Free tags on an attempt are counted too. |
+| **The bar** | The success rate to graduate (80%), the fewest days that must be counted before graduating can be offered (10, or the whole round if it is shorter), and, if you ask for one, an **anchor**: one place, a few times of day, a cue, any one of those, or both a place and a time. |
+
+### Rounds and attempts
+
+- **Logging.** On each day the plan asks for, log **Done** or **Missed**: with when it happened (now, unless you say otherwise), where, the conditions, tags and a note. Today or yesterday, as with habit check-ins, and only inside the round. The latest attempt for a day is the one that counts; undo takes it back.
+- **A day left empty** counts as missed once it has ended, with no conditions. Forgetting to log is not the same as not doing it, so the day after one, the app may ask "Yesterday: did it, didn't, or forgot to log?". The answer fixes the day and is also feedback on this rule, which is a setting.
+- **A round** has a number, a plan, a start and an end. When it ends below its bar, it is never restarted by itself. You decide: **Revise** closes it and starts the next round today with a changed plan (another time, another place, smaller, fewer days), or **Drop** puts the pre-habit away. Old rounds and their attempts are kept, and each shows how it went.
+- **A round keeps the settings it started with** to its end. Changing the default length or bar changes the next round, never the one under way, just as a habit's new schedule counts from the day it changes.
+- Attempts are only ever added, like check-ins, so the iPhone queues them offline and two devices logging the same day merge.
+
+### What is worked out
+
+Nothing about a round is stored. All of it is worked out from the attempts, in `src/trials.js`, whenever it is read:
+
+- **The round so far**: days asked for, done, missed (logged and left empty), the rate, days left, whether it is complete, whether the bar is met now, and whether it can still be met.
+- **What makes a difference.** For each condition, tag, place and weekday, the rate when it was so and when it wasn't, in a sentence: "When you'd slept well: 9 of 11. Otherwise: 2 of 6." Only where each side has at least 3 days, and the biggest differences first.
+- **Where.** The share of successes at each place: "8 of 9 at Stanford".
+- **When.** The times of day of the successes, grouped into windows of ±30 minutes ("7 of 9 between 8:45 and 9:20", or "two times, 9:00 and 21:30, cover 90%"), on a 24-hour circle so a window can run past midnight, and how spread out they are.
+- **The graduation checklist**: each requirement, met or not, with its numbers. The Mac, the iPhone, the command and Claude all show this same list.
+- **A suggestion**, when a round ends below its bar: the condition or place with the best rate, the time that worked, or "make it smaller" when nothing stands out. It fills in the Revise form; it is never applied by itself.
+- **The suggested habit**, for graduating: its times of day from the windows that worked, named by part of the day and reminded at each window's start; or a number of days a week when there is no time anchor.
+
+### Graduating
+
+When a round meets its bar, graduating is offered, never done for you, because it makes a habit with reminders. **Graduate** opens the habit form filled in from the suggested habit, and you change what you like. The habit is made through the same rules as any other, the round is closed as graduated, and the aspiration keeps a link to the habit. If the habit can't be made, nothing about the aspiration changes.
+
+If the bar isn't met, the button says what isn't and asks before graduating anyway.
+
+A 14-day round tests whether something is feasible, not whether it is automatic; habits commonly take two months or more for that. So the app follows each graduated habit at 30 and 60 days, from the habit's own 30-day rate, and a habit that graduates and then collapses counts as evidence that the bar or the round was too easy (see [Tuning](#tuning)).
+
+**Drop** puts a wish or pre-habit away at any stage, keeping its history. **Delete** removes it and its history, and asks first everywhere.
+
+### On the Mac
+
+- **The Aspirations panel**, from the foot of the window or the `A` key: the wishes, with how many times and on which days each was said, sorted by count and then by when it was last said, each with **Make it a pre-habit now**, **Drop** and **Delete**; a box to say one; the pre-habits, the habits they became and the dropped ones; any question waiting; and **Tuning**.
+- **The pre-habit strip** sits under the Habits strip, in the same style but marked as trials (a dashed edge, a flask, "Trial"). Each shows "Round 2 · day 6 of 14 · 73%" and today's **Done** and **Missed**. Done logs at once with the time and the last place used, and a small follow-up below lets you set the place, the conditions and a note. Missed asks, if you like, what got in the way. A round that has ended shows **Decide**.
+- **Click a pre-habit** for its panel: the plan, the round as a row of days, the rate, the checklist, what makes a difference, where and when (a 24-hour strip with the successes as dots and the windows shaded), earlier rounds, and **Revise**, **Graduate** and **Drop**.
+- **Notifications** when a wish becomes a pre-habit, and when a round ends ("Typing: the round ended at 64%. Revise or drop?"); a reminder at a pre-habit's intended time while today is still empty; and a line in the 9 AM summary naming the pre-habits today asks for. Nothing about wishes. Turn them off with **Todos → Pre-habit Notifications on This Mac**.
+
+On the iPhone, pre-habits have a section of the Habits tab and wishes are reached from a quiet row at its foot; see [the iPhone README](ios/README.md#wishes-and-pre-habits). In a terminal, `todos prehabit` lists them, `todos prehabit done typing --place stanford --if "slept well"` logs one, and the board shows them in the habits panel.
+
+### Tuning
+
+The numbers above are starting guesses. Each is a **setting** you can change, and the app learns from how you answer a few questions and from what actually happens. Open **Tuning** in the Aspirations panel (or on the iPhone, or `todos prehabit tuning`).
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| Days said before testing, and the window for them | 3 days within 60 | When a wish becomes a pre-habit |
+| Pre-habits at once | 2 | How many trials run before a new one waits its turn |
+| Wishes fade after | 60 days | When a wish not said again leaves the list (it is not deleted) |
+| Wish matching | 50% of words | How alike two wordings must be to count as one wish. Learned from your corrections only |
+| Round length | 14 days | A new round's length |
+| Attempts a week | 7 | How often a new round asks |
+| Graduation rate | 80% | The success rate a round must reach |
+| Fewest days counted | 10 | The floor under that rate: 80% of 5 tries is noise |
+| Days with nothing logged | count as missed | Or leave them out of the rate |
+| Anchor required | none | Place, time, cue, either or both |
+| Anchor share, time window, times of day | 70%, ±30 minutes, 3 | What an anchor means, when one is required |
+| Pre-habit reminders, remind before | on, 0 minutes | The reminder at a plan's intended time |
+| Questions a day, pause all questions | 1, off | How often the app may ask |
+| Apply small changes automatically | off | Whether proposals apply on their own, with a notice and an undo |
+
+Each setting shows its value, its default, what it controls, a history of every change with who made it and why, and **Reset**. A change applies to new rounds and new promotions, never to a round under way.
+
+**Questions.** Now and then a one-line question appears as a small card in the Aspirations panel or a pre-habit's panel, never a pop-up and never in quick capture: "Right time to start testing *typing*?" when a wish is promoted; "How is the plan?" halfway through a round; "Was 14 days the right length?" when it ends; "Does this feel like a habit yet?" when graduating is offered; "Still doing *typing*?" 30 days after graduating, only when the habit's numbers are unclear. At most one a day. Esc or a swipe is "Not now", and one put off twice waits a week. **Stop asking this** turns one kind of question off, and Tuning turns it back on.
+
+**Proposals.** From your answers and from what happened (pre-habits dropped in their first week, wishes said many more times than needed before you started them by hand, rounds missed narrowly, wishes wrongly merged or split, days left empty that turned out to be forgotten, and above all graduated habits that fell away within 30 or 60 days), the app proposes changing a setting one step at a time, with the evidence in a sentence: "Make rounds 21 days instead of 14: you said 'too short' 3 of the last 4 times, and 2 of your 3 graduated habits fell below 50% within 30 days." A proposal needs consistent evidence (3 of the last 4 answers one way, or the same thing happening at least 3 times), never leaves a setting's bounds, and once declined isn't proposed again for two weeks. **Apply** or **Keep 14 days** on the card. With **Apply small changes automatically** on, proposals apply by themselves with a notice and an undo. Every change can be undone from the history.
+
+What is worth tuning, and how much each setting really moves the outcomes, was measured with a simulation of a year of wishes and attempts run through the real rules: see [`docs/ASPIRATIONS-TUNING.md`](docs/ASPIRATIONS-TUNING.md) and `scripts/simulate-aspirations.js`. The 3-day floor for conditional rates, the 200 m radius for naming a place on the iPhone, the 03:00 day start and logging yesterday until today ends are fixed, not settings: the last two are shared with habits, and changing them here would make the two disagree.
+
+### Claude and the API
+
+Claude notes a wish whenever you say you'd like to, wish you did, or mean to start doing something regularly, and repeats the app's sentence ("“Type faster” has now been said on 3 different days, so it is a pre-habit: every day for 14 days, starting today."). It logs an attempt when you say you did or skipped one, with the place, time and conditions you mention. It revises, graduates or drops one, or changes a setting, only when you ask, and it never brings up your wishes unprompted. `aspiration_tuning` lets you go over the settings, your answers and the proposals with it. The tools are in the [MCP tools](#mcp-tools) table.
+
+Everything is under `/api/v1/aspirations`, from revision 9; a client checks `GET /api/v1/meta` for revision 9 or later before using it. Older clients never see any of it and work as before.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /aspirations` | Pre-habits and the habits they became. `?stage=wish` (or `prehabit`, `habit`, `dropped`) lists that stage; `?faded=true` adds faded wishes. `wishes` is always the count. |
+| `POST /aspirations` | Say a wish: `{ text, id?, at? }`. Answers with the aspiration, `matched`, `created`, `revived`, `promoted`, `queued`, `days` and a one-sentence `message`. |
+| `POST /aspirations/preview` | What saying it would do, without saying it. |
+| `GET`, `PATCH`, `DELETE /aspirations/{id}` | One aspiration with its rounds, attempts and every number worked out; edit its title, note or bar; delete it with its history. Edits and deletes need its revision. |
+| `POST /aspirations/{id}/attempts` | Log `{ outcome: "done" \| "missed", at?, date?, place?, conditions?, tags?, note? }`. |
+| `POST /aspirations/{id}/undo` | Take attempts back: by their ids, by the keys they were sent with, or every one for a day. |
+| `POST /aspirations/{id}/promote`, `/revise`, `/graduate`, `/drop` | Start a wish now with a plan; start the next round with a new plan; make the habit (`{ habit?, force? }`, refused with `bar_not_met` and the checklist unless forced); put it away. |
+| `GET /aspirations/tuning` | The settings, their history, the proposals and their evidence, recent answers, and how graduated habits have held up. |
+| `POST /aspirations/tuning/settings`, `/reset`, `/undo`, `/proposals` | Change a setting with a reason, reset one or all, undo a change, accept or decline a proposal. |
+| `GET`, `POST /aspirations/feedback` | The questions due now; answer one, or `notnow`, or `stop`. `POST /aspirations/feedback/asks` stops or resumes a kind of question. |
+
+Changes are announced on `/events` as `aspirations`. Attempts and wishes take an `Idempotency-Key`, like check-ins.
+
 ## Using the app
 
 - **Stat tiles** (Open, Due today, Overdue, With Claude, Done this week) are shortcuts: click one to set the filter it counts, and again to clear it. Due today and Overdue count only what is [ready](#dependencies-start-dates-and-waiting), and add a **Ready to work on** chip you can remove to see the rest.
@@ -317,8 +463,9 @@ A check-in counts for the date where it was made. Fly east over the date line an
 - **Markdown notes**: notes render as Markdown (headings, bold, lists, task lists, code, quotes) with clickable links. Click the notes or **Edit** to change them. Links in comments are clickable too.
 - **Repeating tasks**: set **Repeat** to daily, every weekday, weekly, every 2 weeks, monthly, or yearly. Completing the task creates the next occurrence with the next due date and a fresh checklist. The finished one stays in Done as history.
 - **Reminders**: set **Remind me** to a date and time to get a Mac notification then. If you get your reminders on the iPhone app instead, turn off **Todos → Reminder Notifications on This Mac** so you aren't reminded twice; the reminder still shows in the Todos window. Click the notification to open the task. Reminders missed while the app was closed arrive when it next opens. Reminders only fire while the app is running, so turn on **Launch at Login** if you rely on them.
-- **Daily summary**: at 9 AM (or when the app first opens after that) you get one notification listing what's due today and overdue, which [habits](#habits) today asks for, and any streak that can still be saved by logging yesterday. Turn it off with **Todos → Daily Summary at 9 AM**.
+- **Daily summary**: at 9 AM (or when the app first opens after that) you get one notification listing what's due today and overdue, which [habits](#habits) and [pre-habits](#aspirations) today asks for, and any streak that can still be saved by logging yesterday. Turn it off with **Todos → Daily Summary at 9 AM**.
 - **Habits**: a strip above the board, once you have one. See [Habits, on the Mac](#on-the-mac).
+- **Pre-habits**: a strip under the habits, once you have one, and the quiet **Aspirations** entry at the foot of the window (or `A`) for wishes and Tuning. See [Aspirations, on the Mac](#on-the-mac-1).
 - **Search**: press `⌘F` or `/`. Every word has to appear somewhere in a task; `#12` on its own finds task 12. Press `Esc` to close panels.
 - **Live changes**: cards that Claude changes flash briefly. The activity log shows which session made each change, for example "Claude Code · my-repo" or "Cowork".
 - **Dock badge**: shows how many tasks are overdue or due today and ready to work on.
@@ -326,6 +473,7 @@ A check-in counts for the date where it was made. Fly east over the date line an
   - **Todos → Launch at Login**
   - **Todos → Reminder Notifications on This Mac**
   - **Todos → Habit Reminders on This Mac**: off unless you turn it on, since habit reminders come from the iPhone. See [Reminders](#reminders).
+  - **Todos → Pre-habit Notifications on This Mac**: on unless you turn it off. See [Aspirations, on the Mac](#on-the-mac-1).
   - **Todos → Daily Summary at 9 AM**
   - **Todos → Send Test Notification**: use this to check that macOS is allowing notifications from Todos. If nothing appears, allow them in System Settings → Notifications → Todos. Reminders also show as a banner inside the app window either way.
   - **Todos → Install Command Line Tool** and **Uninstall Command Line Tool**: see [The `todos` command](#the-todos-command).
@@ -393,6 +541,14 @@ If you move the app somewhere other than `/Applications`, update both paths.
 | `habit_undo` | Take back a check-in a Claude session logged. Check-ins you made yourself are left alone. |
 | `habit_add` | Create a habit. Only when you explicitly ask. |
 | `habit_delete` | Permanently delete a habit and its history. Only when you explicitly ask. |
+| `aspiration_express` | Note a wish whenever you say you'd like to, wish you did, or mean to start doing something regularly; with `id` when it is clearly one already on the list. Answers with the count and any promotion in one sentence. |
+| `aspiration_list` | Pre-habits (round, rate, today) and the habits they became; wishes only with `stage: "wish"`, when you ask about them. With `id`, one in full: the checklist, what makes a difference, where and when, earlier rounds. |
+| `aspiration_log` | Log a pre-habit done or missed, today or yesterday, with the place, time, conditions and tags you mention. |
+| `aspiration_revise` | Start the next round with a changed plan. Only when you ask. |
+| `aspiration_graduate` | Make a pre-habit a habit, from the suggested one. Only when you ask; if the bar isn't met it says what is missing, and forces it only if you then say so. |
+| `aspiration_drop` | Put a wish or pre-habit away, keeping its history. Only when you ask. |
+| `aspiration_tuning` | Read the settings, your recent answers, the proposals with their evidence, and how graduated habits have held up, to go over them with you. |
+| `aspiration_tune` | Change a setting, reset it, undo a change, or accept or decline a proposal. Only when you ask; credited to Claude, with the reason. |
 
 Due dates accept `YYYY-MM-DD`, `today`, `tomorrow`, `yesterday`, `+3d`, `next week`, or a weekday name (`fri`).
 
@@ -410,9 +566,10 @@ The server also gives Claude usage instructions:
 - Check off subtasks as it finishes them.
 - Don't fill the list with its own step-by-step work items.
 - Use `habit_list` and `habit_log` for habits, and never create or delete a habit unless you explicitly ask.
+- Note a wish with `aspiration_express` whenever you say you'd like to start doing something regularly, log pre-habits with `aspiration_log`, don't bring wishes up unasked, and never revise, graduate or drop an aspiration, or change its settings, unless you ask.
 - Set `waiting_on` when you are waiting on someone or something, and `depends_on` when one task can't start until another is done.
 
-Streaks are worked out by Todos, never by Claude: `habit_list` reports them as they are, the same numbers the app and the iPhone show.
+Streaks and a pre-habit's numbers are worked out by Todos, never by Claude: `habit_list` and `aspiration_list` report them as they are, the same numbers the app and the iPhone show. On another Mac's list older than API revision 9, the aspiration tools say that Mac needs a newer Todos.
 
 You can ask Claude things like:
 
@@ -423,12 +580,15 @@ You can ask Claude things like:
 - "#14 can't start until #12 is done." / "I'm waiting on Raguram's reply for #9." / "What can I work on right now?"
 - "I just flossed." / "Log the gym for yesterday."
 - "How are my streaks?"
+- "I'd really like to start typing faster." / "Did my typing practice at the library this morning, slept badly though." / "How is the typing trial going?"
 
 ## Data
 
 Everything lives in `~/Library/Application Support/Todos/data/todos.json`, a plain JSON file that's easy to back up or inspect. The app, the dev server, and every MCP process all use this file, no matter where the code runs from. Writes use a lock directory plus an atomic rename, so the app and any number of Claude sessions can write at the same time safely.
 
 Habits and their check-ins are in `habits.json` in the same folder, written the same way under a lock of its own. Nothing about habits is ever written to `todos.json`, so a Claude session still running an older copy of the MCP server can neither see nor damage them. The first time a habit is saved, the todo list as it was is copied to `todos.json.before-habits`, once. Setting `TODO_DATA_FILE` moves both files, since `habits.json` goes wherever the todo file is.
+
+Aspirations are in `aspirations.json`, beside them, under a lock of their own, with their attempts and expressions as events that are only ever added, and the [settings](#tuning), their history and your answers in the same file. Nothing about aspirations is written to `todos.json` or `habits.json`; graduating makes its habit through the habits' own code, like any other habit. `TODO_DATA_FILE` moves it too.
 
 `todos.json` says `"schema": 2` once it has the fields for [dependencies, start dates and waiting](#dependencies-start-dates-and-waiting). An older file needs no change to be read: tasks without those fields read as having none. The first time a newer version writes the file, it keeps the file as it was in `todos.backup-before-dependencies.json` beside it, once, and never overwrites that copy. A Claude session still running an older MCP server keeps the new fields when it writes; a task it deletes stays named in other tasks' dependencies, where it holds nothing up, until the next write by the newer version removes it.
 
@@ -485,4 +645,18 @@ POST   /api/habits/:id/undo          { slot?, day?, skip? }   take check-ins bac
 POST   /api/habits/:id/skips         { day? }                 a rest day
 PATCH  /api/habits/:id               { paused }
                                       each of the last four -> the list again, as GET /api/habits
+
+GET    /api/aspirations?stage=&faded=  -> { aspirations, wishes, faded, zone, version, questions,
+                                          defaultPlan }
+POST   /api/aspirations              { text?, quick?, id? }   say a wish (quick: a "~ …" line)
+POST   /api/aspirations/preview      { text?, quick? }        what saying it would do
+GET    /api/aspirations/:id
+PATCH  /api/aspirations/:id          { title?, note?, bar?, rev }
+DELETE /api/aspirations/:id?rev=
+POST   /api/aspirations/:id/attempts|undo|promote|revise|graduate|drop
+                                      the same bodies as /api/v1; each -> what it did, the aspiration,
+                                      and `list`, the list again
+GET    /api/aspirations/tuning, POST /api/aspirations/tuning/settings|reset|undo|proposals
+GET    /api/aspirations/feedback, POST /api/aspirations/feedback, /api/aspirations/feedback/asks
+GET    /api/events                    also "aspirations" on every write to aspirations.json
 ```

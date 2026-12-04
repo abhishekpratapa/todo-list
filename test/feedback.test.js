@@ -57,6 +57,17 @@ test('a promotion asks whether it was the right time, for a week', () => {
   void p;
 });
 
+test('a queued wish is asked about as next in line only while it waits', () => {
+  fresh();
+  const one = thrice('2026-10-01', 'type faster');
+  thrice('2026-10-01', 'learn piano');
+  const third = thrice('2026-10-01', 'go running');
+  const ask = (stamp) => all(stamp).find((x) => x.ask === 'promote' && x.aspiration === third.id);
+  assert.equal(ask('2026-10-03 10:00').text, '“Go running” is next in line to be tested. Right time to start testing it?');
+  on('2026-10-04 09:00', () => asp.drop(one.id, 'not now', 'me'));
+  assert.equal(ask('2026-10-04 10:00').text, 'Right time to start testing “Go running”?', 'once it has started, it is no longer in line');
+});
+
 test('a merge asks whether it is the same wish; "No, split them" really splits them', () => {
   fresh();
   const first = say('2026-10-01 09:00', "I'd like to add a typing habit").aspiration;

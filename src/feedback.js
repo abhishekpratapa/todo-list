@@ -174,7 +174,10 @@ export function openQuestions(db, ctx) {
       const round = e.kind === 'promote' ? asp.rounds.find((r) => r.n === e.round) : null;
       const day = e.kind === 'queue' ? e.day : round?.start ?? dayOf(e.at);
       if (day > t || addDays(day, LOOP.promoteDays) < t) continue;
-      const text = e.kind === 'queue' ? `${title} is next in line to be tested. Right time to start testing it?` : `Right time to start testing ${title}?`;
+      // Worded from where the wish stands now: once a queued wish has started,
+      // "next in line" would no longer be true.
+      const waiting = e.kind === 'queue' && asp.stage === 'wish' && asp.queued;
+      const text = waiting ? `${title} is next in line to be tested. Right time to start testing it?` : `Right time to start testing ${title}?`;
       out.push(question('promote', asp, text, { day, settings, extra: { idParts: [e.id] } }));
     }
 
