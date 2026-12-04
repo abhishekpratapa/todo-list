@@ -77,11 +77,14 @@ public enum HubEvent: Sendable, Equatable {
     case change(version: Int)
     /// A habit or a check-in changed. `version` is the habits' own, not the list's.
     case habits(version: Int)
+    /// A wish, a pre-habit or an attempt changed (Todos with API revision 9). `version` is the aspirations' own.
+    case aspirations(version: Int)
 
     init?(_ message: SSEParser.Message) {
         struct Payload: Decodable {
             var version: Int
             var habits: Int?
+            var aspirations: Int?
         }
         guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(message.data.utf8)) else { return nil }
         switch message.event {
@@ -90,13 +93,16 @@ public enum HubEvent: Sendable, Equatable {
         case "habits":
             guard let habits = payload.habits else { return nil }
             self = .habits(version: habits)
+        case "aspirations":
+            guard let aspirations = payload.aspirations else { return nil }
+            self = .aspirations(version: aspirations)
         default: return nil
         }
     }
 
     public var version: Int {
         switch self {
-        case .hello(let version), .change(let version), .habits(let version): version
+        case .hello(let version), .change(let version), .habits(let version), .aspirations(let version): version
         }
     }
 }
@@ -149,6 +155,8 @@ public enum LiveState: Sendable, Equatable {
     case changed(version: Int)
     /// A habit or a check-in changed while connected. `version` is the habits' own.
     case habitsChanged(version: Int)
+    /// A wish, a pre-habit or an attempt changed while connected. `version` is the aspirations' own.
+    case aspirationsChanged(version: Int)
     /// The connection was lost or refused. Another attempt follows after `retryIn` seconds.
     case waiting(HubError, retryIn: TimeInterval)
     /// The token no longer works. Nothing more is tried: wrong tokens are rate limited, and only pairing again can fix it.
@@ -180,6 +188,7 @@ public struct LiveUpdates: Sendable {
                             case .hello(let version): continuation.yield(.live(version: version))
                             case .change(let version): continuation.yield(.changed(version: version))
                             case .habits(let version): continuation.yield(.habitsChanged(version: version))
+                            case .aspirations(let version): continuation.yield(.aspirationsChanged(version: version))
                             }
                         }
                     } catch HubError.unauthorized {

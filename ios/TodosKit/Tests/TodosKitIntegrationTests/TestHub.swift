@@ -149,6 +149,38 @@ final class TestHub: @unchecked Sendable {
         try decoded([Habit].self, command("habits.list", timed([:], at))["habits"])
     }
 
+    // MARK: Aspirations on the Mac (each takes `at`, as the habits commands do)
+
+    /// A wish said on the Mac itself, or to a Claude session.
+    @discardableResult
+    func express(_ text: String, id: Int? = nil, at: Date? = nil) throws -> HubClient.Expressed {
+        var arguments: [String: Any] = ["text": text]
+        if let id { arguments["id"] = id }
+        return try decoded(HubClient.Expressed.self, command("aspirations.express", timed(arguments, at)))
+    }
+
+    @discardableResult
+    func promote(_ id: Int, plan: [String: Any]? = nil, at: Date? = nil) throws -> Aspiration {
+        var arguments: [String: Any] = ["id": id]
+        if let plan { arguments["plan"] = plan }
+        return try decoded(Aspiration.self, command("aspirations.promote", timed(arguments, at))["aspiration"])
+    }
+
+    /// An attempt logged on the Mac itself.
+    @discardableResult
+    func logAttempt(_ id: Int, _ input: [String: Any], at: Date? = nil) throws -> Aspiration {
+        try decoded(Aspiration.self, command("aspirations.log", timed(["id": id, "input": input], at))["aspiration"])
+    }
+
+    /// The pre-habits and habits (or `stage`) as the Mac would list them at that moment.
+    func aspirations(stage: String? = nil, at: Date? = nil) throws -> [Aspiration] {
+        try decoded([Aspiration].self, command("aspirations.list", timed(stage.map { ["stage": $0] } ?? [:], at))["aspirations"])
+    }
+
+    func aspiration(_ id: Int, at: Date? = nil) throws -> Aspiration {
+        try decoded(Aspiration.self, command("aspirations.get", timed(["id": id], at))["aspiration"])
+    }
+
     // MARK: Clients
 
     /// The headers `tailscale serve` adds when it relays a request from a device on the tailnet.

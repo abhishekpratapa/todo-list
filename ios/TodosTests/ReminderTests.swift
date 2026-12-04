@@ -148,6 +148,38 @@ struct ReminderTests {
         #expect(centre.asked == 1)
     }
 
+    /// A pre-habit in a round of 14 days that began today, to be done at 20:00.
+    func prehabit(_ id: Int, done: Bool = false) -> Aspiration {
+        let today = HabitClock.day(of: morning, zone: zone, dayStart: .defaultDayStart)
+        let round = Round(n: 1, start: today, end: today.adding(days: 13), plan: AspirationPlan(time: ClockTime("20:00")), day: 1, left: 13, calendar: "o_____________")
+        return Aspiration(id: id, title: "Type faster", stage: .prehabit, round: round, today: .init(day: today, asked: true, outcome: done ? .done : nil),
+                          yesterday: .init(day: today.adding(days: -1), asked: false), remind: ClockTime("20:00"))
+    }
+
+    @Test("pre-habit reminders are off until turned on (the Mac has its own); one logged today is taken away, and the rest stay")
+    func prehabits() async {
+        let reminders = reminders
+        let typing = prehabit(7)
+        let tonight = PlannedNotification.identifier(prehabit: 7, day: typing.today!.day)
+        #expect(!reminders.prehabitsEnabled)
+        await reminders.reschedule(tasks: [], habits: [], prehabits: [typing], now: morning)
+        #expect(centre.pending.isEmpty)
+
+        #expect(await reminders.setPrehabitsEnabled(true, tasks: [], habits: [], prehabits: [typing], now: morning))
+        #expect(centre.pending[tonight] != nil && centre.pending[PlannedNotification.identifier(prehabit: 7, day: typing.today!.day.adding(days: 1))] != nil)
+        #expect(Reminders(centre: centre, defaults: defaults).prehabitsEnabled, "and the choice is remembered")
+
+        // Rescheduled without being given the pre-habits (a task changed), they stay.
+        await reminders.reschedule(tasks: [], habits: [], now: morning)
+        #expect(centre.pending[tonight] != nil)
+
+        // Logged today: tonight's goes, on screen too; tomorrow's stays.
+        centre.fire(tonight)
+        await reminders.reschedule(tasks: [], habits: [], prehabits: [prehabit(7, done: true)], now: morning)
+        #expect(centre.pending[tonight] == nil && !centre.shown.contains(tonight))
+        #expect(centre.pending[PlannedNotification.identifier(prehabit: 7, day: typing.today!.day.adding(days: 1))] != nil)
+    }
+
     @Test("with many habits and task reminders, never more than 64 are waiting, day after day, and today's are never dropped")
     func withinTheLimit() async {
         let reminders = reminders

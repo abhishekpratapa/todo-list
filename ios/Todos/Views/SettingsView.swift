@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var remindersRefused = false
     @State private var habitRemindersOn = Reminders.shared.habitsEnabled
     @State private var notificationsAllowed = true
+    @State private var prehabitRemindersOn = Reminders.shared.prehabitsEnabled
+    @State private var places = false
 
     /// How habit reminders stand: on and how far ahead they reach, or why they can't be shown.
     private var habitReminderStatus: String {
@@ -127,6 +129,32 @@ struct SettingsView: View {
                         Text(habitReminderStatus)
                     }
                     .task { notificationsAllowed = await Reminders.shared.isAllowed() || !habitRemindersOn }
+                }
+
+                if model.aspirationsSupported == true {
+                    Section {
+                        Toggle("Pre-habit Reminders on This iPhone", isOn: $prehabitRemindersOn)
+                            .onChange(of: prehabitRemindersOn) { _, on in
+                                Task {
+                                    notificationsAllowed = await Reminders.shared.setPrehabitsEnabled(on, tasks: model.tasks, habits: model.habits, prehabits: model.prehabits)
+                                }
+                            }
+                        if !model.places.places.isEmpty {
+                            DisclosureGroup("Places Named on This iPhone", isExpanded: $places) {
+                                ForEach(model.places.places, id: \.name) { place in
+                                    Text(place.name)
+                                }
+                                .onDelete { offsets in
+                                    let names = offsets.map { model.places.places[$0].name }
+                                    Task { for name in names { await model.forget(place: name) } }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Pre-habits")
+                    } footer: {
+                        Text("At a pre-habit’s intended time, with a Done button. Your Mac reminds you too unless you turn its reminders off in Tuning, so this is off at first. Named places stay on this iPhone; only their names reach your Mac.")
+                    }
                 }
 
                 Section {

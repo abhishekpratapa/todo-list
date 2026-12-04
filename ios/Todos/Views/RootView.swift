@@ -81,6 +81,11 @@ struct MainView: View {
             dismissSheets()
             tab = .habits
         }
+        .onChange(of: model.requestedAspiration, initial: true) { _, aspiration in
+            guard aspiration != nil else { return } // HabitsView opens it, as for a habit
+            dismissSheets()
+            tab = .habits
+        }
         .onChange(of: model.requestedHabits, initial: true) { _, wanted in
             guard wanted else { return }
             model.requestedHabits = false

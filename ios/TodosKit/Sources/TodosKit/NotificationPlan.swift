@@ -27,6 +27,8 @@ public struct PlannedNotification: Sendable, Equatable, Identifiable {
         case task(Int)
         /// A reminder for one slot of a habit (no slot, for a habit counted in weeks) on one habit day.
         case habit(id: Int, slot: String?, day: Day, isNudge: Bool)
+        /// A reminder to try a pre-habit on one day, at its plan's time.
+        case prehabit(id: Int, day: Day)
         /// The notice that stands where the first reminder that didn't fit would have been.
         case endOfSchedule
     }
@@ -44,6 +46,18 @@ public struct PlannedNotification: Sendable, Equatable, Identifiable {
 
     public static func identifier(habit: Int, slot: String?, day: Day, isNudge: Bool) -> String {
         "habit-\(habit)-\(slot ?? "visit")-\(day)\(isNudge ? "-nudge" : "")"
+    }
+
+    public static func identifier(prehabit: Int, day: Day) -> String {
+        "prehabit-\(prehabit)-\(day)"
+    }
+
+    /// The pre-habit and day a pre-habit's reminder is for, read back from its identifier.
+    public static func prehabitTarget(of identifier: String) -> (aspiration: Int, day: Day)? {
+        guard identifier.hasPrefix("prehabit-") else { return nil }
+        let rest = identifier.dropFirst(9)
+        guard rest.count > 11, let day = Day(String(rest.suffix(10))), let id = Int(rest.dropLast(11)) else { return nil }
+        return (id, day)
     }
 
     public static let noticeIdentifier = "habit-notice"
@@ -149,6 +163,42 @@ public enum HabitReminderPlan {
     }
 }
 
+extension Aspiration {
+    /// Whether a day of a pre-habit can still be logged: it is today or yesterday, asked
+    /// for, and nothing is logged yet. What its reminder should stay or go by.
+    public func isOpen(on day: Day) -> Bool {
+        guard isPrehabit, let shown = [today, yesterday].compactMap({ $0 }).first(where: { $0.day == day }) else { return false }
+        return shown.asked && shown.outcome == nil
+    }
+}
+
+public enum PrehabitReminderPlan {
+    /// A reminder at each pre-habit's time (less the Mac's lead, which `remind` already is) on
+    /// each day its round asks for, until the round ends. Nothing once today is logged.
+    public static func plan(for aspirations: [Aspiration], now: Date = Date(), zone: TimeZone = .current, days: Int = HabitReminderPlan.horizonDays) -> [PlannedNotification] {
+        let calendar = Calendar.gregorian(in: zone)
+        var planned: [PlannedNotification] = []
+        for aspiration in aspirations where aspiration.isPrehabit {
+            guard let remind = aspiration.remind, let round = aspiration.round, let plan = round.plan, let today = aspiration.today?.day, !round.complete else { continue }
+            for offset in 0..<days {
+                let day = today.adding(days: offset)
+                guard day <= round.end else { break }
+                guard day >= round.start, plan.schedule.asks(day) else { continue }
+                if offset == 0, aspiration.today?.outcome != nil { continue }
+                // A time before the day start belongs to the night after: 01:00 on the 13th is the 12th's.
+                let date = remind < .defaultDayStart ? day.adding(days: 1) : day
+                let wall = DateComponents(year: date.year, month: date.month, day: date.day, hour: remind.hour, minute: remind.minute)
+                guard let instant = calendar.date(from: wall), instant > now else { continue }
+                var body = "Pre-habit, round \(round.n): time to try it."
+                if let minimum = plan.minimum, !minimum.isEmpty { body += " At least: \(minimum)." }
+                planned.append(PlannedNotification(id: PlannedNotification.identifier(prehabit: aspiration.id, day: day), subject: .prehabit(id: aspiration.id, day: day),
+                                                   title: aspiration.title, body: body, fireDate: instant, wallClock: wall))
+            }
+        }
+        return planned.sorted { ($0.fireDate, $0.id) < ($1.fireDate, $1.id) }
+    }
+}
+
 public struct NotificationPlan: Sendable, Equatable {
     /// Everything that should be waiting, soonest first.
     public var notifications: [PlannedNotification] = []
@@ -168,12 +218,14 @@ public struct NotificationPlan: Sendable, Equatable {
 
     public var tasks: [PlannedNotification] { notifications.filter { if case .task = $0.subject { true } else { false } } }
     public var habits: [PlannedNotification] { notifications.filter { if case .habit = $0.subject { true } else { false } } }
+    public var prehabits: [PlannedNotification] { notifications.filter { if case .prehabit = $0.subject { true } else { false } } }
     public var notice: PlannedNotification? { notifications.first { $0.subject == .endOfSchedule } }
 
     /// Lays the plan out. `snoozed` is how many put-off reminders are already waiting,
     /// which take places of their own.
-    public static func make(tasks: [TodoTask], habits: [Habit], taskReminders: Bool = true, habitReminders: Bool = true,
-                            snoozed: Int = 0, now: Date = Date(), zone: TimeZone = .current) -> NotificationPlan {
+    /// Pre-habits' reminders share the habits' places: both are worked out over the same days, soonest first.
+    public static func make(tasks: [TodoTask], habits: [Habit], prehabits: [Aspiration] = [], taskReminders: Bool = true, habitReminders: Bool = true,
+                            prehabitReminders: Bool = false, snoozed: Int = 0, now: Date = Date(), zone: TimeZone = .current) -> NotificationPlan {
         let calendar = Calendar.gregorian(in: zone)
         let taskPlan = taskReminders ? ReminderPlan.plan(for: tasks, now: now, calendar: calendar) : []
         let taskItems = taskPlan.map {
@@ -181,13 +233,16 @@ public struct NotificationPlan: Sendable, Equatable {
         }
         // With no habit reminders, tasks have what they always had, less any places snoozes are holding.
         let tasksAlone = NotificationPlan(notifications: Array(taskItems.prefix(max(0, min(ReminderPlan.limit, systemLimit - snoozed)))))
-        guard habitReminders else { return tasksAlone }
+        guard habitReminders || prehabitReminders else { return tasksAlone }
 
         func layOut(nudges: Bool) -> NotificationPlan {
             // Worked out a little past the horizon, so there is something to hang the notice on.
-            let wanted = HabitReminderPlan.plan(for: habits, now: now, zone: zone, days: HabitReminderPlan.horizonDays + 15, nudges: nudges)
+            let days = HabitReminderPlan.horizonDays + 15
+            let wanted = ((habitReminders ? HabitReminderPlan.plan(for: habits, now: now, zone: zone, days: days, nudges: nudges) : [])
+                + (prehabitReminders ? PrehabitReminderPlan.plan(for: prehabits, now: now, zone: zone, days: days) : []))
+                .sorted { ($0.fireDate, $0.id) < ($1.fireDate, $1.id) }
             guard !wanted.isEmpty else { return tasksAlone }
-            let today = habits.map(\.today.day).min() ?? Day(now, calendar: calendar)
+            let today = (habitReminders ? habits.map(\.today.day) : []).min() ?? prehabits.compactMap(\.today?.day).min() ?? Day(now, calendar: calendar)
             let horizon = today.adding(days: HabitReminderPlan.horizonDays)
             let inHorizon = wanted.filter { day(of: $0) < horizon }.count
 
@@ -225,6 +280,7 @@ public struct NotificationPlan: Sendable, Equatable {
 
     private static func day(of notification: PlannedNotification) -> Day {
         if case .habit(_, _, let day, _) = notification.subject { return day }
+        if case .prehabit(_, let day) = notification.subject { return day }
         return Day(notification.fireDate, calendar: .utc)
     }
 }

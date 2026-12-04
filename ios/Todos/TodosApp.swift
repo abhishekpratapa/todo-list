@@ -44,8 +44,8 @@ extension AppModel {
     static let shared: AppModel = {
         let model = forLaunch()
         // Whenever what is on screen changes, so do the reminders to schedule and what the widget shows.
-        model.didReload = { tasks, habits in
-            await Reminders.shared.reschedule(tasks: tasks, habits: habits)
+        model.didReload = { [weak model] tasks, habits in
+            await Reminders.shared.reschedule(tasks: tasks, habits: habits, prehabits: model?.prehabits ?? [])
             WidgetCenter.shared.reloadAllTimelines()
             TodosShortcuts.updateAppShortcutParameters() // so Siri knows the habits by name
         }

@@ -1,0 +1,190 @@
+// Wishes and pre-habits in the app: loading them, logging attempts with and without
+// a connection, saying a wish offline and being told what the Mac made of it,
+// graduating, and a Mac too old to know them. The network is a stand-in Mac
+// (FakeMac); the files on disk are real. That the phone's reckoning agrees with
+// the real server is tested in TodosKit.
+
+import Foundation
+import Testing
+@testable import Todos
+@testable import TodosKit
+
+@MainActor
+@Suite("Aspirations in the app, online and off")
+struct AspirationAppTests {
+    let mac = FakeMac()
+    let keychain = KeychainCredentialStore(service: "com.abhishekpratapa.todos.tests.\(UUID().uuidString)")
+    let credentials = try! HubCredentials(address: HubAddress("my-mac.tail1234.ts.net"), token: "test-token-\(UUID().uuidString)")
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("todos-aspiration-tests-\(UUID().uuidString)", isDirectory: true)
+    private let channel = AsyncStream.makeStream(of: LiveState.self)
+
+    init() {
+        mac.apiRevision = 9
+    }
+
+    func launch() -> AppModel {
+        AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory)
+    }
+
+    func paired() async -> AppModel {
+        let model = launch()
+        #expect(await model.pair(credentials) == nil)
+        return model
+    }
+
+    func cleanUp() {
+        try? keychain.clear()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+        return condition()
+    }
+
+    @Test("pre-habits load apart from the habits; Done shows at once, reaches the Mac, and a second tap takes it back")
+    func logging() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster")
+        mac.addHabit("Brush teeth")
+        let model = await paired()
+        #expect(model.aspirationsSupported == true && model.prehabits.map(\.title) == ["Type faster"])
+        #expect(model.habits.map(\.name) == ["Brush teeth"], "a pre-habit isn't a habit")
+        #expect(model.prehabitsOpenYesterday.map(\.id) == [typing.id], "yesterday was asked for and is empty")
+
+        await model.log(try #require(model.aspiration(typing.id)), .done, details: AttemptDetails(place: "Desk"))
+        #expect(model.aspiration(typing.id)?.today?.outcome == .done)
+        #expect(mac.aspiration(typing.id)?.today?.outcome == .done && mac.aspiration(typing.id)?.lastPlace == "Desk")
+        #expect(model.changes.isEmpty && model.waitingAdditions.isEmpty && model.tasks.isEmpty)
+
+        await model.log(try #require(model.aspiration(typing.id)), .missed, yesterday: true)
+        #expect(mac.aspiration(typing.id)?.yesterday?.outcome == .missed && model.prehabitsOpenYesterday.isEmpty)
+
+        await model.undoAttempt(try #require(model.aspiration(typing.id)))
+        #expect(model.aspiration(typing.id)?.today?.outcome == nil && mac.aspiration(typing.id)?.today?.outcome == nil)
+        #expect(mac.aspiration(typing.id)?.yesterday?.outcome == .missed, "only today's was taken back")
+    }
+
+    @Test("with no connection an attempt waits, shows, survives a relaunch, and is sent once; a follow-up keeps the time")
+    func offline() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster", conditions: ["slept well"])
+        var model = await paired()
+        mac.isUnreachable = true
+        await model.log(try #require(model.aspiration(typing.id)), .done)
+        let logged = try #require(model.aspiration(typing.id))
+        let first = try #require(model.loggedAt(logged))
+        #expect(model.aspiration(typing.id)?.today?.outcome == .done && model.hasWaitingChanges(aspiration: typing.id))
+        #expect(model.waiting.map(\.summary) == ["Log done"] && model.title(for: model.waiting[0]) == "Type faster")
+
+        // The follow-up adds a place and a condition to the same day, at the same time.
+        await model.log(try #require(model.aspiration(typing.id)), .done, details: AttemptDetails(place: "Desk", conditions: ["slept well": true]),
+                        at: first)
+        #expect(model.loggedDetails(try #require(model.aspiration(typing.id))).conditions == ["slept well": true])
+
+        model = launch()
+        await model.start()
+        #expect(model.aspiration(typing.id)?.today?.outcome == .done && model.waiting.count == 2, "nothing was lost")
+        let relaunched = try #require(model.aspiration(typing.id))
+        let kept = try #require(model.loggedAt(relaunched))
+        #expect(abs(kept.timeIntervalSince(first)) < 0.001, "the time it was logged, to the millisecond kept on disk")
+
+        mac.isUnreachable = false
+        await model.activate()
+        #expect(await eventually { model.changes.isEmpty })
+        #expect(mac.aspiration(typing.id)?.today?.outcome == .done && mac.recordedAttempts == 2 && mac.aspiration(typing.id)?.lastPlace == "Desk")
+        let writes = mac.writes.count
+        await model.send()
+        #expect(mac.writes.count == writes, "nothing is sent twice")
+    }
+
+    @Test("a wish said offline is kept; once it reaches the Mac, what it made of it is shown")
+    func wishOffline() async throws {
+        defer { cleanUp() }
+        let model = await paired()
+        await model.activate()
+        mac.isUnreachable = true
+        await model.sayWish("learn the cello")
+        #expect(model.notice?.text == AspirationText.savedWish)
+        #expect(model.waiting.map(\.summary) == ["Say a wish: “learn the cello”"] && model.waitingAdditions.isEmpty, "a wish isn't a task")
+
+        mac.isUnreachable = false
+        await model.send()
+        #expect(await eventually { model.notice?.text == "A wish: “Learn the cello”, said on 1 of 3 days." })
+        #expect(model.wishes.map(\.title) == ["Learn the cello"] && model.prehabits.isEmpty, "a wish stays off the Habits tab")
+    }
+
+    @Test("Add a Wish from Shortcuts answers with the Mac's words, or says it is kept")
+    func fromShortcuts() async throws {
+        defer { cleanUp() }
+        let model = await paired()
+        let said = await model.wishFromOutside("learn the cello")
+        #expect(said == .said("A wish: “Learn the cello”, said on 1 of 3 days."), "\(said) \(model.changes.map(\.state))")
+        mac.isUnreachable = true
+        #expect(await model.wishFromOutside("learn the cello", waitingAtMost: 0.3) == .waiting)
+        #expect(model.waiting.count == 1)
+    }
+
+    @Test("graduating is refused while the bar isn't met, then made anyway, and the habit appears")
+    func graduating() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster")
+        let model = await paired()
+        mac.refusesGraduation = true
+        var draft = HabitDraft.everyDay()
+        draft.name = "Type"
+        let refused = await model.graduate(try #require(model.aspiration(typing.id)), habit: draft, force: false)
+        guard case .barNotMet(let message) = refused else { Issue.record("expected a refusal, got \(refused)"); return }
+        #expect(message.contains("hasn’t met its bar"))
+        #expect(await model.graduate(try #require(model.aspiration(typing.id)), habit: draft, force: true) == .made(habit: "Type"))
+        #expect(model.prehabits.isEmpty && model.graduated.map(\.title) == ["Type faster"] && model.habits.map(\.name) == ["Type"])
+
+        // Without the Mac, nothing is queued and the reason is given.
+        let floss = mac.addPrehabit("Floss")
+        await model.refreshAspirations()
+        mac.isUnreachable = true
+        #expect(await model.drop(try #require(model.aspiration(floss.id))) != nil && model.changes.isEmpty)
+    }
+
+    @Test("a Mac whose Todos is older isn't asked about aspirations, and everything else works as before")
+    func olderMac() async throws {
+        defer { cleanUp() }
+        mac.apiRevision = 8
+        mac.addHabit("Brush teeth")
+        let model = await paired()
+        #expect(model.aspirationsSupported == false && model.aspirations.isEmpty && model.issue == nil)
+        #expect(model.habits.map(\.name) == ["Brush teeth"])
+        #expect(!mac.requests.contains { $0.url?.path.contains("/aspirations") == true })
+
+        // Todos is updated on the Mac: next time, they are there.
+        mac.apiRevision = 9
+        mac.addPrehabit("Type faster")
+        model.deactivate()
+        await model.activate() // the app is opened again, and asks the Mac what it speaks
+        #expect(model.aspirationsSupported == true && model.prehabits.map(\.title) == ["Type faster"], "\(String(describing: model.aspirationsSupported)) \(model.macRevision ?? 0) \(mac.requests.compactMap(\.url?.path).suffix(8))")
+    }
+
+    @Test("a pre-habit reminder's Done logs it through the queue; a day not asked for isn't logged")
+    func fromReminder() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster")
+        let model = await paired()
+        let today = try #require(model.aspiration(typing.id)?.today?.day)
+        #expect(await model.logFromOutside(aspiration: typing.id, day: today) == .logged)
+        #expect(mac.aspiration(typing.id)?.today?.outcome == .done)
+        #expect(await model.logFromOutside(aspiration: typing.id, day: today) == .alreadyLogged)
+        #expect(await model.logFromOutside(aspiration: typing.id, day: today.adding(days: -5)) == .notAsked)
+        #expect(await model.logFromOutside(aspiration: 999, day: today) == .notFound)
+    }
+
+    @Test("unpairing forgets the aspirations and the named places kept here")
+    func unpairing() async throws {
+        defer { cleanUp() }
+        mac.addPrehabit("Type faster")
+        let model = await paired()
+        await model.name(place: "Desk", at: PlacePoint(latitude: 37.43, longitude: -122.17))
+        #expect(model.places.places.map(\.name) == ["Desk"] && !model.prehabits.isEmpty)
+        await model.unpair(erasingData: true)
+        #expect(model.aspirations.isEmpty && model.places.places.isEmpty && model.aspirationsSupported == nil)
+    }
+}

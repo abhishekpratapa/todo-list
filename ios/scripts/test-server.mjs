@@ -17,8 +17,11 @@
 //   {"cmd":"habits.create","input":{...}}    {"cmd":"habits.update","id":1,"patch":{...}}
 //   {"cmd":"habits.checkin","id":1,"input":{...},"by":"Claude Code · repo"}   a check-in made on the Mac
 //   {"cmd":"habits.list"}                    {"cmd":"habits.zone","zone":"America/Chicago"}
+//   {"cmd":"aspirations.express","text":"type faster"}   a wish said on the Mac, or to Claude
+//   {"cmd":"aspirations.promote","id":1,"plan":{...}}    {"cmd":"aspirations.log","id":1,"input":{...}}
+//   {"cmd":"aspirations.list"}               {"cmd":"aspirations.get","id":1}
 //
-// The habits commands take "at": a timestamp to pin the clock to, so a test can
+// The habits and aspirations commands take "at": a timestamp to pin the clock to, so a test can
 // make something have happened days ago, or ask what the Mac would have said then.
 //
 // It exits when standard input closes, so a test run that dies takes it along.
@@ -36,10 +39,12 @@ process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const store = await import(path.join(repo, 'src', 'store.js'));
 const habits = await import(path.join(repo, 'src', 'habits.js'));
+const aspirations = await import(path.join(repo, 'src', 'aspirations.js'));
 const { startServer } = await import(path.join(repo, 'src', 'server.js'));
 const { createRemote } = await import(path.join(repo, 'src', 'remote.js'));
 if (!store.DATA_FILE.startsWith(dir + path.sep)) throw new Error('Refusing to run: the data file is not in the temporary folder.');
 if (!habits.HABITS_FILE.startsWith(dir + path.sep)) throw new Error('Refusing to run: the habits file is not in the temporary folder.');
+if (!aspirations.ASPIRATIONS_FILE.startsWith(dir + path.sep)) throw new Error('Refusing to run: the aspirations file is not in the temporary folder.');
 
 // What a device on the tailnet looks like once `tailscale serve` has relayed it.
 // Tests send these headers to be treated as the iPhone rather than as a script on the Mac.
@@ -65,6 +70,11 @@ const commands = {
   'habits.checkin': (m) => at(m, () => habits.checkIn(m.id, m.input ?? {}, m.by ?? 'me', { via: m.via })),
   'habits.list': (m) => at(m, () => habits.listHabits()),
   'habits.zone': (m) => at(m, () => habits.setZone(m.zone)),
+  'aspirations.express': (m) => at(m, () => aspirations.express(m.text, m.by ?? 'me', { id: m.id })),
+  'aspirations.promote': (m) => ({ aspiration: at(m, () => aspirations.promote(m.id, m.plan, m.by ?? 'me')) }),
+  'aspirations.log': (m) => at(m, () => aspirations.log(m.id, m.input, m.by ?? 'me', { via: m.via })),
+  'aspirations.list': (m) => at(m, () => aspirations.listAspirations({ stage: m.stage })),
+  'aspirations.get': (m) => ({ aspiration: at(m, () => aspirations.getAspiration(m.id)) }),
   'mac.update': ({ id, patch, by = 'me' }) => ({ task: store.updateTodo(id, patch, by).todo }),
   'mac.create': ({ input, by = 'me' }) => ({ task: store.createTodo(input, by) }),
   'mac.delete': ({ id }) => ({ task: store.deleteTodo(id) }),

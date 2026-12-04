@@ -44,6 +44,46 @@ public struct CachedHabits: Codable, Sendable, Equatable {
     public init() {}
 }
 
+/// The aspirations as the Mac last sent them: every stage, so the Aspirations screen can
+/// be read offline, though only pre-habits are ever shown outside it.
+public struct CachedAspirations: Codable, Sendable, Equatable {
+    public var aspirations: [Aspiration] = []
+    /// How many wishes there are, faded ones aside.
+    public var wishes: Int = 0
+    public var version: Int?
+    public var zone: String?
+    public var syncedAt: Date?
+    /// False once the Mac has said it has no aspirations: its Todos is older than they are.
+    public var supported: Bool?
+    /// Pre-habits read in full (every round, with the numbers behind it), when they were last opened.
+    public var details: [Int: Aspiration] = [:]
+    /// The questions due when last asked.
+    public var questions: Questions?
+    /// What the Mac answered wishes said on this iPhone, not yet shown: a wish kept while
+    /// offline is sent later, perhaps by a Shortcut, and its result is told when the app is next on screen.
+    public var said: [String] = []
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case aspirations, wishes, version, zone, syncedAt, supported, details, questions, said }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        aspirations = try c.decodeIfPresent([Aspiration].self, forKey: .aspirations) ?? []
+        wishes = try c.decodeIfPresent(Int.self, forKey: .wishes) ?? 0
+        version = try c.decodeIfPresent(Int.self, forKey: .version)
+        zone = try c.decodeIfPresent(String.self, forKey: .zone)
+        syncedAt = try c.decodeIfPresent(Date.self, forKey: .syncedAt)
+        supported = try c.decodeIfPresent(Bool.self, forKey: .supported)
+        details = try c.decodeIfPresent([Int: Aspiration].self, forKey: .details) ?? [:]
+        questions = try c.decodeIfPresent(Questions.self, forKey: .questions)
+        said = try c.decodeIfPresent([String].self, forKey: .said) ?? []
+    }
+
+    /// The pre-habits, in the Mac's order.
+    public var prehabits: [Aspiration] { aspirations.filter(\.isPrehabit) }
+}
+
 public actor LocalStore {
     struct CacheFile: Codable {
         var schema: Int
@@ -55,6 +95,11 @@ public actor LocalStore {
         var habits: CachedHabits
     }
 
+    struct AspirationsFile: Codable {
+        var schema: Int
+        var aspirations: CachedAspirations
+    }
+
     /// Raised whenever the cache's shape changes. An older cache is thrown away and fetched again; waiting changes are never thrown away.
     static let schema = 1
 
@@ -62,9 +107,14 @@ public actor LocalStore {
     private let outbox: URL
     private let cacheFile: URL
     private let habitsFile: URL
+    private let aspirationsFile: URL
+    private let placesFile: URL
 
     public private(set) var list = CachedList()
     public private(set) var habits = CachedHabits()
+    public private(set) var aspirations = CachedAspirations()
+    /// Named places, kept on this iPhone only (see Places.swift).
+    public private(set) var places = PlaceBook()
     /// Waiting changes, in the order they were made.
     public private(set) var changes: [PendingChange] = []
     /// Where each waiting change is on disk.
@@ -81,7 +131,126 @@ public actor LocalStore {
             list = file.list
         }
         habits = Self.readHabits(at: habitsFile)
+        aspirationsFile = directory.appendingPathComponent("aspirations.json")
+        aspirations = Self.readAspirations(at: aspirationsFile)
+        placesFile = directory.appendingPathComponent("places.json")
+        places = (try? Data(contentsOf: placesFile)).flatMap { try? HubJSON.decoder().decode(PlaceBook.self, from: $0) } ?? PlaceBook()
         (changes, files) = Self.readChanges(in: outbox)
+    }
+
+    // MARK: Aspirations
+
+    /// Replaces the aspirations with fresh ones from the Mac. Details of pre-habits read in
+    /// full stay until they are read again, and go when the pre-habit does.
+    public func replaceAspirations(_ fresh: [Aspiration], wishes: Int, version: Int?, zone: String?, syncedAt: Date = Date()) {
+        aspirations.aspirations = fresh
+        aspirations.wishes = wishes
+        aspirations.version = version
+        aspirations.zone = zone
+        aspirations.syncedAt = syncedAt
+        aspirations.supported = true
+        let ids = Set(fresh.map(\.id))
+        aspirations.details = aspirations.details.filter { ids.contains($0.key) }
+        saveAspirations()
+    }
+
+    /// Stores one aspiration as the Mac just returned it. One read in full is kept as the detail too.
+    public func keep(_ aspiration: Aspiration) {
+        var summary = aspiration
+        if aspiration.rounds != nil {
+            aspirations.details[aspiration.id] = aspiration
+            summary.rounds = nil
+            summary.attempts = nil
+        } else if var detail = aspirations.details[aspiration.id] {
+            // The summary is newer than the detail's: keep the detail's rounds, under the new top.
+            let rounds = detail.rounds
+            let attempts = detail.attempts
+            detail = aspiration
+            detail.rounds = rounds
+            detail.attempts = attempts
+            aspirations.details[aspiration.id] = detail
+        }
+        if let index = aspirations.aspirations.firstIndex(where: { $0.id == aspiration.id }) {
+            let wasWish = aspirations.aspirations[index].isWish
+            aspirations.aspirations[index] = summary
+            if wasWish != summary.isWish { aspirations.wishes += summary.isWish ? 1 : -1 }
+        } else {
+            aspirations.aspirations.append(summary)
+            if summary.isWish { aspirations.wishes += 1 }
+        }
+        aspirations.wishes = max(0, aspirations.wishes)
+        saveAspirations()
+    }
+
+    public func forget(aspiration id: Int) {
+        if aspirations.aspirations.first(where: { $0.id == id })?.isWish == true { aspirations.wishes = max(0, aspirations.wishes - 1) }
+        aspirations.aspirations.removeAll { $0.id == id }
+        aspirations.details[id] = nil
+        saveAspirations()
+    }
+
+    public func replaceQuestions(_ questions: Questions?) {
+        aspirations.questions = questions
+        saveAspirations()
+    }
+
+    /// The Mac's answer to a wish said here, to be shown.
+    public func noteSaid(_ message: String) {
+        aspirations.said.append(message)
+        saveAspirations()
+    }
+
+    /// The answers to wishes not yet shown, which are then forgotten.
+    public func takeSaid() -> [String] {
+        let said = aspirations.said
+        guard !said.isEmpty else { return [] }
+        aspirations.said = []
+        saveAspirations()
+        return said
+    }
+
+    /// The Mac has no aspirations at all: its Todos is older than they are.
+    public func aspirationsUnsupported() {
+        guard aspirations.supported != false else { return }
+        let said = aspirations.said
+        aspirations = CachedAspirations()
+        aspirations.supported = false
+        aspirations.said = said
+        saveAspirations()
+    }
+
+    /// Reads the aspirations again from disk, to pick up what another process stored: a
+    /// Shortcut that said a wish keeps the Mac's answer.
+    public func reloadAspirations() {
+        aspirations = Self.readAspirations(at: aspirationsFile)
+    }
+
+    private func saveAspirations() {
+        guard let data = try? HubJSON.encoder().encode(AspirationsFile(schema: Self.schema, aspirations: aspirations)) else { return }
+        try? data.write(to: aspirationsFile, options: Self.writing)
+    }
+
+    static func readAspirations(at file: URL) -> CachedAspirations {
+        guard let data = try? Data(contentsOf: file), let stored = try? HubJSON.decoder().decode(AspirationsFile.self, from: data), stored.schema == schema else { return CachedAspirations() }
+        return stored.aspirations
+    }
+
+    // MARK: Places
+
+    /// Names a place where this iPhone is, or moves a name to where it is now.
+    public func name(place: String, at point: PlacePoint) {
+        places.name(place, at: point)
+        savePlaces()
+    }
+
+    public func forget(place: String) {
+        places.forget(place)
+        savePlaces()
+    }
+
+    private func savePlaces() {
+        guard let data = try? HubJSON.encoder().encode(places) else { return }
+        try? data.write(to: placesFile, options: Self.writing)
     }
 
     // MARK: Habits
@@ -273,6 +442,10 @@ public actor LocalStore {
         try? FileManager.default.removeItem(at: cacheFile)
         try? FileManager.default.removeItem(at: habitsFile)
         habits = CachedHabits()
+        try? FileManager.default.removeItem(at: aspirationsFile)
+        aspirations = CachedAspirations()
+        try? FileManager.default.removeItem(at: placesFile)
+        places = PlaceBook()
         try? FileManager.default.removeItem(at: outbox)
         try? FileManager.default.createDirectory(at: outbox, withIntermediateDirectories: true)
         list = CachedList()

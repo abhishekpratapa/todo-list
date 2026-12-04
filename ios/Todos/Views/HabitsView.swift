@@ -1,5 +1,7 @@
 // Habits: what is still to do today, soonest first, each checked in with one
-// tap; then what is done; then what expects nothing today.
+// tap; then what is done; then what expects nothing today. Pre-habits (trials on
+// their way to becoming habits) have their own section, with Done and Missed.
+// Wishes are only reached from the quiet Aspirations row at the foot.
 
 import SwiftUI
 import TodosKit
@@ -8,14 +10,29 @@ struct HabitsView: View {
     @Environment(AppModel.self) private var model
     @Binding var showingSettings: Bool
     @State private var adding: HabitDraft?
-    @State private var path: [Int] = []
+    @State private var path: [HabitRoute] = []
+    /// The pre-habit and day whose follow-up (place, conditions, a note) is open.
+    @State private var detailing: Detailing?
+
+    struct Detailing: Identifiable {
+        var aspiration: Aspiration
+        var yesterday: Bool
+        var id: String { "\(aspiration.id)-\(yesterday)" }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             content
                 .navigationTitle("Habits")
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: Int.self) { HabitDetailView(habitID: $0) }
+                .navigationDestination(for: HabitRoute.self) { route in
+                    switch route {
+                    case .habit(let id): HabitDetailView(habitID: id)
+                    case .aspiration(let id): PrehabitDetailView(id: id)
+                    case .aspirations: AspirationsView()
+                    case .tuning: TuningView()
+                    }
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showingSettings = true } label: {
@@ -30,6 +47,7 @@ struct HabitsView: View {
                 }
         }
         .sheet(item: $adding) { HabitEditorView(draft: $0) }
+        .sheet(item: $detailing) { AttemptDetailsView(aspiration: $0.aspiration, yesterday: $0.yesterday) }
         // Habits with reminder times need iOS's leave to remind. Asked once, when there are some.
         .task(id: model.habits.map(\.id)) { await Reminders.shared.askForHabits(model.habits, tasks: model.tasks) }
         // A new day can begin while this is on screen.
@@ -44,7 +62,15 @@ struct HabitsView: View {
             guard let habit else { return }
             model.requestedHabit = nil
             adding = nil
-            path = [habit]
+            path = [.habit(habit)]
+        }
+        // A pre-habit's reminder was tapped: go to it.
+        .onChange(of: model.requestedAspiration, initial: true) { _, aspiration in
+            guard let aspiration else { return }
+            model.requestedAspiration = nil
+            adding = nil
+            detailing = nil
+            path = [.aspiration(aspiration)]
         }
     }
 
@@ -67,7 +93,7 @@ struct HabitsView: View {
             } description: {
                 Text("Habits need a newer version of Todos on your Mac than the one it is running\(model.macVersion.map { " (\($0))" } ?? ""). Your tasks work as before.")
             }
-        } else if model.habits.isEmpty {
+        } else if model.habits.isEmpty && model.prehabits.isEmpty {
             ContentUnavailableView {
                 Label(model.hasLoaded ? "No Habits Yet" : "Loading", systemImage: "flame")
             } description: {
@@ -77,6 +103,9 @@ struct HabitsView: View {
                     Button("Twice a Day") { adding = .twiceADay() }.buttonStyle(.borderedProminent)
                     Button("Every Day") { adding = .everyDay() }
                     Button("3 Times a Week") { adding = .timesAWeek(3) }
+                }
+                if model.aspirationsSupported == true {
+                    Button("Aspirations") { path = [.aspirations] }.font(.footnote)
                 }
             }
         } else {
@@ -94,10 +123,16 @@ struct HabitsView: View {
                         .buttonStyle(.plain)
                 }
             }
-            if !atRisk.isEmpty {
+            let openYesterday = model.prehabitsOpenYesterday
+            if !atRisk.isEmpty || !openYesterday.isEmpty {
                 Section {
                     ForEach(atRisk) { habit in
-                        NavigationLink(value: habit.id) { HabitRow(habit: habit, day: .yesterday) }
+                        NavigationLink(value: HabitRoute.habit(habit.id)) { HabitRow(habit: habit, day: .yesterday) }
+                    }
+                    ForEach(openYesterday) { aspiration in
+                        NavigationLink(value: HabitRoute.aspiration(aspiration.id)) {
+                            PrehabitRow(aspiration: aspiration, day: .yesterday, addDetails: details)
+                        }
                     }
                 } header: {
                     Text("Still time for yesterday")
@@ -108,27 +143,58 @@ struct HabitsView: View {
             if !today.due.isEmpty {
                 Section("To do today · \(today.due.count)") {
                     ForEach(today.due) { habit in
-                        NavigationLink(value: habit.id) { HabitRow(habit: habit) }
+                        NavigationLink(value: HabitRoute.habit(habit.id)) { HabitRow(habit: habit) }
                     }
                 }
             }
             if !today.done.isEmpty {
                 Section("Done · \(today.done.count)") {
                     ForEach(today.done) { habit in
-                        NavigationLink(value: habit.id) { HabitRow(habit: habit) }
+                        NavigationLink(value: HabitRoute.habit(habit.id)) { HabitRow(habit: habit) }
                     }
                 }
             }
             if !today.off.isEmpty {
                 Section("Not today") {
                     ForEach(today.off) { habit in
-                        NavigationLink(value: habit.id) { HabitRow(habit: habit) }
+                        NavigationLink(value: HabitRoute.habit(habit.id)) { HabitRow(habit: habit) }
+                    }
+                }
+            }
+            if !model.prehabits.isEmpty {
+                Section {
+                    ForEach(model.prehabits) { aspiration in
+                        NavigationLink(value: HabitRoute.aspiration(aspiration.id)) {
+                            PrehabitRow(aspiration: aspiration, addDetails: details)
+                        }
+                    }
+                } header: {
+                    Text("Pre-habits · \(model.prehabits.count)")
+                } footer: {
+                    Text("Trials on their way to becoming habits. Each round asks for a little; done often enough, it graduates.")
+                }
+            }
+            if model.aspirationsSupported == true {
+                Section {
+                    NavigationLink(value: HabitRoute.aspirations) {
+                        HStack {
+                            Text("Aspirations")
+                            Spacer()
+                            if !model.wishes.isEmpty {
+                                Text("\(model.wishes.count) \(model.wishes.count == 1 ? "wish" : "wishes")").foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.subheadline)
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
         .refreshable { await model.retry() }
+    }
+
+    private func details(_ aspiration: Aspiration, yesterday: Bool) {
+        detailing = Detailing(aspiration: aspiration, yesterday: yesterday)
     }
 }
 

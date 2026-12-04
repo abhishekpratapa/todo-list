@@ -77,4 +77,9 @@ extension LocalStore {
     public static func readHabits(directory: URL) -> CachedHabits {
         readHabits(at: directory.appendingPathComponent("habits.json"))
     }
+
+    /// Reads the aspirations the same way.
+    public static func readAspirations(directory: URL) -> CachedAspirations {
+        readAspirations(at: directory.appendingPathComponent("aspirations.json"))
+    }
 }

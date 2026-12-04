@@ -1,5 +1,6 @@
 // The app's state: whether this iPhone is paired, the task list, the habits, the
-// connection to the Mac, and every change the screens can make.
+// connection to the Mac, and every change the screens can make. Wishes and
+// pre-habits are in AppModel+Aspirations.swift.
 //
 // The list on screen is what the Mac last sent (kept on disk, so the app opens at
 // once and can be read offline) with this iPhone's own changes on top. Every
@@ -47,6 +48,20 @@ final class AppModel {
     private(set) var habits: [Habit] = []
     /// False when the Todos on the Mac is too old to have habits. Nil until it has said.
     private(set) var habitsSupported: Bool?
+    /// Wishes, pre-habits, the habits they became and the ones put away, as shown: what the
+    /// Mac last sent, with this iPhone's waiting attempts on top and the days since
+    /// reckoned here (see TodosKit's AspirationReckoning). Only the Aspirations screen shows a wish.
+    private(set) var aspirations: [Aspiration] = []
+    /// How many wishes there are, for the quiet Aspirations row.
+    private(set) var wishCount = 0
+    /// False when the Todos on the Mac is too old to have aspirations. Nil until it has said.
+    private(set) var aspirationsSupported: Bool?
+    /// The feedback questions due, as the Mac last said. One answered leaves at once (AppModel+Aspirations.swift).
+    var questions: [Question] = []
+    /// Named places kept on this iPhone, for saying where a pre-habit was done.
+    private(set) var places = PlaceBook()
+    /// Pre-habits read in full (every round), as last fetched.
+    private(set) var aspirationDetails: [Int: Aspiration] = [:]
     /// Changes made here that the Mac hasn't accepted yet, in the order they were made.
     private(set) var changes: [PendingChange] = []
     /// False until there is a list to show: fetched just now, or kept from last time.
@@ -76,17 +91,25 @@ final class AppModel {
     var requestedHabit: Int?
     /// The Habits tab to bring forward: set when the year widget is tapped.
     var requestedHabits = false
+    /// A pre-habit to open: set when its reminder is tapped.
+    var requestedAspiration: Int?
 
     @ObservationIgnored private let credentials: any CredentialStore
     @ObservationIgnored private let makeClient: (HubCredentials) -> HubClient
     @ObservationIgnored private let liveStates: (HubClient) -> AsyncStream<LiveState>
     @ObservationIgnored private let dataDirectory: URL
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var client: HubClient?
-    @ObservationIgnored private var store: LocalStore?
-    @ObservationIgnored private var engine: SyncEngine?
+    // Not private: AppModel+Aspirations.swift uses them.
+    @ObservationIgnored var client: HubClient?
+    @ObservationIgnored var store: LocalStore?
+    @ObservationIgnored var engine: SyncEngine?
     @ObservationIgnored private var list = CachedList()
     @ObservationIgnored private var cachedHabits = CachedHabits()
+    @ObservationIgnored var cachedAspirations = CachedAspirations()
+    /// True while the app is on screen, where the answer to a wish said earlier can be told.
+    @ObservationIgnored private var isOnScreen = false
+    /// While a Shortcut waits to say what the Mac made of its wish, the app doesn't say it too.
+    @ObservationIgnored var holdingSaid = false
     @ObservationIgnored private var live: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var sendAgain = false
@@ -198,10 +221,17 @@ final class AppModel {
         macRevision = nil
         list = CachedList()
         cachedHabits = CachedHabits()
+        cachedAspirations = CachedAspirations()
         changes = []
         tasks = []
         habits = []
         habitsSupported = nil
+        aspirations = []
+        aspirationDetails = [:]
+        wishCount = 0
+        aspirationsSupported = nil
+        questions = []
+        places = PlaceBook()
         hasLoaded = false
         lastSynced = nil
         issue = nil
@@ -218,9 +248,12 @@ final class AppModel {
         guard phase == .paired else { return }
         await store?.reloadChanges() // the share sheet or a widget may have added some while the app was away
         await store?.reloadHabits() // and a widget keeps what the Mac answered its check-in with
+        await store?.reloadAspirations() // and a Shortcut keeps what the Mac answered its wish with
+        isOnScreen = true
         await reload()
         startLive()
         await sync()
+        await tellSaid()
     }
 
     /// A background refresh from iOS: bring the list up to date (and with it the reminders
@@ -230,12 +263,14 @@ final class AppModel {
         guard phase == .paired else { return }
         await store?.reloadChanges()
         await store?.reloadHabits()
+        await store?.reloadAspirations()
         compatibilityChecked = false
         await sync()
     }
 
     /// The app went to the background, where iOS would cut the connection anyway.
     func deactivate() {
+        isOnScreen = false
         stopLive()
         compatibilityChecked = false
     }
@@ -281,6 +316,7 @@ final class AppModel {
                 if issue?.mayClearByItself == true { issue = nil }
                 log.info("list loaded: \(fetched.tasks.count, privacy: .public) tasks")
                 try await loadHabits(with: engine)
+                try await loadAspirations(with: engine)
                 await reload()
             } catch {
                 await reload()
@@ -326,6 +362,8 @@ final class AppModel {
             if version != list.version { await refresh() }
         case .habitsChanged(let version):
             if version != cachedHabits.version { await refreshHabits() }
+        case .aspirationsChanged(let version):
+            if version != cachedAspirations.version { await refreshAspirations() }
         case .waiting(let error, _):
             isLive = false
             log.info("live updates waiting: \(error.logName, privacy: .public)")
@@ -338,7 +376,7 @@ final class AppModel {
     }
 
     /// Turns a failure to reach the Mac into what the user sees.
-    private func report(_ error: Error) {
+    func report(_ error: Error) {
         guard let error = error as? HubError else { return } // cancellation
         log.error("request failed: \(error.logName, privacy: .public)")
         switch error {
@@ -396,7 +434,7 @@ final class AppModel {
 
     /// New tasks on their way to the Mac: captured lines, and tasks being put back.
     var waitingAdditions: [PendingChange] {
-        waiting.filter { $0.taskID == nil && $0.habitID == nil }
+        waiting.filter { $0.taskID == nil && $0.habitID == nil && !$0.isAboutAspirations }
     }
 
     func hasWaitingChanges(_ task: Int) -> Bool {
@@ -410,6 +448,8 @@ final class AppModel {
     /// The title of the task (or the name of the habit) a change is for, as this iPhone knows it.
     func title(for change: PendingChange) -> String? {
         if let name = change.habitName { return name }
+        if let id = change.aspirationID, let known = cachedAspirations.aspirations.first(where: { $0.id == id }) { return known.title }
+        if let name = change.aspirationName { return name }
         if case .taskDeleted(let last?) = change.state { return last.title }
         if case .conflict(let theirs) = change.state { return theirs.title }
         return change.taskID.flatMap { id in list.tasks.first { $0.id == id }?.title }
@@ -423,14 +463,21 @@ final class AppModel {
     }
 
     /// Reads the list and waiting changes back from the store and works out what to show.
-    private func reload() async {
+    func reload() async {
         guard let store else { return }
         list = await store.list
         cachedHabits = await store.habits
+        cachedAspirations = await store.aspirations
         changes = await store.changes
         tasks = list.tasks.applying(changes).inListOrder()
         habits = cachedHabits.habits.reckoned(with: changes)
         habitsSupported = cachedHabits.supported
+        aspirations = cachedAspirations.aspirations.reckoned(with: changes)
+        aspirationDetails = cachedAspirations.details.mapValues { $0.reckoned(with: changes) }
+        wishCount = cachedAspirations.wishes
+        aspirationsSupported = cachedAspirations.supported
+        questions = cachedAspirations.questions?.due ?? []
+        places = await store.places
         lastSynced = list.syncedAt
         hasLoaded = list.syncedAt != nil
         await didReload?(tasks, habits)
@@ -470,6 +517,8 @@ final class AppModel {
     func reckonHabits() {
         let now = cachedHabits.habits.reckoned(with: changes)
         if now != habits { habits = now }
+        let shown = cachedAspirations.aspirations.reckoned(with: changes)
+        if shown != aspirations { aspirations = shown }
     }
 
     func habit(_ id: Int) -> Habit? {
@@ -626,7 +675,7 @@ final class AppModel {
 
     /// Saves a change, shows it, and sends it if the Mac can be reached.
     @discardableResult
-    private func make(_ kind: PendingChange.Kind) async -> PendingChange? {
+    func make(_ kind: PendingChange.Kind) async -> PendingChange? {
         guard let store else { return nil }
         let change = await store.add(kind)
         await reload()
@@ -666,8 +715,19 @@ final class AppModel {
             let setAside = changes.filter { $0.needsAttention && !before.contains($0.id) }
             if let first = setAside.first {
                 notice = Notice(text: setAside.count == 1 ? Self.attentionText(first) : "\(setAside.count) changes need your decision.", isError: true)
+            } else {
+                await tellSaid()
             }
         } while sendAgain
+    }
+
+    /// Tells what the Mac answered wishes said on this iPhone (perhaps by a Shortcut,
+    /// perhaps while offline), once, and only while the app is on screen.
+    private func tellSaid() async {
+        guard isOnScreen, !holdingSaid, let store else { return }
+        let said = await store.takeSaid()
+        guard let last = said.last else { return }
+        notice = Notice(text: said.count == 1 ? last : "\(said.count) wishes reached your Mac. The last: \(last)")
     }
 
     private static func attentionText(_ change: PendingChange) -> String {

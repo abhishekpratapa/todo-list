@@ -64,5 +64,11 @@ struct TodosShortcuts: AppShortcutsProvider {
             shortTitle: "Log Habit",
             systemImageName: "flame"
         )
+        AppShortcut(
+            intent: AddWishIntent(),
+            phrases: ["Add a wish in \(.applicationName)", "Make a wish in \(.applicationName)"],
+            shortTitle: "Add a Wish",
+            systemImageName: "sparkle"
+        )
     }
 }

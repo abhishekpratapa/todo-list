@@ -1,5 +1,6 @@
 // The form for a new habit, or an edit to one: its name, icon and color, when it
-// is done, and when to be reminded. Saving needs the Mac.
+// is done, and when to be reminded. Saving needs the Mac. Graduating a pre-habit
+// uses the same form, prefilled from the habit the Mac suggests, with its own save.
 
 import SwiftUI
 import TodosKit
@@ -27,9 +28,20 @@ struct HabitEditorView: View {
     @State private var saving = false
     @State private var failure: String?
     private let editing: Habit?
+    private let title: String?
+    private let confirm: String
+    private let note: String?
+    private let onSave: ((HabitDraft) async -> String?)?
 
-    init(draft: HabitDraft, editing: Habit? = nil) {
+    /// With `onSave`, the form saves through it instead (it returns what went wrong, or nil),
+    /// under `title`, with `confirm` on the button and `note` above the fields.
+    init(draft: HabitDraft, editing: Habit? = nil, title: String? = nil, confirm: String = "Save", note: String? = nil,
+         onSave: ((HabitDraft) async -> String?)? = nil) {
         self.editing = editing
+        self.title = title
+        self.confirm = confirm
+        self.note = note
+        self.onSave = onSave
         _draft = State(initialValue: draft)
         var slots = [HabitSlot(name: "", remind: ClockTime("09:00"))]
         var days: Set<Weekday> = [.mon, .wed, .fri]
@@ -85,6 +97,9 @@ struct HabitEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let note {
+                    Section { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                }
                 Section {
                     TextField("Name", text: $draft.name)
                         .textInputAutocapitalization(.sentences)
@@ -142,7 +157,7 @@ struct HabitEditorView: View {
                     Text("A check-in before this counts for the day before, so brushing your teeth after midnight is still last night’s.")
                 }
             }
-            .navigationTitle(editing == nil ? "New Habit" : "Edit Habit")
+            .navigationTitle(title ?? (editing == nil ? "New Habit" : "Edit Habit"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -150,7 +165,7 @@ struct HabitEditorView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if saving { ProgressView() } else { Text("Save") }
+                        if saving { ProgressView() } else { Text(confirm) }
                     }
                     .disabled(!canSave || saving)
                 }
@@ -169,7 +184,11 @@ struct HabitEditorView: View {
         var saved = draft
         saved.name = draft.name.trimmingCharacters(in: .whitespaces)
         saved.schedule = schedule
-        failure = await model.saveHabit(saved, editing: editing)
+        if let onSave {
+            failure = await onSave(saved)
+        } else {
+            failure = await model.saveHabit(saved, editing: editing)
+        }
         if failure == nil { dismiss() }
     }
 
@@ -237,7 +256,7 @@ private struct SlotSection: View {
 }
 
 /// A row with a time picker.
-private struct TimeRow: View {
+struct TimeRow: View {
     var title: String
     @Binding var time: ClockTime
 
@@ -253,7 +272,7 @@ private struct TimeRow: View {
 }
 
 /// A time that may be off: a switch, and the picker when it is on.
-private struct OptionalTimeRow: View {
+struct OptionalTimeRow: View {
     var title: String
     @Binding var time: ClockTime?
     var fallback: ClockTime
@@ -267,7 +286,7 @@ private struct OptionalTimeRow: View {
 }
 
 /// Seven small buttons, Monday to Sunday.
-private struct WeekdayPicker: View {
+struct WeekdayPicker: View {
     var title: String
     @Binding var days: Set<Weekday>
 

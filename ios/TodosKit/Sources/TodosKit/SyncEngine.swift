@@ -133,6 +133,45 @@ public struct SyncEngine: Sendable {
 
         case .undoSkip(let habit, _, let day, let at, let zone):
             try await sendHabit(change) { try await client.undoSkip(habit, day: day, at: at, zone: zone, key: change.id) }
+
+        // Pre-habits. Like a check-in, an attempt names the day only when it is yesterday being logged late.
+        case .attempt(let aspiration, _, let outcome, let day, let at, let zone, let details, let backfilled):
+            let draft = HubClient.AttemptDraft(outcome: outcome, at: at, zone: zone, date: backfilled ? day : nil, place: details.place,
+                                               conditions: details.conditions.isEmpty ? nil : details.conditions,
+                                               tags: details.tags.isEmpty ? nil : details.tags, note: details.note)
+            try await sendAspiration(change) { try await client.logAttempt(aspiration, draft, key: change.id).aspiration }
+
+        case .undoAttempt(let aspiration, _, _, let attempts, let keys, let at):
+            try await sendAspiration(change) { try await client.undoAttempts(aspiration, attempts: attempts, keys: keys, at: at, key: change.id).aspiration }
+
+        case .wish(let text, let aspiration, let at, let zone):
+            try await sendAspiration(change) {
+                let said = try await client.express(text, id: aspiration, at: at, zone: zone, key: change.id)
+                await store.noteSaid(said.message)
+                return said.aspiration
+            }
+        }
+    }
+
+    /// A wish or an attempt, or an attempt taken back. None can conflict: they are only
+    /// added. What can go wrong for good is the aspiration being gone, a Mac too old to
+    /// have aspirations, or a rule refusing it (outside the round, too late), and then
+    /// the Mac's own words are kept with the change for the user to read.
+    private func sendAspiration(_ change: PendingChange, _ request: () async throws -> Aspiration) async throws {
+        do {
+            await store.keep(try await request())
+            await store.remove(change: change.id)
+        } catch HubError.notFound(let message) {
+            let gone: String
+            if let id = change.aspirationID, await store.aspirations.supported != false, message != "No such endpoint." {
+                await store.forget(aspiration: id)
+                gone = "“\(change.aspirationName ?? "That pre-habit")” was deleted on your Mac."
+            } else {
+                gone = "Wishes and pre-habits need a newer version of Todos on your Mac."
+            }
+            _ = await store.replace(change, with: change.kind, state: .rejected(message: gone))
+        } catch let error as HubError where error.isAboutThisChange {
+            await setAside(change, error)
         }
     }
 
@@ -278,6 +317,35 @@ public struct SyncEngine: Sendable {
             await store.habitsUnsupported()
         }
         return await store.habits
+    }
+
+    /// Fetches every aspiration and the questions due, and stores them. A Mac whose Todos
+    /// is older than aspirations answers 404: that is remembered, and is not an error.
+    /// Every stage is fetched, so the Aspirations screen can be read offline; wishes are
+    /// still only ever shown there.
+    @discardableResult
+    public func refreshAspirations() async throws -> CachedAspirations {
+        do {
+            let fresh = try await client.aspirations(stage: "all")
+            await store.replaceAspirations(fresh.aspirations, wishes: fresh.wishes, version: fresh.version, zone: fresh.zone)
+            await store.replaceQuestions(try? await client.questions())
+        } catch HubError.notFound {
+            await store.aspirationsUnsupported()
+        }
+        return await store.aspirations
+    }
+
+    /// Reads one aspiration in full (every round, worked out) and stores it.
+    @discardableResult
+    public func fetchAspiration(_ id: Int) async throws -> Aspiration? {
+        do {
+            let aspiration = try await client.aspiration(id)
+            await store.keep(aspiration)
+            return aspiration
+        } catch HubError.notFound {
+            await store.forget(aspiration: id)
+            return nil
+        }
     }
 
     /// Fetches how each habit went on each day of this year so far, for the year widget,

@@ -28,6 +28,16 @@ final class FakeMac: @unchecked Sendable {
     private var checkins: [(id: Int, key: String?, habit: Int, slot: String?, day: Day)] = []
     private var refusal: String?
 
+    // Aspirations, kept just well enough for the app: wishes counted by the days said, pre-habits
+    // whose today and yesterday follow the latest attempt, and graduation into a habit. The
+    // real rules are the Mac's, tested against the real server in TodosKit.
+    private var aspirations: [Aspiration] = []
+    private var aspirationVersion = 1
+    private var attempts: [(id: Int, key: String?, aspiration: Int, day: Day, outcome: AttemptOutcome, place: String?, undone: Bool)] = []
+    private var saidDays: [Int: Set<Day>] = [:]
+    private var wishKeys: [String: Data] = [:]
+    private var graduationRefused = false
+
     // MARK: What a test does to the Mac
 
     @discardableResult
@@ -241,6 +251,181 @@ final class FakeMac: @unchecked Sendable {
         }
     }
 
+    // MARK: Aspirations on the Mac
+
+    /// A pre-habit in its first round, which began `daysIn` days ago and asks every day for 14.
+    @discardableResult
+    func addPrehabit(_ title: String, daysIn: Int = 3, conditions: [String] = []) -> Aspiration {
+        lock.withLock {
+            let today = HabitClock.day(of: Date(), zone: .current, dayStart: .defaultDayStart)
+            let plan = AspirationPlan(conditions: conditions)
+            let round = Round(n: 1, start: today.adding(days: -daysIn), end: today.adding(days: 13 - daysIn), plan: plan, day: daysIn + 1, left: 13 - daysIn,
+                              asked: daysIn + 1, total: daysIn, calendar: String(repeating: "u", count: daysIn) + "o" + String(repeating: "_", count: 13 - daysIn),
+                              check: GraduationCheck(requirements: [Requirement(id: "rate", met: false, text: "80% of the days asked for")]))
+            let aspiration = Aspiration(id: nextID, title: title, stage: .prehabit, plan: plan, planLine: "every day for 14 days", round: round,
+                                        today: .init(day: today, asked: true), yesterday: .init(day: today.adding(days: -1), asked: daysIn > 0), rounds: [round])
+            nextID += 1
+            aspirations.append(aspiration)
+            aspirationVersion += 1
+            return aspiration
+        }
+    }
+
+    func aspiration(_ id: Int) -> Aspiration? { lock.withLock { aspirations.first { $0.id == id } } }
+    var allAspirations: [Aspiration] { lock.withLock { aspirations } }
+    /// Attempts the Mac has recorded and not taken back.
+    var recordedAttempts: Int { lock.withLock { attempts.filter { !$0.undone }.count } }
+
+    /// When set, graduating is refused as the Mac refuses it while the bar isn't met, unless forced.
+    var refusesGraduation: Bool {
+        get { lock.withLock { graduationRefused } }
+        set { lock.withLock { graduationRefused = newValue } }
+    }
+
+    private func settleAspiration(_ index: Int) {
+        let id = aspirations[index].id
+        func latest(_ day: Day) -> (Int, AttemptOutcome)? {
+            attempts.last { $0.aspiration == id && $0.day == day && !$0.undone }.map { ($0.id, $0.outcome) }
+        }
+        for path in [\Aspiration.today, \Aspiration.yesterday] {
+            guard var state = aspirations[index][keyPath: path] else { continue }
+            let last = latest(state.day)
+            state.outcome = last?.1
+            state.attempt = last?.0
+            aspirations[index][keyPath: path] = state
+        }
+        if var round = aspirations[index].round {
+            let days = Set(attempts.filter { $0.aspiration == id && !$0.undone }.map(\.day))
+            round.done = days.filter { latest($0)?.1 == .done }.count
+            round.missed = days.filter { latest($0)?.1 == .missed }.count
+            // The row of days, which the phone reckons from: done, missed, empty, today, to come.
+            let today = HabitClock.day(of: Date(), zone: .current, dayStart: .defaultDayStart)
+            round.calendar = String(round.calendar.indices.enumerated().map { offset, _ in
+                let day = round.start.adding(days: offset)
+                switch latest(day)?.1 {
+                case .done: return "d"
+                case .missed: return "x"
+                case nil: return day < today ? "u" : day == today ? "o" : "_"
+                }
+            })
+            aspirations[index].round = round
+        }
+        aspirations[index].lastPlace = attempts.last { $0.aspiration == id && !$0.undone && $0.outcome == .done && $0.place != nil }?.place
+        aspirationVersion += 1
+    }
+
+    private struct AspirationAnswer: Encodable {
+        var aspiration: Aspiration
+        var habit: Habit?
+    }
+
+    /// The aspiration as read in full: with its rounds and attempts.
+    private func full(_ aspiration: Aspiration) -> Aspiration {
+        var full = aspiration
+        full.attempts = attempts.filter { $0.aspiration == aspiration.id }.map {
+            Attempt(id: $0.id, round: 1, outcome: $0.outcome, day: $0.day, at: Date(timeIntervalSince1970: 1_800_000_000), place: $0.place, undone: $0.undone ? true : nil)
+        }
+        full.rounds = aspiration.round.map { [$0] }
+        return full
+    }
+
+    /// The aspiration routes. Nil when the request is not for one.
+    private func respondAboutAspirations(_ request: URLRequest, _ method: String, _ parts: [String], _ body: [String: Any]) -> (Int, Data)? {
+        guard parts.first == "aspirations" else { return nil }
+        guard revision >= 9 else { return error(404, "not_found", "No such endpoint.") } // a Todos from before aspirations
+        let key = request.value(forHTTPHeaderField: "Idempotency-Key")
+        let today = HabitClock.day(of: Date(), zone: .current, dayStart: .defaultDayStart)
+        switch (method, parts.count) {
+        case ("GET", 1):
+            struct List: Encodable {
+                var aspirations: [Aspiration]
+                var wishes: Int
+                var version: Int
+            }
+            return answer(200, List(aspirations: aspirations, wishes: aspirations.filter(\.isWish).count, version: aspirationVersion))
+        case ("GET", 2) where parts[1] == "feedback":
+            return answer(200, Questions())
+        case ("POST", 1):
+            if let key, let said = wishKeys[key] { return (201, said) } // sent twice: counted once
+            let text = (body["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let on = (body["at"] as? String).flatMap { try? HubJSON.decoder().decode(Date.self, from: Data("\"\($0)\"".utf8)) }.map { HabitClock.day(of: $0, zone: .current, dayStart: .defaultDayStart) } ?? today
+            var index = aspirations.firstIndex { $0.title.lowercased() == text.lowercased() || $0.id == body["id"] as? Int }
+            if index == nil {
+                aspirations.append(Aspiration(id: nextID, title: text.prefix(1).uppercased() + text.dropFirst(), stage: .wish, said: .init(days: 0, times: 0)))
+                nextID += 1
+                index = aspirations.count - 1
+            }
+            let i = index!
+            let id = aspirations[i].id
+            saidDays[id, default: []].insert(on)
+            let days = saidDays[id]!.count
+            aspirations[i].said = .init(days: days, needed: 3, times: (aspirations[i].said?.times ?? 0) + 1, dates: saidDays[id]!.sorted())
+            if aspirations[i].stage == .dropped { aspirations[i].stage = .wish }
+            let promoted = aspirations[i].stage == .wish && days >= 3
+            if promoted {
+                aspirations[i].stage = .prehabit
+                aspirations[i].round = Round(n: 1, start: today, end: today.adding(days: 13), plan: AspirationPlan(), day: 1, left: 13, asked: 1, calendar: "o" + String(repeating: "_", count: 13))
+                aspirations[i].today = .init(day: today, asked: true)
+            }
+            aspirationVersion += 1
+            let message = promoted ? "“\(aspirations[i].title)”: said on \(days) days, so it is a pre-habit now." : "A wish: “\(aspirations[i].title)”, said on \(days) of 3 days."
+            let data = Data(#"{"aspiration":\#(String(decoding: try! HubJSON.encoder().encode(aspirations[i]), as: UTF8.self)),"matched":\#(days > 1),"created":\#(days == 1),"promoted":\#(promoted),"days":\#(days),"message":"\#(message)"}"#.utf8)
+            if let key { wishKeys[key] = data }
+            return (201, data)
+        case ("POST", 2) where parts[1] == "preview":
+            return (200, Data(#"{"days":1,"promotes":false,"line":"A new wish."}"#.utf8))
+        default:
+            break
+        }
+        guard parts.count >= 2, let id = Int(parts[1]), let index = aspirations.firstIndex(where: { $0.id == id }) else { return error(404, "not_found", "No aspiration with id #\(parts.count > 1 ? parts[1] : "")") }
+        switch (method, parts.count > 2 ? parts[2] : "") {
+        case ("GET", ""):
+            return answer(200, AspirationAnswer(aspiration: full(aspirations[index])))
+        case ("POST", "attempts"):
+            if let key, attempts.contains(where: { $0.key == key }) { return answer(200, AspirationAnswer(aspiration: aspirations[index])) }
+            let day = (body["date"] as? String).flatMap(Day.init) ?? today
+            guard let outcome = (body["outcome"] as? String).flatMap(AttemptOutcome.init) else { return error(400, "invalid", "An attempt is done or missed") }
+            attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false))
+            settleAspiration(index)
+            return answer(201, AspirationAnswer(aspiration: aspirations[index]))
+        case ("POST", "undo"):
+            let ids = body["attempts"] as? [Int] ?? []
+            let keys = body["keys"] as? [String] ?? []
+            for i in attempts.indices where attempts[i].aspiration == id && (ids.contains(attempts[i].id) || (attempts[i].key.map(keys.contains) ?? false)) {
+                attempts[i].undone = true
+            }
+            settleAspiration(index)
+            return answer(200, AspirationAnswer(aspiration: aspirations[index]))
+        case ("POST", "promote"):
+            aspirations[index].stage = .prehabit
+            aspirations[index].round = Round(n: 1, start: today, end: today.adding(days: 13), plan: AspirationPlan(), day: 1, left: 13, asked: 1, calendar: "o" + String(repeating: "_", count: 13))
+            aspirations[index].today = .init(day: today, asked: true)
+            aspirations[index].rev += 1
+            aspirationVersion += 1
+            return answer(200, AspirationAnswer(aspiration: aspirations[index]))
+        case ("POST", "graduate"):
+            if graduationRefused, body["force"] as? Bool != true { return error(400, "bar_not_met", "“\(aspirations[index].title)” hasn’t met its bar yet: 80% of the days asked for.") }
+            let draft = (body["habit"] as? [String: Any])
+            let habit = Habit(id: nextID, name: draft?["name"] as? String ?? aspirations[index].title, schedule: .daily(slots: [HabitSlot(id: "once", name: "Once")]),
+                              today: HabitDay(day: today, state: .open, slots: [HabitDay.Slot(id: "once")]), yesterday: HabitDay(day: today.adding(days: -1), state: .off), skipsLeft: 2)
+            nextID += 1
+            habits.append(habit)
+            habitVersion += 1
+            aspirations[index].stage = .habit
+            aspirations[index].habitId = habit.id
+            aspirations[index].rev += 1
+            aspirationVersion += 1
+            return answer(200, AspirationAnswer(aspiration: aspirations[index], habit: habit))
+        case ("POST", "drop"):
+            aspirations[index].stage = .dropped
+            aspirations[index].rev += 1
+            aspirationVersion += 1
+            return answer(200, AspirationAnswer(aspiration: aspirations[index]))
+        default:
+            return error(404, "not_found", "No such endpoint.")
+        }
+    }
+
     func task(_ id: Int) -> TodoTask? { lock.withLock { tasks.first { $0.id == id } } }
     var all: [TodoTask] { lock.withLock { tasks } }
     var version: Int { lock.withLock { listVersion } }
@@ -342,6 +527,7 @@ final class FakeMac: @unchecked Sendable {
         }
 
         if let aboutHabits = respondAboutHabits(request, method, parts, body) { return aboutHabits }
+        if let aboutAspirations = respondAboutAspirations(request, method, parts, body) { return aboutAspirations }
         guard parts.first == "tasks", parts.count >= 2, let id = Int(parts[1]) else { return error(404, "not_found", "No such endpoint.") }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return error(404, "not_found", "No todo with id #\(id)") }
         let basedOn = request.value(forHTTPHeaderField: "If-Match").flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "\""))) }

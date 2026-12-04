@@ -35,6 +35,16 @@ public struct PendingChange: Codable, Sendable, Identifiable, Equatable {
         /// A rest day (for a habit counted in weeks, a rest week).
         case skipHabit(habit: Int, name: String, day: Day, at: Date, zone: String, reason: String?)
         case undoSkip(habit: Int, name: String, day: Day, at: Date, zone: String)
+        /// A pre-habit tried, done or missed, on `day`; `at` and `zone` are when and where it
+        /// was logged, and `details` the place, conditions, tags and note, if any. Like a
+        /// check-in it is only ever added: the latest for a day is the one that counts.
+        case attempt(aspiration: Int, name: String, outcome: AttemptOutcome, day: Day, at: Date, zone: String, details: AttemptDetails, backfilled: Bool)
+        /// Attempts taken back: ones the Mac has (`attempts`) and ones made here that it may
+        /// not have yet (`keys`, the ids of those changes).
+        case undoAttempt(aspiration: Int, name: String, day: Day, attempts: [Int], keys: [UUID], at: Date)
+        /// "I'd like to …": a wish said, counted towards `aspiration` if one is named, else
+        /// towards whichever the Mac matches it to. The Mac's answer is kept to be shown.
+        case wish(text: String, aspiration: Int?, at: Date, zone: String)
     }
 
     public enum State: Codable, Sendable, Equatable {
@@ -65,7 +75,7 @@ public struct PendingChange: Codable, Sendable, Identifiable, Equatable {
     /// The task this change is for. Nil for a capture, which makes a new one.
     public var taskID: Int? {
         switch kind {
-        case .capture, .restore, .add, .checkIn, .undoCheckIn, .skipHabit, .undoSkip: nil
+        case .capture, .restore, .add, .checkIn, .undoCheckIn, .skipHabit, .undoSkip, .attempt, .undoAttempt, .wish: nil
         case .update(let task, _, _, _), .complete(let task), .delete(let task, _), .comment(let task, _),
              .addSubtask(let task, _, _), .setSubtask(let task, _, _), .renameSubtask(let task, _, _), .removeSubtask(let task, _): task
         }
@@ -86,6 +96,32 @@ public struct PendingChange: Codable, Sendable, Identifiable, Equatable {
         case .checkIn(_, let name, _, _, _, _, _, _), .undoCheckIn(_, let name, _, _, _, _, _),
              .skipHabit(_, let name, _, _, _, _), .undoSkip(_, let name, _, _, _): name
         default: nil
+        }
+    }
+
+    /// The aspiration this change is for, if it is about one already on the Mac.
+    public var aspirationID: Int? {
+        switch kind {
+        case .attempt(let aspiration, _, _, _, _, _, _, _), .undoAttempt(let aspiration, _, _, _, _, _): aspiration
+        case .wish(_, let aspiration, _, _): aspiration
+        default: nil
+        }
+    }
+
+    /// The aspiration's title, as it was when the change was made; for a wish, what was said.
+    public var aspirationName: String? {
+        switch kind {
+        case .attempt(_, let name, _, _, _, _, _, _), .undoAttempt(_, let name, _, _, _, _): name
+        case .wish(let text, _, _, _): text
+        default: nil
+        }
+    }
+
+    /// True for a wish, an attempt or an attempt taken back: changes that are neither a task's nor a habit's.
+    public var isAboutAspirations: Bool {
+        switch kind {
+        case .attempt, .undoAttempt, .wish: true
+        default: false
         }
     }
 
@@ -118,8 +154,30 @@ public struct PendingChange: Codable, Sendable, Identifiable, Equatable {
         case .undoCheckIn: "Undo a check-in"
         case .skipHabit: "Skip a day"
         case .undoSkip: "Undo a skipped day"
+        case .attempt(_, _, let outcome, _, _, _, _, let backfilled): "Log \(outcome == .done ? "done" : "missed")\(backfilled ? " for yesterday" : "")"
+        case .undoAttempt: "Take back an attempt"
+        case .wish(let text, _, _, _): "Say a wish: “\(text)”"
         }
     }
+}
+
+/// What an attempt can say besides done or missed. All of it is optional.
+public struct AttemptDetails: Codable, Sendable, Hashable {
+    public var place: String?
+    /// Tracked conditions, yes or no: "slept well": true.
+    public var conditions: [String: Bool]
+    /// Free tags: what got in the way, or anything else going on.
+    public var tags: [String]
+    public var note: String?
+
+    public init(place: String? = nil, conditions: [String: Bool] = [:], tags: [String] = [], note: String? = nil) {
+        self.place = place
+        self.conditions = conditions
+        self.tags = tags
+        self.note = note
+    }
+
+    public var isEmpty: Bool { place == nil && conditions.isEmpty && tags.isEmpty && note == nil }
 }
 
 extension TodoTask {
@@ -128,7 +186,7 @@ extension TodoTask {
     func applying(_ change: PendingChange, clientName: String) -> TodoTask? {
         var task = self
         switch change.kind {
-        case .capture, .restore, .add, .checkIn, .undoCheckIn, .skipHabit, .undoSkip:
+        case .capture, .restore, .add, .checkIn, .undoCheckIn, .skipHabit, .undoSkip, .attempt, .undoAttempt, .wish:
             break
         case .update(_, _, _, let patch):
             task = patch.applied(to: task)

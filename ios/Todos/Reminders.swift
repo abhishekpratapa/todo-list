@@ -10,7 +10,9 @@
 // Task reminders are a setting on this device, off until turned on. The Mac has
 // its own (Todos > Reminder Notifications on This Mac), so nobody has to be
 // reminded twice. Habit reminders are on unless turned off: the phone is where
-// they are meant to come from.
+// they are meant to come from. Pre-habit reminders are off until turned on here,
+// since the Mac reminds of a pre-habit's intended time by default; their Done logs
+// the attempt as done.
 
 import Foundation
 import TodosKit
@@ -54,6 +56,12 @@ enum HabitNotification {
     static let snoozeSeconds: TimeInterval = 15 * 60
 }
 
+enum PrehabitNotification {
+    /// The category that gives a pre-habit's reminder its Done button.
+    static let category = "prehabit"
+    static let done = "prehabit.done"
+}
+
 extension PlannedNotification {
     /// When it fires, as text: the same text for the same time, different for a different one.
     var stamp: String {
@@ -67,11 +75,14 @@ final class Reminders {
     static let shared = Reminders()
     private static let enabledKey = "remindersOnThisIPhone"
     private static let habitsOffKey = "habitRemindersOffOnThisIPhone"
+    private static let prehabitsKey = "prehabitRemindersOnThisIPhone"
 
     private let centre: any NotificationCentre
     private let defaults: UserDefaults
     /// The plan as last laid out: for Settings to say how far ahead habit reminders reach.
     private(set) var plan: NotificationPlan?
+    /// The pre-habits as last seen, for a reschedule that isn't given them.
+    private var prehabits: [Aspiration] = []
 
     init(centre: any NotificationCentre = SystemNotificationCentre(), defaults: UserDefaults = .standard) {
         self.centre = centre
@@ -86,6 +97,26 @@ final class Reminders {
     /// Whether the user wants habit reminders here. They do unless they have said otherwise.
     var habitsEnabled: Bool {
         !defaults.bool(forKey: Self.habitsOffKey)
+    }
+
+    /// Whether the user wants pre-habit reminders here. Off unless turned on: the Mac has its own.
+    var prehabitsEnabled: Bool {
+        defaults.bool(forKey: Self.prehabitsKey)
+    }
+
+    /// Turns pre-habit reminders on or off here. Returns false if they are wanted and iOS won't show them.
+    func setPrehabitsEnabled(_ on: Bool, tasks: [TodoTask], habits: [Habit], prehabits: [Aspiration], now: Date = Date()) async -> Bool {
+        defaults.set(on, forKey: Self.prehabitsKey)
+        var allowed = true
+        if on {
+            switch await centre.permission() {
+            case .allowed: break
+            case .refused: allowed = false
+            case .notAsked: allowed = await centre.askPermission()
+            }
+        }
+        await reschedule(tasks: tasks, habits: habits, prehabits: prehabits, now: now)
+        return allowed
     }
 
     /// Whether iOS will actually show them.
@@ -132,17 +163,23 @@ final class Reminders {
     /// Brings the notifications that are waiting in line with the plan: adds new and changed
     /// ones, and takes away those for a task that was finished or a slot that was checked
     /// in, including a nudge or a snoozed reminder already on screen for it.
-    func reschedule(tasks: [TodoTask], habits: [Habit], now: Date = Date()) async {
+    /// Without `prehabits`, the ones last given are used.
+    func reschedule(tasks: [TodoTask], habits: [Habit], prehabits: [Aspiration]? = nil, now: Date = Date()) async {
+        if let prehabits { self.prehabits = prehabits }
+        let prehabits = self.prehabits
         let waiting = await centre.waiting()
         let allowed = await isAllowed()
         let snoozes = waiting.filter { $0.id.hasPrefix("snooze-") }
-        let plan = NotificationPlan.make(tasks: tasks, habits: habits, taskReminders: isEnabled && allowed, habitReminders: habitsEnabled && allowed,
-                                         snoozed: snoozes.count, now: now)
+        let plan = NotificationPlan.make(tasks: tasks, habits: habits, prehabits: prehabits, taskReminders: isEnabled && allowed, habitReminders: habitsEnabled && allowed,
+                                         prehabitReminders: prehabitsEnabled && allowed, snoozed: snoozes.count, now: now)
         self.plan = plan
         let wanted = Dictionary(plan.notifications.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // What a habit's reminder is about may be done by now, or no longer loggable.
         func stale(_ id: String) -> Bool {
+            if let target = PlannedNotification.prehabitTarget(of: id) {
+                return prehabits.first { $0.id == target.aspiration }?.isOpen(on: target.day) != true
+            }
             guard let target = PlannedNotification.habitTarget(of: id) else { return false }
             return habits.first { $0.id == target.habit }?.isOpen(slot: target.slot, on: target.day) != true
         }
@@ -173,6 +210,17 @@ final class Reminders {
         }
     }
 
+    /// "Done" on a pre-habit's reminder: logs the attempt as done, through the queue.
+    func prehabitDone(_ identifier: String, model: AppModel) async {
+        guard let target = PlannedNotification.prehabitTarget(of: identifier) else { return }
+        switch await model.logFromOutside(aspiration: target.aspiration, day: target.day) {
+        case .logged, .alreadyLogged, .notPaired:
+            break // rescheduling, which logging sets off, clears the reminder
+        case .notAsked, .notFound:
+            await centre.cancel([identifier])
+        }
+    }
+
     /// "Snooze 15 min": the same reminder again in a quarter of an hour.
     func snooze(_ identifier: String, title: String, body: String) async {
         guard let target = PlannedNotification.habitTarget(of: identifier) else { return }
@@ -199,7 +247,7 @@ struct SystemNotificationCentre: NotificationCentre {
 
     func waiting() async -> [WaitingNotification] {
         await center.pendingNotificationRequests()
-            .filter { $0.identifier.hasPrefix("reminder-") || $0.identifier.hasPrefix("habit-") || $0.identifier.hasPrefix("snooze-") }
+            .filter { ["reminder-", "habit-", "snooze-", "prehabit-"].contains(where: $0.identifier.hasPrefix) }
             .map { WaitingNotification(id: $0.identifier, title: $0.content.title, body: $0.content.body, stamp: $0.content.userInfo["stamp"] as? String ?? "") }
     }
 
@@ -221,6 +269,10 @@ struct SystemNotificationCentre: NotificationCentre {
             info["habit"] = id
             content.categoryIdentifier = HabitNotification.category
             content.threadIdentifier = "habit-\(id)"
+        case .prehabit(let id, _):
+            info["prehabit"] = id
+            content.categoryIdentifier = PrehabitNotification.category
+            content.threadIdentifier = "prehabit-\(id)"
         case .endOfSchedule:
             break
         }
@@ -267,6 +319,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, Sendable 
         center.setNotificationCategories([UNNotificationCategory(identifier: HabitNotification.category, actions: [
             UNNotificationAction(identifier: HabitNotification.done, title: "Done", options: []),
             UNNotificationAction(identifier: HabitNotification.snooze, title: "Snooze 15 min", options: []),
+        ], intentIdentifiers: []), UNNotificationCategory(identifier: PrehabitNotification.category, actions: [
+            UNNotificationAction(identifier: PrehabitNotification.done, title: "Done", options: []),
         ], intentIdentifiers: [])])
     }
 
@@ -279,8 +333,17 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, Sendable 
         let (identifier, title, body, action) = (request.identifier, request.content.title, request.content.body, response.actionIdentifier)
         let task = request.content.userInfo["task"] as? Int
         let habit = request.content.userInfo["habit"] as? Int
+        let prehabit = request.content.userInfo["prehabit"] as? Int
         if let task {
             await MainActor.run { AppModel.shared.requestedTask = task }
+        }
+        if let prehabit {
+            if action == PrehabitNotification.done {
+                await Reminders.shared.prehabitDone(identifier, model: .shared)
+            } else {
+                await MainActor.run { AppModel.shared.requestedAspiration = prehabit }
+            }
+            return
         }
         guard let habit else { return }
         switch action {

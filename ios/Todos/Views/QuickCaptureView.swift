@@ -1,5 +1,7 @@
 // Quick capture: one line, read by the Mac exactly as its own capture box reads it
 // ("Renew passport fri !high #personal"). What it understood shows as you type.
+// The Wish action (or a line starting with ~ or "wish:", as on the Mac) says a wish
+// instead: something you'd like to do, counted towards becoming a pre-habit.
 
 import SwiftUI
 import TodosKit
@@ -10,14 +12,27 @@ struct QuickCaptureView: View {
     @State private var line = ""
     @State private var parsed: ParsedCapture?
     @State private var adding = false
+    /// Saying a wish rather than adding a task.
+    @State private var wishing = false
+    @State private var wishPreview: HubClient.WishPreview?
     @FocusState private var focused: Bool
 
     private var trimmed: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Wishes need a Mac that knows them; with an older one the line is a task, as before.
+    private var canWish: Bool { model.aspirationsSupported != false }
+
+    /// The wish the line says, if it is one: the Wish action, or a marker at its start.
+    private var wish: String? {
+        guard canWish else { return nil }
+        if wishing { return WishLine.parse(trimmed) ?? trimmed }
+        return WishLine.parse(trimmed)
+    }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                TextField("New task", text: $line, axis: .vertical)
+                TextField(wishing ? "I’d like to…" : "New task", text: $line, axis: .vertical)
                     .font(.title3)
                     .lineLimit(1...4)
                     .focused($focused)
@@ -31,9 +46,13 @@ struct QuickCaptureView: View {
                             add()
                         }
                     }
-                    .accessibilityLabel("New task")
+                    .accessibilityLabel(wishing ? "New wish" : "New task")
 
-                if let parsed, !trimmed.isEmpty {
+                if let wish {
+                    Label(wishLine(wish), systemImage: "sparkle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if let parsed, !trimmed.isEmpty {
                     CapturePreview(parsed: parsed)
                 } else if model.issue != nil {
                     Label("Your Mac can’t be reached. It will read this line, dates and all, as soon as it can.", systemImage: "clock")
@@ -52,8 +71,15 @@ struct QuickCaptureView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: add)
-                        .disabled(trimmed.isEmpty || adding)
+                    Button(wish != nil ? "Say" : "Add", action: add)
+                        .disabled((wish.map(\.isEmpty) ?? trimmed.isEmpty) || adding)
+                }
+                if canWish {
+                    ToolbarItem(placement: .bottomBar) {
+                        Toggle(isOn: $wishing) { Label("Wish", systemImage: "sparkle") }
+                            .toggleStyle(.button)
+                            .accessibilityHint("Says a wish instead of adding a task")
+                    }
                 }
             }
         }
@@ -66,7 +92,11 @@ struct QuickCaptureView: View {
             }
             try? await Task.sleep(for: .milliseconds(250)) // wait for a pause in typing
             guard !Task.isCancelled else { return }
-            parsed = await model.preview(trimmed)
+            if let wish {
+                wishPreview = wish.isEmpty ? nil : await model.previewWish(wish)
+            } else {
+                parsed = await model.preview(trimmed)
+            }
         }
     }
 
@@ -75,7 +105,18 @@ struct QuickCaptureView: View {
         guard !text.isEmpty, !adding else { return }
         adding = true
         dismiss() // it is saved on this iPhone at once; sending it doesn't need this sheet
-        Task { await model.capture(text) }
+        if let wish {
+            Task { await model.sayWish(wish) }
+        } else {
+            Task { await model.capture(text) }
+        }
+    }
+
+    /// What saying the wish will do: the Mac's line once it has answered, else a plain one.
+    private func wishLine(_ wish: String) -> String {
+        if wish.isEmpty { return "Say what you’d like to do." }
+        if let line = wishPreview?.line { return line }
+        return model.issue != nil ? "A wish. Your Mac will count it as soon as it can be reached." : "A wish, counted towards becoming a pre-habit."
     }
 }
 
