@@ -17,26 +17,40 @@
 
 import { addDays, habitDay, localParts, weekday } from './streaks.js';
 
-// The decisions this feature takes by default, in one place so each can be changed.
+// The decisions this feature takes by default, in one place. Most are settings
+// the owner can change (see tuning.js, which takes its defaults from here); the
+// functions below take the values in use as arguments, and fall back to these.
 export const RULES = {
   // A wish becomes a pre-habit once it has been said on this many different days
   // within this many days.
   promote: { days: 3, window: 60 },
   // The plan a new pre-habit starts with.
   plan: { schedule: { kind: 'daily' }, length: 14, time: null, place: null, conditions: [] },
-  // What a round must reach to graduate. An anchor, when asked for, is a place or
-  // a time of day (± windowMinutes, in at most maxWindows windows) that at least
-  // anchorShare of the successes share.
-  bar: { minRate: 0.8, anchor: 'none', anchorShare: 0.7, windowMinutes: 30, maxWindows: 3 },
+  // What a round must reach to graduate: a rate over at least minAttempts days
+  // counted (80% of 5 tries is noise). An anchor, when asked for, is a place, a
+  // time of day (± windowMinutes, in at most maxWindows windows) or a cue (a
+  // condition, "after coffee") that at least anchorShare of the successes share.
+  bar: { minRate: 0.8, minAttempts: 10, anchor: 'none', anchorShare: 0.7, windowMinutes: 30, maxWindows: 3 },
+  // Whether a day asked for that ends with nothing logged counts as missed, or is
+  // left out of the rate ("skipped"). Forgetting to log is not failing to do.
+  unlogged: 'missed',
+  // At most this many pre-habits run at once; a wish promoted beyond that waits.
+  queue: 2,
+  // A wish not said again for this many days fades from the list (0: never).
+  fade: 60,
   // Two wordings are the same wish when their words overlap this much (Jaccard),
   // or one's words, two or more of them, are all in the other's.
   similarity: 0.5,
-  // A rate under a condition is only reported with at least this many days on each side.
+  // A rate under a condition is only reported with at least this many days on
+  // each side. A statistical safeguard, not a preference: fixed.
   floor: 3,
+  // How near (metres) a phone must be to a named place to call it that. Fixed.
+  placeRadius: 200,
   dayStart: '03:00',
 };
 
-export const ANCHORS = ['none', 'place', 'time', 'either', 'both'];
+export const ANCHORS = ['none', 'place', 'time', 'cue', 'either', 'both'];
+export const UNLOGGED = ['missed', 'skipped'];
 export const STAGES = ['wish', 'prehabit', 'habit', 'dropped'];
 export const OUTCOMES = ['done', 'missed'];
 
@@ -82,8 +96,8 @@ export function wordsOf(text) {
   return new Set(plain.split(' ').filter((w) => w && !FILLER.has(w)).map(stem));
 }
 
-// How alike two wordings are: { score (Jaccard), match }.
-export function similarity(a, b) {
+// How alike two wordings are: { score (Jaccard), match }, matching at `threshold`.
+export function similarity(a, b, threshold = RULES.similarity) {
   const x = a instanceof Set ? a : wordsOf(a);
   const y = b instanceof Set ? b : wordsOf(b);
   if (!x.size || !y.size) return { score: 0, match: false };
@@ -92,7 +106,7 @@ export function similarity(a, b) {
   // One word inside another wording is too little to go on ("typing" is in
   // "type up notes"); it still matches a two-word wording by the score alone.
   const contained = Math.min(x.size, y.size) >= 2 && shared === Math.min(x.size, y.size);
-  return { score: Math.round(score * 1e4) / 1e4, match: score >= RULES.similarity || contained };
+  return { score: Math.round(score * 1e4) / 1e4, match: score >= threshold - 1e-9 || contained };
 }
 
 const STAGE_ORDER = { wish: 0, prehabit: 0, habit: 1, dropped: 2 };
@@ -100,12 +114,12 @@ const STAGE_ORDER = { wish: 0, prehabit: 0, habit: 1, dropped: 2 };
 // The aspiration a wording is best taken as, among `candidates` ({ id, stage,
 // texts }), or null. The closest wins; on a tie, one still in play beats one
 // that graduated, which beats one put away, and then the oldest.
-export function bestMatch(text, candidates) {
+export function bestMatch(text, candidates, threshold = RULES.similarity) {
   const words = wordsOf(text);
   let best = null;
   for (const c of candidates) {
     for (const t of c.texts) {
-      const s = similarity(words, t);
+      const s = similarity(words, t, threshold);
       if (!s.match) continue;
       const better = !best || s.score > best.score
         || (s.score === best.score && (STAGE_ORDER[c.stage] ?? 3) < (STAGE_ORDER[best.stage] ?? 3))
@@ -126,8 +140,8 @@ export function titleOf(text) {
 
 // The different days something was said on, within the window that ends today,
 // counting from `since` (the day it last became a wish) if given.
-export function saidDays(expressions, today, since = null) {
-  const first = addDays(today, -(RULES.promote.window - 1));
+export function saidDays(expressions, today, since = null, window = RULES.promote.window) {
+  const first = addDays(today, -(window - 1));
   const from = since && since > first ? since : first;
   return [...new Set(expressions.map((e) => e.day))].filter((d) => d >= from && d <= today).sort();
 }
@@ -181,10 +195,21 @@ function dayRows(round, byDay, today, last) {
 
 const CODES = { done: 'd', missed: 'x', unlogged: 'u', open: 'o', future: '_', off: '.', none: '.' };
 
+// How a round counts a day asked for that ended with nothing logged: the rule in
+// force when it started (rounds from before there was a choice count it missed).
+export const unloggedRule = (round) => round.tuning?.['count.unlogged'] ?? 'missed';
+
+// The fewest days a round must count to graduate: the bar's floor, but never
+// more than the days the round asks for, or a short or sparse round could never
+// graduate at all (the simulation found exactly that; see
+// docs/ASPIRATIONS-TUNING.md).
+export const floorOf = (bar, total) => Math.min(bar.minAttempts ?? 0, total);
+
 // The counts of a round as of today, and whether its bar can still be met.
 function tally(round, rows, today) {
   const { plan } = round;
   const minRate = plan.bar.minRate;
+  const skip = unloggedRule(round) === 'skipped';
   const yesterday = addDays(today, -1);
   let done = 0, missed = 0, unlogged = 0, total = 0, possible = 0;
   if (plan.schedule.kind === 'weekly') {
@@ -219,11 +244,17 @@ function tally(round, rows, today) {
       if (r.state === 'done' || r.state === 'open' || r.state === 'future' || (r.state === 'unlogged' && r.day === yesterday)) possible += 1;
     }
   }
-  const asked = done + missed + unlogged;
+  // With unlogged days left out, what is still open counts on both sides: the
+  // best that can happen is that every day left is done and logged.
+  const asked = done + missed + (skip ? 0 : unlogged);
+  const open = possible - done;
+  const best = skip ? ratio(done + open, done + missed + open) ?? 0 : (total ? possible / total : 0);
+  const most = skip ? done + missed + open : total;
+  const floor = floorOf(plan.bar, total);
   return {
-    asked, done, missed: missed + unlogged, missedLogged: missed, unlogged, total,
+    asked, done, missed: missed + (skip ? 0 : unlogged), missedLogged: missed, unlogged, total,
     rate: ratio(done, asked),
-    canMeet: total > 0 && possible / total >= minRate,
+    canMeet: total > 0 && best >= minRate - 1e-9 && most >= floor,
   };
 }
 
@@ -403,6 +434,14 @@ function timeAnchor(windows, total, bar) {
   return { met: false, windows: windows.length, count, share: share(count, total) };
 }
 
+// How many successes came after the plan's cue ("after coffee"): a condition
+// noted true on the attempt.
+export function cueConsistency(successes, name) {
+  if (!name) return { name: null, count: 0, of: successes.length, share: null };
+  const count = successes.filter((a) => a.conditions?.[name] === true).length;
+  return { name, count, of: successes.length, share: share(count, successes.length) };
+}
+
 // ---------- the graduation check ----------
 
 const listed = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -420,6 +459,13 @@ export function graduationCheck(a) {
     id: 'rate', met: a.rate !== null && a.rate >= bar.minRate, rate: a.rate, minRate: bar.minRate, done: a.done, asked: a.asked,
     text: a.rate === null ? `A rate of ${pct(bar.minRate)}: nothing counted yet.` : `A rate of ${pct(bar.minRate)}: ${a.done} of ${a.asked}, ${pct(a.rate)}.`,
   });
+  const floor = floorOf(bar, a.total);
+  if (floor > 0) {
+    list.push({
+      id: 'attempts', met: a.asked >= floor, asked: a.asked, need: floor,
+      text: `At least ${floor} days counted: ${a.asked}${a.asked >= floor ? '' : ' so far'}.`,
+    });
+  }
   const place = () => {
     const top = a.places.top;
     const met = !!top && top.share >= bar.anchorShare;
@@ -437,12 +483,23 @@ export function graduationCheck(a) {
       text: a.times.total ? `${capital(within)} for ${pct(bar.anchorShare)} of successes: ${t.count} of ${a.times.total}${used.length ? ` around ${listed(used)}` : ''}.` : `${capital(within)} for ${pct(bar.anchorShare)} of successes: no times yet.`,
     };
   };
+  const cue = () => {
+    const c = a.cue;
+    const met = !!c.name && c.of > 0 && c.share >= bar.anchorShare;
+    return {
+      id: 'cue', met, cue: c.name, count: c.count, of: c.of, share: c.share, need: bar.anchorShare,
+      text: !c.name ? `A cue for ${pct(bar.anchorShare)} of successes: the plan names no cue.`
+        : c.of ? `After “${c.name}” for ${pct(bar.anchorShare)} of successes: ${c.count} of ${c.of}.` : `After “${c.name}” for ${pct(bar.anchorShare)} of successes: no successes yet.`,
+    };
+  };
   if (bar.anchor === 'place' || bar.anchor === 'both') list.push(place());
   if (bar.anchor === 'time' || bar.anchor === 'both') list.push(time());
+  if (bar.anchor === 'cue') list.push(cue());
   if (bar.anchor === 'either') {
-    const p = place();
-    const t = time();
-    list.push({ id: 'anchor', met: p.met || t.met, place: p, time: t, text: `A place or a time: ${p.met ? p.text : t.met ? t.text : `${p.text} ${t.text}`}` });
+    const kinds = [place(), time(), ...(a.cue.name ? [cue()] : [])];
+    const hit = kinds.find((k) => k.met);
+    const what = a.cue.name ? 'A place, a time or a cue' : 'A place or a time';
+    list.push({ id: 'anchor', met: !!hit, place: kinds[0], time: kinds[1], ...(kinds[2] ? { cue: kinds[2] } : {}), text: `${what}: ${hit ? hit.text : kinds.map((k) => k.text).join(' ')}` });
   }
   return { met: list.every((r) => r.met), metNow: list.filter((r) => r.id !== 'complete').every((r) => r.met), requirements: list };
 }
@@ -480,6 +537,8 @@ export function suggestHabit(title, a) {
     schedule = { kind: 'weekly', target: perWeek(plan.schedule), remind: null };
   }
   if (a.places.top && a.places.top.share >= bar.anchorShare) notes.push(`At ${a.places.top.name}.`);
+  if (a.cue.name && a.cue.of && a.cue.share >= bar.anchorShare) notes.push(`After “${a.cue.name}”.`);
+  if (plan.minimum) notes.push(`At least: ${plan.minimum}.`);
   if (a.rate !== null) notes.push(`Round ${a.n}: ${a.done} of ${a.asked}, ${pct(a.rate)}; the bar was ${pct(bar.minRate)}.`);
   return { name: title, schedule, note: notes.join(' ') };
 }
@@ -509,7 +568,7 @@ export function suggestRevision(a) {
     return { kind: 'time', text: `${top.count} of ${a.times.total} successes were around ${top.centre}. Try it at ${top.from}.`, plan: { ...plan, time: top.from }, basis: top };
   }
   const smaller = DOWNSIZE(plan.schedule);
-  const next = smaller ? { ...plan, schedule: smaller, length: lengthFor(smaller, plan.length) } : { ...plan, length: Math.max(7, Math.floor(plan.length / 2)) };
+  const next = smaller ? { ...plan, schedule: smaller, length: lengthFor(smaller, plan.length) } : { ...plan, length: lengthFor(plan.schedule, Math.max(7, Math.floor(plan.length / 2))) };
   return { kind: 'smaller', text: 'Nothing stands out. Make it smaller: less each time, or fewer days.', plan: next, basis: null };
 }
 
@@ -547,6 +606,7 @@ export function analyzeRound(round, events, now, title = '') {
     conditions: conditionalRates(round, rows),
     places: placeConsistency(successes),
     times: timeConsistency(successes, round.plan.bar),
+    cue: cueConsistency(successes, round.plan.cue ?? null),
   };
   const check = graduationCheck(a);
   a.check = check;

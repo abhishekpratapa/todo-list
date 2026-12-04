@@ -153,8 +153,8 @@ test('a pre-habit by hand, with a plan; plans are checked', () => {
   }, 'me', { via: 'MacBook' }));
   assert.equal(p.stage, 'prehabit');
   assert.deepEqual(p.plan, {
-    schedule: { kind: 'weekly', target: 4 }, length: 21, time: '07:15', place: 'Stanford', conditions: ['slept well', 'after coffee'],
-    bar: { minRate: 0.7, anchor: 'either', anchorShare: 0.7, windowMinutes: 45, maxWindows: 3 },
+    schedule: { kind: 'weekly', target: 4 }, length: 21, time: '07:15', place: 'Stanford', conditions: ['slept well', 'after coffee'], cue: null, minimum: null,
+    bar: { minRate: 0.7, minAttempts: 10, anchor: 'either', anchorShare: 0.7, windowMinutes: 45, maxWindows: 3 },
   });
   assert.equal(p.planLine, '4 times a week for 3 weeks');
   assert.equal(p.round.end, '2026-10-25');
@@ -301,7 +301,7 @@ test('graduating makes a real habit from the round, and links it', () => {
 
   const ready = see(p.id, '2026-10-19 12:00');
   assert.equal(ready.round.check.met, true);
-  assert.deepEqual(ready.round.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['place', true], ['time', true]]);
+  assert.deepEqual(ready.round.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['attempts', true], ['place', true], ['time', true]]);
   const suggested = ready.rounds[0].suggestedHabit;
   assert.deepEqual(suggested.schedule, { kind: 'daily', slots: [{ name: 'Morning', remind: '06:40', from: '06:40', until: '07:40' }] });
   assert.equal(suggested.note, 'At Stanford. Round 1: 12 of 14, 86%; the bar was 80%.');
@@ -341,7 +341,7 @@ test('graduating anyway, and nothing changes when the habit cannot be made', () 
   assert.equal(g.aspiration.stage, 'habit');
   assert.deepEqual(g.habit.schedule, { kind: 'weekly', target: 7, remind: null }, 'no time worked: every day, whichever time');
   const last = see(p.id, '2026-10-06 12:00').history.at(-1);
-  assert.deepEqual(last.forced, ['complete', 'rate']);
+  assert.deepEqual(last.forced, ['complete', 'rate', 'attempts']);
 });
 
 // ---------- the rest ----------

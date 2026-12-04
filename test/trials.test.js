@@ -124,11 +124,16 @@ test('a day plan: done, missed, unlogged and open days, and the rate so far', ()
 });
 
 test('yesterday with nothing logged counts as missed, but can still be saved', () => {
-  const r = round(plan({ length: 5 }));
+  const r = round(plan({ length: 5, bar: { minAttempts: 5 } }));
   const events = [att('2026-10-05'), att('2026-10-06'), att('2026-10-07'), att('2026-10-08')];
   const a = analyzeRound(r, events, '2026-10-10');
   assert.equal(a.calendar, 'ddddu');
   assert.deepEqual([a.complete, a.outcome, a.rate, a.canMeet], [true, 'ended', 0.8, true]);
+  const floored = analyzeRound(round(plan({ length: 5 })), events, '2026-10-10');
+  assert.equal(floored.canMeet, true, `the floor of ${RULES.bar.minAttempts} days is capped at the 5 a 5-day round asks for, or it could never graduate`);
+  assert.equal(floored.check.requirements.find((r) => r.id === 'attempts').text, 'At least 5 days counted: 5.');
+  const sparse = analyzeRound(round(plan({ length: 5 })), events.slice(0, 2), '2026-10-10');
+  assert.equal(sparse.canMeet, false, '2 done, and yesterday still to log: 3 of 5 at best, short of 80% whatever the floor');
 });
 
 test('the latest outcome logged for a day counts, and an undo takes one back', () => {
@@ -148,7 +153,7 @@ test('a plan on chosen days asks only for those', () => {
 });
 
 test('a plan counted in weeks asks for n days in each 7 from the round start', () => {
-  const p = plan({ schedule: { kind: 'weekly', target: 3 }, length: 21 });
+  const p = plan({ schedule: { kind: 'weekly', target: 3 }, length: 21, bar: { minAttempts: 9 } });
   const r = round(p);
   // Week 1: 2 done, so 1 short. Week 2 (under way): 1 done and 1 missed so far.
   const events = [att('2026-10-05'), att('2026-10-07'), att('2026-10-12'), att('2026-10-13', 'missed')];
@@ -280,9 +285,12 @@ const full = (n, outcome = (i) => 'done', extra = () => ({})) => days(n).map((d,
 test('the checklist: complete, the rate, and each anchor asked for', () => {
   const events = full(14, (i) => (i % 7 === 3 ? 'missed' : 'done'), (i) => ({ place: i < 9 ? 'Stanford' : 'home', time: i % 2 ? '09:00' : '19:00' }));
   const during = analyzeRound(round(), events.slice(0, 6), '2026-10-10');
-  assert.deepEqual(during.check.requirements.map((r) => [r.id, r.met]), [['complete', false], ['rate', true]]);
+  assert.deepEqual(during.check.requirements.map((r) => [r.id, r.met]), [['complete', false], ['rate', true], ['attempts', false]]);
   assert.equal(during.check.requirements[0].text, 'The round is complete: day 6 of 14.');
-  assert.deepEqual([during.check.met, during.check.metNow, during.met], [false, true, true]);
+  assert.equal(during.check.requirements[2].text, 'At least 10 days counted: 6 so far.', 'today was logged');
+  assert.deepEqual([during.check.met, during.check.metNow, during.met], [false, false, false], 'a rate over 6 days is not enough to go on');
+  const lowFloor = analyzeRound(round(plan({ bar: { minAttempts: 5 } })), events.slice(0, 6), '2026-10-10');
+  assert.deepEqual([lowFloor.check.met, lowFloor.check.metNow], [false, true]);
 
   const after = '2026-10-19';
   const none = analyzeRound(round(), events, after);
@@ -291,16 +299,17 @@ test('the checklist: complete, the rate, and each anchor asked for', () => {
   assert.equal(none.check.requirements[1].text, 'A rate of 80%: 12 of 14, 86%.');
   assert.equal(none.suggestion, null, 'nothing to revise');
 
+  assert.equal(none.check.requirements[2].text, 'At least 10 days counted: 14.');
   const place = analyzeRound(round(plan({ bar: { anchor: 'place' } })), events, after);
-  assert.deepEqual(place.check.requirements[2], { id: 'place', met: false, place: 'Stanford', count: 8, of: 12, share: 0.6667, need: 0.7, text: 'One place for 70% of successes: 8 of 12 at Stanford.' }, '8 of 12 is 67%, short of 70%');
+  assert.deepEqual(place.check.requirements[3], { id: 'place', met: false, place: 'Stanford', count: 8, of: 12, share: 0.6667, need: 0.7, text: 'One place for 70% of successes: 8 of 12 at Stanford.' }, '8 of 12 is 67%, short of 70%');
   assert.equal(place.check.met, false);
 
   const time = analyzeRound(round(plan({ bar: { anchor: 'time', maxWindows: 2 } })), events, after);
   assert.equal(time.check.met, true, 'two times of day hold every success');
   const both = analyzeRound(round(plan({ bar: { anchor: 'both', maxWindows: 2 } })), events, after);
-  assert.deepEqual(both.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['place', false], ['time', true]]);
+  assert.deepEqual(both.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['attempts', true], ['place', false], ['time', true]]);
   const either = analyzeRound(round(plan({ bar: { anchor: 'either', maxWindows: 2 } })), events, after);
-  assert.deepEqual(either.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['anchor', true]]);
+  assert.deepEqual(either.check.requirements.map((r) => [r.id, r.met]), [['complete', true], ['rate', true], ['attempts', true], ['anchor', true]]);
   assert.equal(graduationCheck(either).met, true);
 });
 
