@@ -6,7 +6,7 @@
 // socket open, since that is how the app runs it.
 //
 // Known, intended differences, each checked here rather than ignored:
-//   - GET /api/v1/meta reports API revision 8 instead of 3, and the app's own
+//   - GET /api/v1/meta reports API revision 9 instead of 3, and the app's own
 //     version from package.json instead of 1.6.1.
 //   - GET /api/v1/tasks refuses an unknown `due` just as before, but the message
 //     also names the values revision 7 added (tomorrow, before:, after:).
@@ -14,9 +14,10 @@
 //     Habits section, and later the new fields in the task's panel; the
 //     stylesheet (/styles.css) gained the styles for those fields and the
 //     chips that say a task is blocked, waiting or starts later.
-//   - The MCP server offers todo_today and the habit tools after the ones it had,
-//     and its instructions end with a paragraph about habits and one about
-//     todo_today. todo_list takes more arguments (sort, due, lists of projects,
+//   - The MCP server offers todo_today, the habit tools and then the aspiration
+//     tools after the ones it had, and its instructions end with a paragraph
+//     about habits, one about todo_today, one about dependencies and one about
+//     aspirations. todo_list takes more arguments (sort, due, lists of projects,
 //     tags and priorities) and says so; every argument it took means what it did,
 //     and every other tool it had is described and behaves exactly as before.
 //     With schema 2, todo_add, todo_update and todo_list take more arguments,
@@ -396,10 +397,10 @@ test('with remote access on, the API, the dashboard and every refusal are what 1
   const expected = await walk(was, ON, 'browser');
   const actual = await walk(now, ON, 'browser');
   same(actual, expected, {
-    // The API's revision went from 3 to 8.
+    // The API's revision went from 3 to 9.
     'phone: GET /api/v1/meta': (after, earlier) => {
       assert.equal(earlier.body.api.revision, 3);
-      assert.equal(after.body.api.revision, 8);
+      assert.equal(after.body.api.revision, 9);
       assert.equal(earlier.body.app.version, '1.6.1');
       assert.equal(after.body.app.version, JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version);
       assert.deepEqual({ ...after, body: { api: { ...after.body.api, revision: 3 }, app: { ...after.body.app, version: '1.6.1' } } }, earlier);
@@ -508,9 +509,13 @@ test('the MCP server says and does what 1.6.1\'s did', { skip }, async () => {
         if (was.enum) assert.deepEqual(now.enum, was.enum, name);
       }
       assert.deepEqual({ ...listNow, description: listWas.description, inputSchema: listWas.inputSchema }, listWas);
-      // After them, todo_today, then only habit tools.
+      // After them, todo_today, then habit tools, then only aspiration tools.
       assert.equal(after.result.tools[had].name, 'todo_today');
-      assert.ok(after.result.tools.length > had + 1 && after.result.tools.slice(had + 1).every((t) => t.name.startsWith('habit_')), 'and after it, only habit tools');
+      const added = after.result.tools.slice(had + 1).map((t) => t.name);
+      const habitTools = added.filter((n) => n.startsWith('habit_'));
+      assert.ok(habitTools.length > 0, 'habit tools');
+      assert.deepEqual(added.slice(0, habitTools.length), habitTools, 'the habit tools come first');
+      assert.ok(added.slice(habitTools.length).every((n) => n.startsWith('aspiration_')), 'and after them, only aspiration tools');
     },
   };
   // todo_list's summary line says how many are ready and, while task 5 is marked

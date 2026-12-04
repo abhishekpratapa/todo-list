@@ -17,6 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clearedCookie, sessionCookie } from './auth.js';
 import { checkIn, createHabit, deleteHabit, getHabit, habitHistory, listHabits, setZone, skipDay, undo, updateHabit } from './habits.js';
+import * as aspirations from './aspirations.js';
+import * as feedback from './feedback.js';
+import * as tuning from './tuning.js';
 import { RequestError, json, readJson, readJsonOrText } from './http.js';
 import { QueryError, selectTasks, todayView, withReadiness } from './query.js';
 import { parseQuickAdd } from './quickadd.js';
@@ -42,8 +45,11 @@ import {
 //      worked out from them (blockedBy, dependents, scheduled, ready); /tasks/{id}/dependencies; the
 //      filters ready, blockedByDeps, waiting, hasStart and start; the sort keys start and waiting;
 //      `unblocked` when a task is completed; the waiting and held groups in GET /today.
+//   9  Aspirations: everything under /aspirations (wishes, pre-habits, their rounds and attempts,
+//      graduating into a habit; the settings and the feedback questions), and an `aspirations`
+//      event in the live updates.
 export const API_VERSION = 1;
-export const API_REVISION = 8;
+export const API_REVISION = 9;
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 // The oldest version of each kind of client that still works with this app. A
@@ -58,6 +64,8 @@ export const health = () => ({ status: 'ok', appVersion: APP_VERSION, apiVersion
 const EDITABLE = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt',
   'dependsOn', 'startDate', 'estimate', 'estimateMinutes', 'waitingOn', 'links'];
 const HABIT_EDITABLE = ['name', 'icon', 'color', 'dayStart', 'schedule', 'paused', 'archived'];
+const ASPIRATION_EDITABLE = ['title', 'note', 'bar'];
+const ATTEMPT_FIELDS = ['outcome', 'at', 'zone', 'date', 'place', 'conditions', 'tags', 'note'];
 
 const error = (res, status, code, message, extra = {}) => json(res, status, { error: { code, message, ...extra } });
 
@@ -89,6 +97,11 @@ function sendHabit(res, status, habit, extra = {}) {
   json(res, status, { habit, ...extra });
 }
 
+function sendAspiration(res, status, aspiration, extra = {}) {
+  res.setHeader('ETag', `"${aspiration.rev}"`);
+  json(res, status, { aspiration, ...extra });
+}
+
 // A JSON object containing only the fields this endpoint accepts.
 export function only(body, allowed) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, 'invalid', 'Expected a JSON object.');
@@ -110,6 +123,15 @@ function expectedRev(req, fallback, what = 'task') {
   const m = String(raw).match(/^(?:W\/)?"?(\d+)"?$/);
   if (!m) throw new RequestError(400, 'invalid', `The revision must be the ${what}'s rev, for example If-Match: "3".`);
   return Number(m[1]);
+}
+
+// The revision a change of stage may name (promote, revise, graduate, drop).
+// Unlike an edit, it may be left out: each of these checks what stage the
+// aspiration is in, so a stale one can't undo someone else's work, and a
+// Claude session saying "make it a habit" has no revision to give.
+function optionalRev(req, fallback) {
+  if (req.headers['if-match'] === undefined && (fallback === undefined || fallback === null)) return undefined;
+  return expectedRev(req, fallback, 'aspiration');
 }
 
 // A client that might send the same change twice (a retry after the answer was lost,
@@ -201,6 +223,11 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
   const write = async (req, ctx) => ({ key: idempotencyKey(req), via: await viaLabel(req, ctx) });
   // The body of a request that may come with none at all.
   const optional = async (req, ctx, allowed) => (req.headers['content-length'] > 0 ? only(await readJson(req, ctx.bodyLimit), allowed) : {});
+  // Who changes a setting, and as what: the owner, or a Claude session.
+  const changer = async (req, ctx) => {
+    const by = author(req);
+    return { by, via: await viaLabel(req, ctx), source: by === 'me' ? 'owner' : 'claude' };
+  };
 
   // [method, path template, handler({ req, res, ctx, url, params }), where]
   // `where` limits a route to one listener: 'port' or 'socket'. Elsewhere the path
@@ -408,6 +435,135 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
       const { habit, skip } = skipDay(params.id, body, author(req), await write(req, ctx));
       return sendHabit(res, skip ? 201 : 200, habit, { skip });
     }],
+
+    // Aspirations: wishes, pre-habits and the habits they became (see aspirations.js).
+    // Everything about a round (its rate, the checklist, the conditional rates,
+    // the suggestions) is worked out here, so every client shows the same numbers.
+    // The list leaves wishes out unless asked for: nothing shows a wish unless the
+    // owner goes looking, though `wishes` always says how many there are.
+    ['GET', '/aspirations', ({ res, url }) => {
+      const faded = url.searchParams.get('faded');
+      if (faded !== null && faded !== 'true' && faded !== 'false') throw new RequestError(400, 'invalid', 'faded must be true or false.');
+      return json(res, 200, aspirations.listAspirations({ stage: url.searchParams.get('stage') ?? undefined, faded: faded === 'true' }));
+    }],
+    // "I'd like to ...": counted towards the aspiration it matches (or `id`), or a new wish.
+    ['POST', '/aspirations', async ({ req, res, ctx }) => {
+      const { text, id, at, zone } = only(await readJsonOrText(req, ctx.bodyLimit), ['text', 'id', 'at', 'zone']);
+      if ((id === undefined || id === null) && (typeof text !== 'string' || !text.trim())) throw new RequestError(400, 'invalid', 'Send what you would like to do as "text".');
+      if (text !== undefined && text !== null && typeof text !== 'string') throw new RequestError(400, 'invalid', '"text" must be a string.');
+      const { aspiration, ...result } = aspirations.express(text ?? '', author(req), { id, at, zone, ...(await write(req, ctx)) });
+      if (result.created) res.setHeader('Location', `/api/v1/aspirations/${aspiration.id}`);
+      return sendAspiration(res, result.created ? 201 : 200, aspiration, result);
+    }],
+    // What saying it would do, without saying it: for a capture box that explains itself as you type.
+    ['POST', '/aspirations/preview', async ({ req, res, ctx }) => {
+      const { text } = only(await readJsonOrText(req, ctx.bodyLimit), ['text']);
+      return json(res, 200, aspirations.previewExpress(typeof text === 'string' ? text : ''));
+    }],
+
+    // The settings the rules read, and the feedback loop that proposes changes to them (see tuning.js
+    // and feedback.js). A change from a Claude session is recorded as Claude's.
+    ['GET', '/aspirations/tuning', ({ res }) => json(res, 200, feedback.tuningView())],
+    ['POST', '/aspirations/tuning/settings', async ({ req, res, ctx }) => {
+      const { key, value, reason } = only(await readJson(req, ctx.bodyLimit), ['key', 'value', 'reason']);
+      if (typeof key !== 'string') throw new RequestError(400, 'invalid', 'Send the setting\'s "key" and its new "value".');
+      const { change } = tuning.setParam(key, value, { reason, ...(await changer(req, ctx)), key: idempotencyKey(req) });
+      return json(res, 200, { change, tuning: feedback.tuningView() });
+    }],
+    // One setting back to its default, or every one when no key is given.
+    ['POST', '/aspirations/tuning/reset', async ({ req, res, ctx }) => {
+      const { key } = await optional(req, ctx, ['key']);
+      const who = await changer(req, ctx);
+      const changes = key === undefined || key === null ? tuning.resetAll(who).changes : [tuning.resetParam(String(key), who).change].filter(Boolean);
+      return json(res, 200, { changes, tuning: feedback.tuningView() });
+    }],
+    ['POST', '/aspirations/tuning/undo', async ({ req, res, ctx }) => {
+      const { change: id } = only(await readJson(req, ctx.bodyLimit), ['change']);
+      if (!Number.isInteger(id)) throw new RequestError(400, 'invalid', 'Send the number of the change to take back as "change".');
+      const { change } = tuning.undoChange(id, await changer(req, ctx));
+      return json(res, 200, { change, tuning: feedback.tuningView() });
+    }],
+    // "Apply" or "Keep 14 days" on a proposal's card. A declined proposal rests for two weeks.
+    ['POST', '/aspirations/tuning/proposals', async ({ req, res, ctx }) => {
+      const { proposal, decision } = only(await readJson(req, ctx.bodyLimit), ['proposal', 'decision']);
+      if (typeof proposal !== 'string') throw new RequestError(400, 'invalid', 'Send the proposal\'s id as "proposal".');
+      const { by, via } = await changer(req, ctx);
+      let result;
+      if (decision === 'accept') result = feedback.acceptProposal(proposal, by, { via, source: by === 'me' ? 'feedback' : 'claude' });
+      else if (decision === 'decline') result = feedback.declineProposal(proposal, by, { via });
+      else throw new RequestError(400, 'invalid', '"decision" must be accept or decline.');
+      return json(res, 200, { ...result, tuning: feedback.tuningView() });
+    }],
+
+    // The questions to show now (at most the day's allowance), and the answers to them.
+    // "notnow" (Esc, a swipe) dismisses one; "stop" stops asking that kind of question.
+    ['GET', '/aspirations/feedback', ({ res }) => json(res, 200, feedback.questionsDue())],
+    ['POST', '/aspirations/feedback', async ({ req, res, ctx }) => {
+      const { question, choice } = only(await readJson(req, ctx.bodyLimit), ['question', 'choice']);
+      if (typeof question !== 'string' || typeof choice !== 'string') throw new RequestError(400, 'invalid', 'Send the question\'s id as "question" and the answer as "choice".');
+      const { key, via } = await write(req, ctx);
+      const by = author(req);
+      if (choice === 'notnow') return json(res, 200, feedback.dismiss(question, by, { via, key }));
+      // A question's id starts with its kind: "promote:3:1".
+      if (choice === 'stop') return json(res, 200, feedback.stopAsking(question.split(':')[0], by, { via }));
+      return json(res, 200, feedback.answer(question, choice, by, { via, key }));
+    }],
+    // Stopping or resuming a kind of question, from the settings screen.
+    ['POST', '/aspirations/feedback/asks', async ({ req, res, ctx }) => {
+      const { ask, asking } = only(await readJson(req, ctx.bodyLimit), ['ask', 'asking']);
+      if (typeof ask !== 'string' || typeof asking !== 'boolean') throw new RequestError(400, 'invalid', 'Send the kind of question as "ask" and "asking": true or false.');
+      const { via } = await write(req, ctx);
+      return json(res, 200, (asking ? feedback.resumeAsking : feedback.stopAsking)(ask, author(req), { via }));
+    }],
+
+    ['GET', '/aspirations/{id}', ({ res, params }) => sendAspiration(res, 200, aspirations.getAspiration(params.id))],
+    // The title, the note, or the bar of the round under way.
+    ['PATCH', '/aspirations/{id}', async ({ req, res, ctx, params }) => {
+      const { rev, ...patch } = only(await readJson(req, ctx.bodyLimit), [...ASPIRATION_EDITABLE, 'rev']);
+      return sendAspiration(res, 200, aspirations.updateAspiration(params.id, patch, { ifRev: expectedRev(req, rev, 'aspiration'), key: idempotencyKey(req) }));
+    }],
+    // Deleting takes its whole history with it; every client asks first. Dropping keeps it.
+    ['DELETE', '/aspirations/{id}', async ({ req, res, ctx, url, params }) => {
+      const ifRev = expectedRev(req, url.searchParams.get('rev'), 'aspiration');
+      aspirations.deleteAspiration(params.id, { ifRev, by: author(req), via: (await write(req, ctx)).via });
+      res.writeHead(204);
+      return res.end();
+    }],
+    ['POST', '/aspirations/{id}/promote', async ({ req, res, ctx, params }) => {
+      const { plan, rev } = await optional(req, ctx, ['plan', 'rev']);
+      return sendAspiration(res, 200, aspirations.promote(params.id, plan, author(req), { ifRev: optionalRev(req, rev), ...(await write(req, ctx)) }));
+    }],
+    ['POST', '/aspirations/{id}/revise', async ({ req, res, ctx, params }) => {
+      const { plan, why, rev } = await optional(req, ctx, ['plan', 'why', 'rev']);
+      return sendAspiration(res, 200, aspirations.revise(params.id, plan, why, author(req), { ifRev: optionalRev(req, rev), ...(await write(req, ctx)) }));
+    }],
+    // Makes the pre-habit a habit: the suggested one, with anything in `habit` over it. Refused with
+    // "bar_not_met" and the checklist while the bar isn't met, unless `force` is true.
+    ['POST', '/aspirations/{id}/graduate', async ({ req, res, ctx, params }) => {
+      const { habit, force, rev } = await optional(req, ctx, ['habit', 'force', 'rev']);
+      if (force !== undefined && typeof force !== 'boolean') throw new RequestError(400, 'invalid', '"force" must be true or false.');
+      const { aspiration, ...made } = aspirations.graduate(params.id, habit, author(req), { force, ifRev: optionalRev(req, rev), ...(await write(req, ctx)) });
+      return sendAspiration(res, 201, aspiration, made);
+    }],
+    ['POST', '/aspirations/{id}/drop', async ({ req, res, ctx, params }) => {
+      const { why, rev } = await optional(req, ctx, ['why', 'rev']);
+      return sendAspiration(res, 200, aspirations.drop(params.id, why, author(req), { ifRev: optionalRev(req, rev), ...(await write(req, ctx)) }));
+    }],
+    // Attempts need no revision: they are only ever added, and each day counts by its latest.
+    // `at` and `zone` say when and where it really happened, for a device that was offline.
+    ['POST', '/aspirations/{id}/attempts', async ({ req, res, ctx, params }) => {
+      const body = only(await readJson(req, ctx.bodyLimit), ATTEMPT_FIELDS);
+      const w = await write(req, ctx);
+      // Sent again with the same key, it is the attempt already logged.
+      const repeat = !!w.key && aspirations.getAspiration(params.id).attempts.some((a) => a.key === w.key);
+      const { aspiration, attempt } = aspirations.log(params.id, body, author(req), w);
+      return sendAspiration(res, repeat ? 200 : 201, aspiration, { attempt });
+    }],
+    ['POST', '/aspirations/{id}/undo', async ({ req, res, ctx, params }) => {
+      const body = await optional(req, ctx, ['attempts', 'keys', 'date', 'at', 'zone']);
+      const { aspiration, undone } = aspirations.undo(params.id, body, author(req), await write(req, ctx));
+      return sendAspiration(res, 200, aspiration, { undone });
+    }],
   ].map(([method, template, handler, where]) => ({
     method,
     template,
@@ -440,7 +596,9 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     if (e instanceof NotFoundError) return error(res, 404, 'not_found', e.message);
     if (e instanceof RequestError) return error(res, e.status, e.code, e.message);
     if (e instanceof QueryError) return error(res, 400, 'invalid', e.message);
-    if (e instanceof TodoError) return error(res, 400, e.code || 'invalid', e.message); // habits.js gives some refusals a code of their own
+    // habits.js and aspirations.js give some refusals a code of their own. Graduating
+    // before the bar is met also says what isn't met, as the checklist every client shows.
+    if (e instanceof TodoError) return error(res, e.code === 'not_found' ? 404 : 400, e.code || 'invalid', e.message, e.check ? { check: e.check } : {});
     console.error(e);
     return error(res, 500, 'internal', 'Internal error');
   };

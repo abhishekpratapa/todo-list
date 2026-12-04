@@ -3,7 +3,7 @@
   "info": {
     "title": "Todos API",
     "version": "1",
-    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos \u2192 Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos \u2192 Remote Access \u2192 Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own (Todos \u2192 Use Another Mac's List\u2026). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Dependencies, start dates and waiting** (revision 8). A task can depend on other tasks (`dependsOn`), start on a later day (`startDate`), and wait on something outside the list (`waitingOn`). Whether it is ready is never stored: every task comes with `blockedBy`, `dependents`, `scheduled` and `ready`, worked out from the whole list when it is read. A task is ready when it is open and not marked blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting. A dependency must name a task and can't make a loop (400, naming the chain). Deleting a task takes it out of the others' dependencies. The Today view lists only what is ready.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
+    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos \u2192 Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos \u2192 Remote Access \u2192 Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own (Todos \u2192 Use Another Mac's List\u2026). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Dependencies, start dates and waiting** (revision 8). A task can depend on other tasks (`dependsOn`), start on a later day (`startDate`), and wait on something outside the list (`waitingOn`). Whether it is ready is never stored: every task comes with `blockedBy`, `dependents`, `scheduled` and `ready`, worked out from the whole list when it is read. A task is ready when it is open and not marked blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting. A dependency must name a task and can't make a loop (400, naming the chain). Deleting a task takes it out of the others' dependencies. The Today view lists only what is ready.\n\n**Aspirations** (revision 9). Everything under `/aspirations`: wishes, kept out of sight and listed only when asked for; pre-habits, trials with rounds, attempts and a graduation bar; and the habits they graduate into, made through `POST /habits`'s rules. Attempts, like check-ins, are only ever added. Changes are announced on `/events` as `aspirations`, separately from `change` and `habits`. The settings the rules read, and the questions and proposals that tune them, are under `/aspirations/tuning` and `/aspirations/feedback`.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
   },
   "servers": [
     {
@@ -51,6 +51,14 @@
     {
       "name": "Habits",
       "description": "Routines to check in on, with streaks. Added in revision 5. A habit is done at set times of day (its slots) every day or on chosen weekdays, or a number of days a week. A habit day runs from the habit's `dayStart` (03:00 unless changed) to the next, so brushing at 00:30 counts for the evening before. Streaks are worked out by the server only, from the check-ins, so every client shows the same numbers."
+    },
+    {
+      "name": "Aspirations",
+      "description": "The road from a wish to a habit. Added in revision 9. A wish (\"I'd like to type faster\") is kept out of sight and counted each time it is said; said on enough different days it becomes a pre-habit, a trial run in rounds with a plan (how often, how long, when, where) and a bar to graduate (a success rate, and if asked for an anchor: one place, a few times of day, or a cue). Each attempt is logged done or missed with when, where and what else was going on. Everything about a round (its rate, the rates under each condition, how consistent the place and time of the successes are, the checklist, the suggestions) is worked out by the server only, from the attempts. A pre-habit that meets its bar graduates into a real habit (see Habits)."
+    },
+    {
+      "name": "Aspiration settings and feedback",
+      "description": "Every threshold the aspiration rules use is a setting, with a default, bounds and a history of changes. Short questions asked at the moments they are about, and what actually happened, are turned into proposals to change a setting one step, applied when the owner accepts them. Added in revision 9."
     }
   ],
   "paths": {
@@ -292,7 +300,7 @@
           "Session"
         ],
         "summary": "What does this server speak?",
-        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`. Revision 8 (Todos 1.9) added dependencies, start dates, estimates, waiting and links: the fields on every task and what is worked out from them, `/tasks/{id}/dependencies`, the filters `ready`, `blockedByDeps`, `waiting`, `hasStart` and `start`, the sort keys `start` and `waiting`, `unblocked` when a task is completed, and the `waiting` and `held` groups in `GET /today`.",
+        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`. Revision 8 (Todos 1.9) added dependencies, start dates, estimates, waiting and links: the fields on every task and what is worked out from them, `/tasks/{id}/dependencies`, the filters `ready`, `blockedByDeps`, `waiting`, `hasStart` and `start`, the sort keys `start` and `waiting`, `unblocked` when a task is completed, and the `waiting` and `held` groups in `GET /today`. Revision 9 added aspirations: everything under `/aspirations`, and the `aspirations` live update.",
         "responses": {
           "200": {
             "description": "The API version and revision, and the app that is serving it.",
@@ -437,7 +445,7 @@
           "Overview"
         ],
         "summary": "Live updates",
-        "description": "A server-sent event stream. Sends `hello` on connect and `change` whenever anything in the list changes, each with `{\"version\": n}`. Fetch what you need again when one arrives. Since revision 5, `habits` is sent whenever a habit or a check-in changes, with `{\"version\": n, \"habits\": m}`: `habits` is the habits' own version, and `version` is still the list's, unchanged. A change to habits does not send `change`, and a change to tasks does not send `habits`. A comment line arrives every 25 seconds to keep the connection open. Browsers must rely on the cookie here, since EventSource cannot send headers.",
+        "description": "A server-sent event stream. Sends `hello` on connect and `change` whenever anything in the list changes, each with `{\"version\": n}`. Fetch what you need again when one arrives. Since revision 5, `habits` is sent whenever a habit or a check-in changes, with `{\"version\": n, \"habits\": m}`: `habits` is the habits' own version, and `version` is still the list's, unchanged. A change to habits does not send `change`, and a change to tasks does not send `habits`. Since revision 9, `aspirations` is sent whenever an aspiration, an attempt, a setting or an answer changes, with `{\"version\": n, \"aspirations\": m}`, in the same way. A comment line arrives every 25 seconds to keep the connection open. Browsers must rely on the cookie here, since EventSource cannot send headers.",
         "responses": {
           "200": {
             "description": "The event stream.",
@@ -4563,6 +4571,2281 @@
           }
         }
       }
+    },
+    "/aspirations": {
+      "get": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "List aspirations",
+        "description": "Pre-habits first (the round, the rate, how today stands), then the habits they became. Wishes and dropped aspirations are listed only when asked for with `stage`: nothing shows a wish unless the owner goes looking. `wishes` is always how many wishes there are (faded ones aside), for a quiet count.",
+        "parameters": [
+          {
+            "name": "stage",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "wish, prehabit, habit or dropped, several separated by commas, or all. Default prehabit,habit.",
+            "example": "wish"
+          },
+          {
+            "name": "faded",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "true: also wishes that have faded (not said again for the `wish.fade` setting's days). Always included with stage=all."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The aspirations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspirations",
+                    "wishes",
+                    "faded",
+                    "zone",
+                    "version"
+                  ],
+                  "properties": {
+                    "aspirations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Aspiration"
+                      }
+                    },
+                    "wishes": {
+                      "type": "integer",
+                      "description": "How many wishes there are, faded ones aside, whatever `stage` asked for."
+                    },
+                    "faded": {
+                      "type": "integer",
+                      "description": "How many wishes have faded."
+                    },
+                    "zone": {
+                      "type": "string",
+                      "description": "The time zone \"today\" is worked out in."
+                    },
+                    "version": {
+                      "type": "integer",
+                      "description": "The aspirations' own version: the number the `aspirations` live update announces."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Say a wish",
+        "description": "The one way in for \"I'd like to ...\". The text is matched against the wishes and pre-habits already there (filler such as \"I'd like to\" and \"start\" left out, words lightly stemmed); a close enough match counts towards it, and anything else is a new wish. With `id`, it counts towards that one. Said on enough different days within the window (the `promote.days` and `promote.window` settings: 3 within 60 to start with), a wish becomes a pre-habit and its first round starts today; when too many pre-habits are running (`queue.max`), it waits its turn instead (`queued`). Saying a dropped aspiration again brings it back as a wish; saying a pre-habit or habit is just noted. `message` says what happened in one sentence. Also takes the bare text as text/plain.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "example": "I'd like to type faster"
+                  },
+                  "id": {
+                    "type": "integer",
+                    "description": "The aspiration this counts towards, when it is clearly one already there."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was said, for a device that was offline. Now, if left out."
+                  },
+                  "zone": {
+                    "type": "string",
+                    "description": "The IANA time zone it was said in."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Counted towards an aspiration already there, or this Idempotency-Key was already used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "matched": {
+                      "type": "boolean"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "revived": {
+                      "type": "boolean"
+                    },
+                    "promoted": {
+                      "type": "boolean"
+                    },
+                    "queued": {
+                      "type": "boolean"
+                    },
+                    "days": {
+                      "type": "integer",
+                      "description": "The different days it has been said on, within the window."
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "\u201cType faster\u201d has now been said on 3 different days, so it is a pre-habit: every day for 14 days, starting today."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new wish.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "/api/v1/aspirations/{id}",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/preview": {
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "What saying a wish would do",
+        "description": "For a capture box that says what it will do as you type. Writes nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What it would match, and whether it would become a pre-habit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "match": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "days": {
+                      "type": "integer"
+                    },
+                    "saidToday": {
+                      "type": "boolean"
+                    },
+                    "promotes": {
+                      "type": "boolean"
+                    },
+                    "line": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "example": "A wish: \u201cType faster\u201d. Said twice before; once more and it becomes a pre-habit."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/tuning": {
+      "get": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Settings, proposals and feedback",
+        "description": "Everything a Tuning screen shows: each setting with its value, its default, its bounds, what it controls and its history; any proposal waiting, with its evidence; the questions due now and the switches for each kind; recent answers; recent automatic changes (`notices`); and how graduated habits have been kept up 30 and 60 days on.",
+        "responses": {
+          "200": {
+            "description": "The settings and the feedback.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationTuning"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/tuning/settings": {
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Change a setting",
+        "description": "A setting changes only this way, and each change is kept in its history with the reason, credited to the owner, or to Claude when sent with X-Todos-Claude-Session. A change applies to new promotions and new rounds; a round under way keeps the values it started with.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "example": "round.length"
+                  },
+                  "value": {
+                    "description": "Within the setting's bounds (see GET /aspirations/tuning).",
+                    "example": 21
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The change (null if it already had that value), and the settings as they now are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SettingChange"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tuning": {
+                      "$ref": "#/components/schemas/AspirationTuning"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/tuning/reset": {
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Reset to the default",
+        "description": "One setting, or every setting when no key is given. Each is a change in the history.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changes made, and the settings as they now are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SettingChange"
+                      }
+                    },
+                    "tuning": {
+                      "$ref": "#/components/schemas/AspirationTuning"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/tuning/undo": {
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Take a change back",
+        "description": "The setting goes back to what it was before the change, if it still has the value the change gave it. The undo is itself in the history.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "change": {
+                    "type": "integer",
+                    "description": "The change's id in the history."
+                  }
+                },
+                "required": [
+                  "change"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The undo (null if already undone), and the settings as they now are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SettingChange"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tuning": {
+                      "$ref": "#/components/schemas/AspirationTuning"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/tuning/proposals": {
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Accept or decline a proposal",
+        "description": "\"Apply\" or \"Keep 14 days\" on a proposal's card. Accepting changes the setting one step, with the evidence in its history. A declined proposal is not made again for two weeks.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proposal": {
+                    "type": "string",
+                    "example": "round.length:up"
+                  },
+                  "decision": {
+                    "enum": [
+                      "accept",
+                      "decline"
+                    ]
+                  }
+                },
+                "required": [
+                  "proposal",
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was done, and the settings as they now are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "$ref": "#/components/schemas/SettingChange"
+                    },
+                    "declined": {
+                      "type": "object"
+                    },
+                    "settings": {
+                      "type": "object"
+                    },
+                    "tuning": {
+                      "$ref": "#/components/schemas/AspirationTuning"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal now: the evidence may have changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/feedback": {
+      "get": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "The questions to ask now",
+        "description": "Questions are tied to moments (a wish promoted, two wordings merged, halfway through a round, a round ended, graduating offered, 30 days after graduating, a day left empty) and are worked out, never stored. At most `questions.perDay` are shown a day, none while paused, none of a kind the owner stopped. Show one as a small card where it belongs, never as a modal and never in quick capture.",
+        "responses": {
+          "200": {
+            "description": "The questions due.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "due": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Question"
+                      }
+                    },
+                    "waiting": {
+                      "type": "integer"
+                    },
+                    "shownToday": {
+                      "type": "integer"
+                    },
+                    "perDay": {
+                      "type": "integer"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "stopped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Answer a question",
+        "description": "`choice` is one of the question's choices, or `notnow` (Esc or a swipe: it comes back another day, and after two dismissals in a week), or `stop` (stop asking this kind of question; undone from the settings). Some answers also fix the data: \"No, split them\" moves the wording into a wish of its own, and \"Did it\" or \"Didn't\" for an empty day logs that day. An answer may apply small changes at once when \"Apply small changes automatically\" is on (`applied`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "example": "promote:3:1"
+                  },
+                  "choice": {
+                    "type": "string",
+                    "example": "right"
+                  }
+                },
+                "required": [
+                  "question",
+                  "choice"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was recorded, its effect, and the next question, if any.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "answer": {
+                      "type": "object"
+                    },
+                    "dismissed": {
+                      "type": "object"
+                    },
+                    "stopped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "effect": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "applied": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SettingChange"
+                      }
+                    },
+                    "next": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Question"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an open question (`not_open`), already answered (`answered`), or not one of its choices (`bad_choice`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/feedback/asks": {
+      "post": {
+        "tags": [
+          "Aspiration settings and feedback"
+        ],
+        "summary": "Stop or resume a kind of question",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ask": {
+                    "enum": [
+                      "empty",
+                      "merge",
+                      "promote",
+                      "feel",
+                      "missed",
+                      "length",
+                      "half",
+                      "still"
+                    ]
+                  },
+                  "asking": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ask",
+                  "asking"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The kinds of question now stopped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stopped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Get an aspiration",
+        "description": "In full: every round worked out (`rounds`, each with its days, rate, conditional rates, place and time consistency and checklist), every attempt (`attempts`, with `undone`), and the changes of stage (`history`).",
+        "responses": {
+          "200": {
+            "description": "The aspiration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Edit an aspiration",
+        "description": "The title, the note, or the bar of the round under way (what has been logged stays; only what counts as graduating changes).",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on, as returned in the ETag header or aspiration.rev, e.g. \"3\". Use * to overwrite regardless.",
+            "example": "\"3\""
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "bar": {
+                    "$ref": "#/components/schemas/AspirationBar"
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "description": "Instead of If-Match."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The aspiration after the edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "No revision was named: send If-Match (or `rev`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Delete an aspiration",
+        "description": "Removes it and its whole history. Every client asks first. Dropping (POST /aspirations/{id}/drop) keeps the history instead. A habit it graduated into is left as it is.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on, as returned in the ETag header or aspiration.rev, e.g. \"3\". Use * to overwrite regardless.",
+            "example": "\"3\""
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Instead of If-Match."
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "No revision was named: send If-Match (or `rev`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/promote": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Make it a pre-habit now",
+        "description": "Whatever its count: a wish (or a dropped aspiration) becomes a pre-habit, with `plan` over the plan it had or the one the settings give. Its next round starts today. Refused with `already` for a pre-habit or habit.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on. Optional: a change of stage checks the stage it is in, so it can be sent without one. When named and the aspiration has moved on, 409.",
+            "example": "\"3\""
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "$ref": "#/components/schemas/AspirationPlan"
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "description": "Instead of If-Match."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pre-habit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/revise": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Revise the plan",
+        "description": "Closes the round under way as revised and starts the next one today with `plan` over the plan it had. Earlier rounds and their attempts are kept. Refused with `not_prehabit` for anything but a pre-habit.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on. Optional: a change of stage checks the stage it is in, so it can be sent without one. When named and the aspiration has moved on, 409.",
+            "example": "\"3\""
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "$ref": "#/components/schemas/AspirationPlan"
+                  },
+                  "why": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "description": "Instead of If-Match."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pre-habit, in its new round.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/graduate": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Graduate into a habit",
+        "description": "Makes a real habit (as POST /habits would) from the suggested one, `round.suggestedHabit` in GET /aspirations/{id}: its slots from the times that worked. Anything in `habit` overrides it. Refused with `bar_not_met`, and the checklist in `error.check`, while the round's bar isn't met, unless `force` is true, which a client offers only after saying what isn't met. If the habit can't be made, nothing about the aspiration changes.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on. Optional: a change of stage checks the stage it is in, so it can be sent without one. When named and the aspiration has moved on, 409.",
+            "example": "\"3\""
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "habit": {
+                    "type": "object",
+                    "description": "name, icon, color, schedule, dayStart, as for POST /habits."
+                  },
+                  "force": {
+                    "type": "boolean"
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "description": "Instead of If-Match."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The aspiration, now at the habit stage, and the habit made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "habit": {
+                      "$ref": "#/components/schemas/Habit"
+                    },
+                    "started": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "Wishes that were waiting their turn and became pre-habits now."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/drop": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Drop",
+        "description": "Puts it away at any stage, keeping its history. Saying it again brings it back as a wish.",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The rev of the aspiration this change is based on. Optional: a change of stage checks the stage it is in, so it can be sent without one. When named and the aspiration has moved on, 409.",
+            "example": "\"3\""
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "why": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "description": "Instead of If-Match."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The aspiration, dropped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The aspiration has changed since the revision named. Nothing was changed; `error.current` is the aspiration as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AspirationConflictError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/attempts": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Log an attempt",
+        "description": "Needs no revision: attempts are only ever added, and each day counts once, by the latest outcome logged for it. The day must be in the round under way and one its plan asks for (`outside_round`, `not_asked`). Today or yesterday, as for habit check-ins (`too_late`, `too_early`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "done",
+                      "missed"
+                    ]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it happened. Now, if left out. Its time of day is what time consistency is worked out from, when it falls on the day it counts for."
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "The day it counts for: YYYY-MM-DD, \"today\" or \"yesterday\". The day of `at`, if left out.",
+                    "example": "yesterday"
+                  },
+                  "place": {
+                    "type": "string",
+                    "example": "Stanford"
+                  },
+                  "conditions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "boolean"
+                    },
+                    "example": {
+                      "slept well": true
+                    }
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "coffee"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Logged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "attempt": {
+                      "$ref": "#/components/schemas/Attempt"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "This Idempotency-Key was already used: the attempt logged then.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "attempt": {
+                      "$ref": "#/components/schemas/Attempt"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aspirations/{id}/undo": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Aspiration id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Aspirations"
+        ],
+        "summary": "Take attempts back",
+        "description": "Names what to take back: `attempts` (ids) and `keys` (the Idempotency-Keys they were logged with), so a device that was offline can't take back an attempt logged elsewhere in the meantime; or a `date`, for every attempt that day in the round under way.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ClaudeSession"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "attempts": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "zone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The aspiration, and the ids taken back (none if nothing matched).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "aspiration"
+                  ],
+                  "properties": {
+                    "aspiration": {
+                      "$ref": "#/components/schemas/Aspiration"
+                    },
+                    "undone": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The aspiration's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid: the message says what to change. Refusals specific to aspirations have a code of their own (see the description).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such aspiration or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5616,6 +7899,811 @@
                 "$ref": "#/components/schemas/Habit"
               }
             }
+          }
+        }
+      },
+      "AspirationBar": {
+        "type": "object",
+        "description": "What graduating takes.",
+        "properties": {
+          "minRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "example": 0.8
+          },
+          "minAttempts": {
+            "type": "integer",
+            "description": "Days counted before graduating can be offered (capped at the days the round asks for)."
+          },
+          "anchor": {
+            "enum": [
+              "none",
+              "place",
+              "time",
+              "cue",
+              "either",
+              "both"
+            ]
+          },
+          "anchorShare": {
+            "type": "number",
+            "description": "The share of successes an anchor must hold.",
+            "example": 0.7
+          },
+          "windowMinutes": {
+            "type": "integer",
+            "description": "A time window is this many minutes either side of its centre.",
+            "example": 30
+          },
+          "maxWindows": {
+            "type": "integer",
+            "description": "At most this many time windows.",
+            "example": 3
+          }
+        }
+      },
+      "AspirationPlan": {
+        "type": "object",
+        "description": "A round's plan. In a request, only what changes; the rest stays.",
+        "properties": {
+          "schedule": {
+            "oneOf": [
+              {
+                "enum": [
+                  "daily"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "daily",
+                      "days",
+                      "weekly"
+                    ]
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "mon",
+                        "tue",
+                        "wed",
+                        "thu",
+                        "fri",
+                        "sat",
+                        "sun"
+                      ]
+                    }
+                  },
+                  "target": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  }
+                }
+              }
+            ]
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 120,
+            "description": "Days a round runs; whole weeks for a weekly schedule."
+          },
+          "weeks": {
+            "type": "integer",
+            "description": "Instead of length, in a request."
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "08:45"
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "slept well"
+            ]
+          },
+          "cue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "after coffee"
+          },
+          "minimum": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2 minutes of typing"
+          },
+          "bar": {
+            "$ref": "#/components/schemas/AspirationBar"
+          }
+        }
+      },
+      "Attempt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "aspiration": {
+            "type": "integer"
+          },
+          "kind": {
+            "const": "attempt"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "missed"
+            ]
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "place": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          },
+          "backfilled": {
+            "type": "boolean"
+          },
+          "undone": {
+            "type": "boolean",
+            "description": "In GET /aspirations/{id} only."
+          }
+        }
+      },
+      "Requirement": {
+        "type": "object",
+        "description": "One line of the graduation checklist, the same on every client.",
+        "properties": {
+          "id": {
+            "enum": [
+              "complete",
+              "rate",
+              "attempts",
+              "place",
+              "time",
+              "cue",
+              "anchor"
+            ]
+          },
+          "met": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "example": "A rate of 80%: 9 of 11, 82%."
+          }
+        }
+      },
+      "Round": {
+        "type": "object",
+        "description": "A round as worked out now. In a list, a summary; in GET /aspirations/{id}, `rounds` holds each in full (with `days`, `conditions`, `places`, `times`, `cue` and `suggestedHabit`).",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "day": {
+            "type": "integer",
+            "description": "Which day of the round today is."
+          },
+          "left": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "enum": [
+                  "graduated",
+                  "revised",
+                  "dropped",
+                  "ended"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asked": {
+            "type": "integer",
+            "description": "Days asked for that are decided so far (by the `count.unlogged` rule the round started with, days with nothing logged count as missed or are left out)."
+          },
+          "done": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "unlogged": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "met": {
+            "type": "boolean",
+            "description": "The bar is met now, the round's completeness aside."
+          },
+          "canMeet": {
+            "type": "boolean"
+          },
+          "calendar": {
+            "type": "string",
+            "description": "One letter a day: d done, x missed, u nothing logged, o today and open, _ to come, . not asked for.",
+            "example": "dd.dxu.o______"
+          },
+          "line": {
+            "type": "string",
+            "example": "Round 2 \u00b7 day 6 of 14 \u00b7 83%"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/AspirationPlan"
+          },
+          "tuning": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The settings the round started with, which it keeps to its end."
+          },
+          "check": {
+            "type": "object",
+            "properties": {
+              "met": {
+                "type": "boolean"
+              },
+              "metNow": {
+                "type": "boolean"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Requirement"
+                }
+              }
+            }
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "place",
+                      "condition",
+                      "tag",
+                      "time",
+                      "smaller"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "plan": {
+                    "$ref": "#/components/schemas/AspirationPlan"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to try next, once a round has ended below its bar or can no longer reach it. Never applied by itself."
+          }
+        }
+      },
+      "Aspiration": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "stage",
+          "rev"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "phrasings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every distinct wording it was said in."
+          },
+          "stage": {
+            "enum": [
+              "wish",
+              "prehabit",
+              "habit",
+              "dropped"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AspirationPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planLine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "every day for 14 days"
+          },
+          "bar": {
+            "$ref": "#/components/schemas/AspirationBar"
+          },
+          "habitId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "queued": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day a wish was promoted while too many pre-habits ran: it is waiting its turn."
+          },
+          "faded": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "said": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer"
+              },
+              "needed": {
+                "type": "integer"
+              },
+              "window": {
+                "type": "integer"
+              },
+              "times": {
+                "type": "integer"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                }
+              },
+              "lastDay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          "round": {
+            "$ref": "#/components/schemas/Round",
+            "description": "A pre-habit's round under way."
+          },
+          "today": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string",
+                "format": "date"
+              },
+              "asked": {
+                "type": "boolean"
+              },
+              "outcome": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "done",
+                      "missed"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempt": {
+                "type": "integer"
+              }
+            }
+          },
+          "yesterday": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string",
+                "format": "date"
+              },
+              "asked": {
+                "type": "boolean"
+              },
+              "outcome": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "done",
+                      "missed"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempt": {
+                "type": "integer"
+              }
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Round"
+            },
+            "description": "GET /aspirations/{id} only."
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "description": "GET /aspirations/{id} only."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "GET /aspirations/{id} only: promotions, revisions, graduation, drops."
+          }
+        }
+      },
+      "AspirationConflictError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "const": "conflict"
+              },
+              "message": {
+                "type": "string"
+              },
+              "current": {
+                "$ref": "#/components/schemas/Aspiration"
+              }
+            }
+          }
+        }
+      },
+      "SettingChange": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "from": {},
+          "to": {},
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "owner",
+              "feedback",
+              "claude"
+            ]
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidence": {
+            "type": "object"
+          },
+          "auto": {
+            "type": "boolean"
+          },
+          "undoes": {
+            "type": "integer"
+          }
+        }
+      },
+      "Question": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "promote:3:1"
+          },
+          "ask": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "example": "Right time to start testing \u201ctyping\u201d?"
+          },
+          "param": {
+            "type": "string"
+          },
+          "aspiration": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "round": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "values": {
+            "type": "object",
+            "description": "The setting's value now and, for a round, what it started with."
+          }
+        }
+      },
+      "AspirationTuning": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "value": {},
+                "default": {},
+                "isDefault": {
+                  "type": "boolean"
+                },
+                "shown": {
+                  "type": "string"
+                },
+                "shownDefault": {
+                  "type": "string"
+                },
+                "min": {},
+                "max": {},
+                "step": {},
+                "unit": {},
+                "choices": {},
+                "what": {
+                  "type": "string",
+                  "description": "What the setting controls, in a line."
+                },
+                "tune": {
+                  "enum": [
+                    "feedback",
+                    "learned",
+                    "hand"
+                  ]
+                },
+                "applies": {
+                  "enum": [
+                    "round",
+                    "promotion",
+                    "now"
+                  ]
+                },
+                "history": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettingChange"
+                  }
+                },
+                "proposal": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "example": "round.length:up"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "from": {},
+                "to": {},
+                "change": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "string",
+                  "example": "Make rounds 21 days instead of 14: you said \u201cToo short\u201d 3 of the last 4 times."
+                },
+                "apply": {
+                  "type": "string"
+                },
+                "keep": {
+                  "type": "string",
+                  "example": "Keep 14 days"
+                }
+              }
+            }
+          },
+          "questions": {
+            "type": "object"
+          },
+          "feedback": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            }
+          },
+          "survival": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
           }
         }
       }

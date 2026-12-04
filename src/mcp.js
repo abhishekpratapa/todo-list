@@ -17,6 +17,11 @@ import {
 import { QueryError, SORT_KEYS, TODAY_VIEW, formatEstimate, sortTasks, todayView } from './query.js';
 import { HABIT_COLORS, checkIn, createHabit, deleteHabit, getHabit, habitHistory, listHabits, undo } from './habits.js';
 import * as habitText from './habit-text.js';
+import * as aspirations from './aspirations.js';
+import * as aspirationText from './aspiration-text.js';
+import * as feedback from './feedback.js';
+import * as tuning from './tuning.js';
+import { habitDay, zonedInstant, addDays } from './streaks.js';
 import { createAppClient, hostInUse } from './app-client.js';
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -30,7 +35,8 @@ const INSTRUCTIONS = `This is the user's personal todo list. The user and all of
 - This list is for the user's real to-dos. Don't add your own step-by-step work items unless the user asks you to.
 - The user also tracks habits here: routines such as brushing their teeth or going to the gym, each with a streak. Use habit_list to see them and how today stands, and habit_log when the user tells you they did one. Don't create or delete a habit unless the user explicitly asks you to.
 - When the user asks what to work on today, or what needs doing now, start with todo_today: what is overdue, then what is due today, most important first.
-- A task can depend on other tasks (depends_on), have a start date before which it can't begin (start_date), an estimate, links, and something outside the list it is waiting for (waiting_on, e.g. "Raguram's reply"). It is ready when every task it depends on is done, its start date has come, and it isn't waiting. todo_today and todo_list with ready: true show what can be worked on now. When the user says they are waiting on someone or something, set waiting_on; when one task can't start until another is done, set depends_on.`;
+- A task can depend on other tasks (depends_on), have a start date before which it can't begin (start_date), an estimate, links, and something outside the list it is waiting for (waiting_on, e.g. "Raguram's reply"). It is ready when every task it depends on is done, its start date has come, and it isn't waiting. todo_today and todo_list with ready: true show what can be worked on now. When the user says they are waiting on someone or something, set waiting_on; when one task can't start until another is done, set depends_on.
+- The user also keeps aspirations here: things they would like to do regularly but don't yet. Whenever the user says they'd like to, wish they did, or mean to start doing something regularly, call aspiration_express with their words. A wish said on enough different days becomes a pre-habit, a short trial that is logged with aspiration_log when the user says they did or skipped it. Wishes are kept out of sight on purpose: don't bring them up unless the user asks. Don't revise, graduate or drop an aspiration, or change its settings, unless the user asks you to.`;
 
 // Label for activity entries, e.g. "Claude Code · my-repo".
 let actor = 'Claude';
@@ -203,6 +209,23 @@ const here = {
   undo: (id, input) => undo(id, input, actor),
   addHabit: (input) => createHabit(input, actor),
   deleteHabit: (id) => deleteHabit(id),
+  listAspirations: ({ stage }) => aspirations.listAspirations({ stage }),
+  getAspiration: (id) => aspirations.getAspiration(id),
+  express: (text, id) => aspirations.express(text, actor, { id }),
+  logAttempt: (id, input) => aspirations.log(id, input, actor),
+  revise: (id, plan, why) => aspirations.revise(id, plan, why, actor),
+  graduate: (id, habit, force) => aspirations.graduate(id, habit, actor, { force }),
+  drop: (id, why) => aspirations.drop(id, why, actor),
+  tuningView: () => feedback.tuningView(),
+  tune({ action, key, value, reason, proposal, change }) {
+    const who = { by: actor, source: 'claude' };
+    if (action === 'set') return [tuning.setParam(key, value, { reason, ...who }).change];
+    if (action === 'reset') return key ? [tuning.resetParam(key, who).change] : tuning.resetAll(who).changes;
+    if (action === 'undo') return [tuning.undoChange(change, who).change];
+    if (action === 'accept') return [feedback.acceptProposal(proposal, actor, { source: 'claude' }).change];
+    if (action === 'decline') return [feedback.declineProposal(proposal, actor).declined && null];
+    throw new TodoError('"action" must be set, reset, undo, accept or decline.');
+  },
 };
 
 const TASK_FIELDS = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat'];
@@ -324,7 +347,36 @@ function there(app, host) {
       await call('DELETE', `/api/v1/habits/${habit.id}`, undefined, overwrite);
       return habit;
     },
+    // Aspirations came with API revision 9.
+    async listAspirations({ stage }) {
+      await needsAspirations();
+      return call('GET', `/api/v1/aspirations${stage ? `?stage=${encodeURIComponent(stage)}` : ''}`);
+    },
+    async getAspiration(id) {
+      await needsAspirations();
+      return (await call('GET', `/api/v1/aspirations/${idOf(id)}`)).aspiration;
+    },
+    async express(text, id) {
+      await needsAspirations();
+      return call('POST', '/api/v1/aspirations', { text, ...(id !== undefined ? { id } : {}) });
+    },
+    logAttempt: async (id, input) => (await needsAspirations(), call('POST', `/api/v1/aspirations/${idOf(id)}/attempts`, input)),
+    revise: async (id, plan, why) => (await needsAspirations(), (await call('POST', `/api/v1/aspirations/${idOf(id)}/revise`, { plan, why })).aspiration),
+    graduate: async (id, habit, force) => (await needsAspirations(), call('POST', `/api/v1/aspirations/${idOf(id)}/graduate`, { habit, force })),
+    drop: async (id, why) => (await needsAspirations(), (await call('POST', `/api/v1/aspirations/${idOf(id)}/drop`, { why })).aspiration),
+    tuningView: async () => (await needsAspirations(), call('GET', '/api/v1/aspirations/tuning')),
+    async tune({ action, key, value, reason, proposal, change }) {
+      await needsAspirations();
+      if (action === 'set') return [(await call('POST', '/api/v1/aspirations/tuning/settings', { key, value, reason })).change];
+      if (action === 'reset') return (await call('POST', '/api/v1/aspirations/tuning/reset', key ? { key } : {})).changes;
+      if (action === 'undo') return [(await call('POST', '/api/v1/aspirations/tuning/undo', { change })).change];
+      if (action === 'accept' || action === 'decline') return [(await call('POST', '/api/v1/aspirations/tuning/proposals', { proposal, decision: action })).change ?? null];
+      throw new TodoError('"action" must be set, reset, undo, accept or decline.');
+    },
   };
+  async function needsAspirations() {
+    if ((await revision()) < 9) throw new TodoError(`Aspirations need a newer Todos app on ${host.name}. Update it there; everything else works as it is.`);
+  }
   return list;
 }
 
@@ -613,6 +665,170 @@ TOOLS.push(
     async run({ id }, list) {
       const habit = await list.deleteHabit(id);
       return `Deleted habit #${habit.id} ${habit.name}`;
+    },
+  },
+);
+
+// ---------- aspiration tools ----------
+
+const aspirationId = { type: 'integer', description: 'The aspiration\'s id (see aspiration_list, or what aspiration_express said).' };
+const STAGE_ARGS = ['prehabit', 'wish', 'habit', 'dropped', 'all'];
+const planSchema = {
+  type: 'object',
+  description: 'Only what changes; the rest stays as it was.',
+  properties: {
+    schedule: { description: '"daily", { "kind": "days", "days": ["mon", "wed", "fri"] }, or { "kind": "weekly", "target": 4 } (times a week).', anyOf: [{ type: 'string', enum: ['daily'] }, { type: 'object' }] },
+    length: { type: 'integer', description: 'How many days a round runs, 3 to 120. Whole weeks for a weekly schedule.' },
+    weeks: { type: 'integer', description: 'The length in weeks, instead of length.' },
+    time: { type: ['string', 'null'], description: 'The time it is meant to be done at, "HH:MM".' },
+    place: { type: ['string', 'null'], description: 'Where it is meant to be done, a name like "Stanford".' },
+    cue: { type: ['string', 'null'], description: 'Something that already happens, to do it after, e.g. "after coffee".' },
+    minimum: { type: ['string', 'null'], description: 'The smallest version that still counts, e.g. "2 minutes of typing".' },
+    conditions: { type: 'array', items: { type: 'string' }, description: 'Things to note on each attempt, e.g. ["slept well"].' },
+    bar: { type: 'object', description: 'What graduating takes: { "minRate": 0.8, "anchor": "none" | "place" | "time" | "cue" | "either" | "both" }.' },
+  },
+};
+
+// The day and moment an attempt happened, from what the user said: "today" or
+// "yesterday", and a time of day ("21:30") in their zone. A time before the day
+// starts (03:00) belongs to the evening before, as it does for habits.
+function attemptMoment(day, time, zone) {
+  const now = Date.now();
+  const todayIs = habitDay(now, zone, aspirations.RULES.dayStart);
+  const date = day === 'yesterday' ? addDays(todayIs, -1) : todayIs;
+  if (!time) return day === 'yesterday' ? { date: 'yesterday' } : {};
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) throw new TodoError('"time" must be a time of day, "HH:MM".');
+  const clock = time.padStart(5, '0');
+  const at = zonedInstant(clock < aspirations.RULES.dayStart ? addDays(date, 1) : date, clock, zone);
+  if (at > now + 60_000) throw new TodoError(`${clock} ${day === 'yesterday' ? 'yesterday' : 'today'} hasn't happened yet.`);
+  return { at: new Date(at).toISOString(), date };
+}
+
+function tuningText(view) {
+  const out = ['Settings (value; default):'];
+  for (const s of view.settings) out.push(`- ${s.key}: ${s.shown}${s.isDefault ? '' : ` (default ${s.shownDefault})`} — ${s.what}`);
+  out.push('', view.proposals.length ? 'Proposals waiting for the user:' : 'No proposals waiting.');
+  for (const p of view.proposals) out.push(`- ${p.id}: ${p.evidence}`);
+  const q = view.questions;
+  out.push('', `Questions: ${q.paused ? 'paused' : `${q.due.length} to ask now, ${q.waiting} waiting, at most ${q.perDay} a day`}${q.stopped.length ? `; stopped asking: ${q.stopped.join(', ')}` : ''}.`);
+  const answers = view.feedback.filter((f) => f.kind === 'answer').slice(-10);
+  if (answers.length) out.push('', 'Recent answers:', ...answers.map((f) => `- ${f.day} ${f.ask} (${f.param}): ${f.choice}`));
+  const history = view.history.slice(-10);
+  if (history.length) out.push('', 'Recent changes:', ...history.map((h) => `- #${h.id} ${h.at.slice(0, 10)} ${h.key}: ${h.from} → ${h.to} by ${h.source}${h.reason ? ` (${h.reason})` : ''}`));
+  if (view.survival.length) out.push('', 'Graduated habits, kept up:', ...view.survival.map((x) => `- ${x.title ?? `#${x.aspiration}`}: ${x.deleted ? 'habit deleted' : `30 days ${x.d30 === null ? 'not yet' : `${Math.round(x.d30 * 100)}%`}, 60 days ${x.d60 === null ? 'not yet' : `${Math.round(x.d60 * 100)}%`}`}`));
+  return out.join('\n');
+}
+
+TOOLS.push(
+  {
+    name: 'aspiration_express',
+    title: 'Note a wish',
+    description: 'Call this whenever the user says they would like to, wish they did, or mean to start doing something regularly ("I\'d like to type faster", "I should really meditate"). It is noted as a wish and counted; once said on enough different days it becomes a pre-habit, a short trial. Pass the user\'s own words as text. Pass id only when it is clearly one already on the list (see aspiration_list). The answer is one sentence you can repeat to the user as it is.',
+    inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'What the user would like to do, in their words.' }, id: aspirationId }, required: ['text'] },
+    async run({ text, id }, list) {
+      const r = await list.express(text, id);
+      return `${r.message}\n(aspiration #${r.aspiration.id}, now a ${r.aspiration.stage === 'prehabit' ? 'pre-habit' : r.aspiration.stage})`;
+    },
+  },
+  {
+    name: 'aspiration_list',
+    title: 'List aspirations',
+    description: 'List the user\'s pre-habits (trials of something they want to make a habit: the round, the rate so far and how today stands) and the habits they became. Wishes are kept out of sight on purpose and listed only with stage "wish"; do that only when the user asks about their wishes. With id, shows one aspiration in full: the graduation checklist, what made a difference, where and when it worked, and earlier rounds. The numbers are worked out by the Todos app; report them as given.',
+    inputSchema: { type: 'object', properties: { stage: { type: 'string', enum: STAGE_ARGS, description: 'Default: pre-habits and habits.' }, id: aspirationId } },
+    annotations: { readOnlyHint: true },
+    async run({ stage, id }, list) {
+      if (id !== undefined) return aspirationText.detail(await list.getAspiration(id));
+      return aspirationText.list(await list.listAspirations({ stage }), stage);
+    },
+  },
+  {
+    name: 'aspiration_log',
+    title: 'Log a pre-habit attempt',
+    description: 'Log an attempt at one of the user\'s pre-habits: that they did it, or that they skipped or missed it. Use this when the user says so ("did my typing practice at the library", "skipped meditation, too tired"). Include the place, the time and any conditions or circumstances they mention; don\'t make them up. Don\'t log on a guess.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: aspirationId,
+        outcome: { type: 'string', enum: ['done', 'missed'] },
+        day: { type: 'string', enum: ['today', 'yesterday'], description: 'Default "today". Yesterday can be logged until today ends; nothing further back can.' },
+        time: { type: 'string', description: 'When it happened, "HH:MM" in the user\'s time, if they said. Left out, now.' },
+        place: { type: 'string', description: 'Where, if they said: a short name like "home" or "Stanford".' },
+        conditions: { type: 'object', additionalProperties: { type: 'boolean' }, description: 'What was or wasn\'t so, if they said, e.g. { "slept well": false }. Use the names the plan tracks (see aspiration_list with id) where they fit.' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Anything else that was going on or got in the way, as short tags, e.g. ["tired"].' },
+        note: { type: 'string' },
+      },
+      required: ['id', 'outcome'],
+    },
+    async run({ id, outcome, day = 'today', time, place, conditions, tags, note }, list) {
+      const { zone } = await list.listAspirations({});
+      const input = { outcome, ...attemptMoment(day, time, zone), ...pick({ place, conditions, tags, note }, ['place', 'conditions', 'tags', 'note']) };
+      const { aspiration: a } = await list.logAttempt(id, input);
+      return `Logged ${a.title}: ${outcome}${day === 'yesterday' ? ' for yesterday' : ''}${place ? ` at ${place}` : ''}.\n${aspirationText.line(a)}`;
+    },
+  },
+  {
+    name: 'aspiration_revise',
+    title: 'Revise a pre-habit',
+    description: 'Close the round of a pre-habit under way and start the next one today with a changed plan (another time, another place, smaller, fewer days). Earlier rounds are kept. Only use this when the user asks to change the plan; aspiration_list with id shows the app\'s suggestion.',
+    inputSchema: { type: 'object', properties: { id: aspirationId, plan: planSchema, why: { type: 'string', description: 'Why, in the user\'s words.' } }, required: ['id', 'plan'] },
+    async run({ id, plan, why }, list) {
+      const a = await list.revise(id, plan, why);
+      return `Revised ${a.title}: round ${a.round.n} starts today, ${a.planLine}.\n${aspirationText.line(a)}`;
+    },
+  },
+  {
+    name: 'aspiration_graduate',
+    title: 'Graduate a pre-habit into a habit',
+    description: 'Make a pre-habit a real habit, with reminders, from the times that worked. Only use this when the user asks. If its bar isn\'t met the app refuses and says what is missing; tell the user, and pass force: true only if they then say to graduate it anyway.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: aspirationId, name: { type: 'string', description: 'The habit\'s name, if the user gave one. Default: the aspiration\'s title.' }, force: { type: 'boolean', description: 'Graduate though the bar isn\'t met. Only when the user said so after hearing what isn\'t met.' } },
+      required: ['id'],
+    },
+    async run({ id, name, force }, list) {
+      const { aspiration: a, habit } = await list.graduate(id, name ? { name } : undefined, force === true);
+      return `${a.title} is now habit #${habit.id} ${habit.name}: ${habitText.schedule(habit.schedule)}.\n${habitText.line(habit)}`;
+    },
+  },
+  {
+    name: 'aspiration_drop',
+    title: 'Drop an aspiration',
+    description: 'Put a wish or pre-habit away, keeping its history; saying it again later brings it back as a wish. Only use this when the user asks to drop or give up on it.',
+    inputSchema: { type: 'object', properties: { id: aspirationId, why: { type: 'string' } }, required: ['id'] },
+    async run({ id, why }, list) {
+      const a = await list.drop(id, why);
+      return `Dropped ${a.title}. Its history is kept; saying it again brings it back as a wish.`;
+    },
+  },
+  {
+    name: 'aspiration_tuning',
+    title: 'Aspiration settings and feedback',
+    description: 'Read the settings that decide when a wish becomes a pre-habit and what graduating takes, with their defaults, the user\'s recent answers to the app\'s questions, the changes the app proposes from them and their evidence, and how graduated habits have been kept up. For going over them with the user.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (_args, list) => tuningText(await list.tuningView()),
+  },
+  {
+    name: 'aspiration_tune',
+    title: 'Change an aspiration setting',
+    description: 'Change a setting (see aspiration_tuning), reset one or all to the default, take a change back, or accept or decline a proposal. Only use this when the user asks for that change. Every change is kept in the settings\' history, credited to Claude, with the reason.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['set', 'reset', 'undo', 'accept', 'decline'] },
+        key: { type: 'string', description: 'For set and reset: the setting, e.g. "round.length". Reset with no key resets every setting.' },
+        value: { description: 'For set: the new value, within the setting\'s bounds.' },
+        reason: { type: 'string', description: 'For set: why, in the user\'s words.' },
+        proposal: { type: 'string', description: 'For accept and decline: the proposal\'s id, e.g. "round.length:up".' },
+        change: { type: 'integer', description: 'For undo: the number of the change in the history.' },
+      },
+      required: ['action'],
+    },
+    async run(args, list) {
+      const changes = (await list.tune(args)).filter(Boolean);
+      if (args.action === 'decline') return `Declined ${args.proposal}. It won't be proposed again for two weeks.`;
+      if (!changes.length) return 'Nothing changed: the setting already has that value.';
+      return changes.map((c) => `${c.key}: ${c.from} → ${c.to} (change #${c.id})`).join('\n');
     },
   },
 );

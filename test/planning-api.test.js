@@ -34,8 +34,8 @@ const make = async (body) => {
 const ids = (list) => list.map((t) => t.id);
 
 test('revision 8', async () => {
-  assert.equal(API_REVISION, 8);
-  assert.equal((await api('GET', '/meta')).body.api.revision, 8);
+  assert.ok(API_REVISION >= 8, 'dependencies, start dates, estimates, waiting and links came in revision 8');
+  assert.equal((await api('GET', '/meta')).body.api.revision, API_REVISION);
 });
 
 test('a task carries the new fields and what is worked out from them', async () => {

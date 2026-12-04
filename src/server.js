@@ -31,6 +31,9 @@ import { sortTasks } from './query.js';
 import { parseQuickAdd } from './quickadd.js';
 import { HabitError, checkIn, habitHistory, habitsState, listHabits, skipDay, undo, updateHabit, watchHabits } from './habits.js';
 import * as habitText from './habit-text.js';
+import * as aspirations from './aspirations.js';
+import * as feedback from './feedback.js';
+import * as tuning from './tuning.js';
 import { COOKIE, bearerToken, parseCookies, rateLimiter } from './auth.js';
 import { RequestError, json, readBody, readJson } from './http.js';
 import { createV1, health, idempotencyKey, only, startedIn } from './api-v1.js';
@@ -97,6 +100,13 @@ function habitsSnapshot() {
   return { version, zone, left: habitText.leftToday(habits), habits: Object.entries(groups).flatMap(([group, list]) => list.map(shown(group))) };
 }
 
+// Aspirations as the dashboard shows them: the pre-habits and the habits they
+// became (wishes only when asked for, and their count always), with the
+// question to show now, if any.
+function aspirationsSnapshot(stage, faded) {
+  return { ...aspirations.listAspirations({ stage, faded }), questions: feedback.questionsDue() };
+}
+
 const withoutPort = (host) => host.replace(/:\d+$/, '');
 const cleanLabel = (v) => String(v || '').replace(/[^\w .,()'’-]/g, '').trim().slice(0, 40);
 
@@ -155,6 +165,14 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     if (!habits || (habits.version === lastHabits?.version && habits.updatedAt === lastHabits?.updatedAt)) return;
     lastHabits = habits;
     for (const res of streams.keys()) res.write(`event: habits\ndata: ${JSON.stringify({ version: lastVersion, habits: habits.version })}\n\n`);
+  });
+  // Aspirations, likewise, in a file and under a name of their own.
+  let lastAspirations = aspirations.aspirationsState();
+  const unwatchAspirations = aspirations.watchAspirations(() => {
+    const now = aspirations.aspirationsState();
+    if (!now || (now.version === lastAspirations?.version && now.updatedAt === lastAspirations?.updatedAt)) return;
+    lastAspirations = now;
+    for (const res of streams.keys()) res.write(`event: aspirations\ndata: ${JSON.stringify({ version: lastVersion, aspirations: now.version })}\n\n`);
   });
   const heartbeat = setInterval(() => {
     for (const res of streams.keys()) res.write(': ping\n\n');
@@ -468,6 +486,78 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
       }
     }
 
+    // Aspirations, for the dashboard: the list (wishes only when asked for),
+    // one aspiration in full, saying a wish, and every change of stage and
+    // attempt. A change answers with what it did and the list as it now stands,
+    // since one can start a wish that was waiting its turn. The Tuning screen and
+    // the questions have routes here too. The rules are aspirations.js's; these
+    // are the same calls /api/v1/aspirations makes.
+    if (p.startsWith('/api/aspirations')) {
+      const body = async () => (req.headers['content-length'] > 0 ? readJson(req, ctx.bodyLimit) : {});
+      const via = async () => ({ via: await viaLabel(req, ctx) });
+      const list = () => aspirationsSnapshot(url.searchParams.get('stage') ?? undefined, url.searchParams.get('faded') === 'true');
+      if (p === '/api/aspirations' && req.method === 'GET') return json(res, 200, list());
+      if (p === '/api/aspirations' && req.method === 'POST') {
+        const { text, id } = await body();
+        return json(res, 200, { ...aspirations.express(text ?? '', 'me', { id, ...(await via()) }), list: list() });
+      }
+      if (p === '/api/aspirations/preview' && req.method === 'POST') return json(res, 200, aspirations.previewExpress(String((await body()).text ?? '')));
+      if (p === '/api/aspirations/tuning' && req.method === 'GET') return json(res, 200, feedback.tuningView());
+      const t = p.match(/^\/api\/aspirations\/tuning\/(settings|reset|undo|proposals)$/);
+      if (t && req.method === 'POST') {
+        const input = await body();
+        const who = { by: 'me', source: 'owner', ...(await via()) };
+        if (t[1] === 'settings') tuning.setParam(input.key, input.value, { reason: input.reason, ...who });
+        if (t[1] === 'reset') (input.key ? tuning.resetParam(String(input.key), who) : tuning.resetAll(who));
+        if (t[1] === 'undo') tuning.undoChange(input.change, who);
+        if (t[1] === 'proposals') {
+          if (input.decision === 'accept') feedback.acceptProposal(input.proposal, 'me', who);
+          else if (input.decision === 'decline') feedback.declineProposal(input.proposal, 'me', who);
+          else throw new TodoError('"decision" must be accept or decline.');
+        }
+        return json(res, 200, feedback.tuningView());
+      }
+      if (p === '/api/aspirations/feedback' && req.method === 'GET') return json(res, 200, feedback.questionsDue());
+      if (p === '/api/aspirations/feedback' && req.method === 'POST') {
+        const { question, choice } = await body();
+        const options = await via();
+        if (choice === 'notnow') feedback.dismiss(String(question), 'me', options);
+        else if (choice === 'stop') feedback.stopAsking(String(question).split(':')[0], 'me', options);
+        else feedback.answer(String(question), String(choice), 'me', options);
+        return json(res, 200, list());
+      }
+      if (p === '/api/aspirations/feedback/asks' && req.method === 'POST') {
+        const { ask, asking } = await body();
+        (asking ? feedback.resumeAsking : feedback.stopAsking)(String(ask), 'me', await via());
+        return json(res, 200, feedback.tuningView());
+      }
+      const a = p.match(/^\/api\/aspirations\/(\d+)(?:\/(attempts|undo|promote|revise|graduate|drop))?$/);
+      if (a) {
+        const [, id, what] = a;
+        if (!what && req.method === 'GET') return json(res, 200, aspirations.getAspiration(id));
+        if (!what && req.method === 'PATCH') {
+          const { rev, ...patch } = await body();
+          return json(res, 200, aspirations.updateAspiration(id, patch, { ifRev: rev }));
+        }
+        if (!what && req.method === 'DELETE') {
+          aspirations.deleteAspiration(id, { ifRev: url.searchParams.get('rev'), by: 'me', ...(await via()) });
+          return json(res, 200, list());
+        }
+        if (what && req.method === 'POST') {
+          const input = await body();
+          const options = { ...(await via()), ifRev: input.rev };
+          let done;
+          if (what === 'attempts') done = aspirations.log(id, input, 'me', options);
+          if (what === 'undo') done = aspirations.undo(id, input, 'me', options);
+          if (what === 'promote') done = { aspiration: aspirations.promote(id, input.plan, 'me', options) };
+          if (what === 'revise') done = { aspiration: aspirations.revise(id, input.plan, input.why, 'me', options) };
+          if (what === 'graduate') done = aspirations.graduate(id, input.habit, 'me', { ...options, force: input.force === true });
+          if (what === 'drop') done = { aspiration: aspirations.drop(id, input.why, 'me', options) };
+          return json(res, 200, { ...done, aspiration: aspirations.getAspiration(id), list: list() });
+        }
+      }
+    }
+
     if (p.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
 
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
@@ -521,6 +611,9 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
       if (e instanceof ConflictError) return json(res, 409, { error: e.message, code: 'conflict', current: e.current });
       if (e instanceof NotFoundError) return json(res, 404, { error: e.message });
       if (e instanceof HabitError) return json(res, 400, { error: e.message, code: e.code }); // "too_late", "skip_limit"...
+      if (e instanceof aspirations.AspirationError || e instanceof feedback.FeedbackError) {
+        return json(res, e.code === 'not_found' ? 404 : 400, { error: e.message, code: e.code, ...(e.check ? { check: e.check } : {}) }); // "bar_not_met", "outside_round"...
+      }
       if (e instanceof TodoError) return json(res, 400, { error: e.message });
       console.error(e);
       json(res, 500, { error: 'Internal error' });
@@ -553,6 +646,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
   function close() {
     unwatch();
     unwatchHabits();
+    unwatchAspirations();
     unsubscribe?.();
     clearInterval(heartbeat);
     for (const res of streams.keys()) res.end();
