@@ -25,6 +25,7 @@ import * as habitText from '../src/habit-text.js';
 import { dueReminders } from '../src/habit-reminders.js';
 import { listAspirations, watchAspirations } from '../src/aspirations.js';
 import * as aspirationNotices from '../src/aspiration-notices.js';
+import { applyProposals } from '../src/feedback.js';
 import { localParts } from '../src/streaks.js';
 import { COOKIE } from '../src/auth.js';
 import { createRemote } from '../src/remote.js';
@@ -994,11 +995,26 @@ function checkReminders() {
   const t0 = today();
   checkHabitReminders();
   checkAspirationNotices();
+  applyTuningOnce(t0);
 
   const due = pendingReminders(todos);
   if (due.length) markReminded(due.map((t) => t.id)); // first, so a crash can't deliver the same reminder twice
   announceReminders(due, t0);
   checkDailySummary(todos, t0);
+}
+
+// Once a day, applies the proposed setting changes when "Apply small changes
+// automatically" is on (src/feedback.js decides, and does nothing when it's off).
+// Answering a question does this too; this catches proposals from behaviour alone.
+let tunedOn = null;
+function applyTuningOnce(t0) {
+  if (tunedOn === t0) return;
+  tunedOn = t0;
+  try {
+    applyProposals('me');
+  } catch {
+    // aspirations file unreadable right now; tomorrow's tick will try again
+  }
 }
 
 // On another Mac's list a reminder is that Mac's to mark as delivered. This Mac

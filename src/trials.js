@@ -280,7 +280,10 @@ function sentence(kind, name, w, wo) {
 // they use logged days only; a weekday is known for every day asked for.
 export function conditionalRates(round, rows) {
   const logged = rows.filter((r) => r.attempt);
-  const decided = rows.filter((r) => ['done', 'missed', 'unlogged'].includes(r.state));
+  // An empty day counts on a weekday only where it counts in the rate: under
+  // "left out", Mondays with nothing logged are not Mondays missed.
+  const counted = unloggedRule(round) === 'skipped' ? ['done', 'missed'] : ['done', 'missed', 'unlogged'];
+  const decided = rows.filter((r) => counted.includes(r.state));
   const found = [];
   const consider = (kind, name, pool, has, known = () => true) => {
     const w = pool.filter((r) => known(r) && has(r));

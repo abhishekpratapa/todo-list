@@ -65,6 +65,42 @@ struct AspirationAppTests {
         #expect(mac.aspiration(typing.id)?.yesterday?.outcome == .missed, "only today's was taken back")
     }
 
+    @Test("Done, then Missed, then Missed tapped again: the day is empty, on the phone and on the Mac")
+    func changedMind() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster")
+        let model = await paired()
+        await model.log(try #require(model.aspiration(typing.id)), .done)
+        await model.log(try #require(model.aspiration(typing.id)), .missed)
+        #expect(mac.aspiration(typing.id)?.today?.outcome == .missed && model.aspiration(typing.id)?.today?.outcome == .missed)
+
+        await model.undoAttempt(try #require(model.aspiration(typing.id)))
+        #expect(model.changes.isEmpty)
+        #expect(mac.aspiration(typing.id)?.today?.outcome == nil, "the Done logged before the Missed was taken back too")
+        #expect(model.aspiration(typing.id)?.today?.outcome == nil)
+    }
+
+    @Test("on a pre-habit's screen, Done reaches the Mac at once, and the follow-up starts from it: its place, its time")
+    func followUpOnline() async throws {
+        defer { cleanUp() }
+        let typing = mac.addPrehabit("Type faster")
+        let model = await paired()
+        await model.open(aspiration: typing.id) // its screen reads it in full
+        #expect(model.aspirationDetails[typing.id]?.attempts?.isEmpty == true)
+
+        let before = Date()
+        await model.log(try #require(model.aspiration(typing.id)), .done, details: AttemptDetails(place: "Desk"))
+        #expect(model.changes.isEmpty && mac.recordedAttempts == 1)
+        let logged = try #require(model.aspiration(typing.id))
+        #expect(model.loggedDetails(logged).place == "Desk", "the follow-up keeps the place Done filled in")
+        let at = try #require(model.loggedAt(logged), "the follow-up keeps the time Done was tapped")
+        #expect(at >= before.addingTimeInterval(-1) && at <= Date())
+
+        await model.undoAttempt(logged)
+        #expect(model.aspirationDetails[typing.id]?.attempts?.allSatisfy { $0.undone == true } == true)
+        #expect(model.loggedAt(try #require(model.aspiration(typing.id))) == nil, "one taken back is not followed up")
+    }
+
     @Test("with no connection an attempt waits, shows, survives a relaunch, and is sent once; a follow-up keeps the time")
     func offline() async throws {
         defer { cleanUp() }

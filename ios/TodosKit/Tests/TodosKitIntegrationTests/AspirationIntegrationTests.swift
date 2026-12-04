@@ -141,7 +141,27 @@ struct AspirationIntegrationTests {
         #expect(try hub.aspiration(heard.id).attempts?.last?.undone == true && onMac.yesterday?.outcome == .missed)
     }
 
-    @Test("wishes said offline count on the days they were said; the third day makes a pre-habit, and the answers are kept to show")
+    @Test("taking back a day the Mac knows only by its latest attempt takes back the earlier ones too, and none logged since")
+    func undoWholeDay() async throws {
+        let heard = try prehabit()
+        await store.put(attempt(heard, .done, 1, "09:00"))
+        await store.put(attempt(heard, .missed, 1, "09:30"))
+        #expect(await engine.replay() == .finished)
+        // All the list tells the phone of the day is the attempt that counts: the Missed.
+        let seen = try #require(try hub.aspirations(at: at(1, "10:00")).first { $0.id == heard.id }?.today)
+        #expect(seen.outcome == .missed)
+        let latest = try #require(seen.attempt)
+        // Logged on the Mac after the phone last heard from it, before the undo arrives: it stays.
+        try hub.logAttempt(heard.id, ["outcome": "done", "date": "yesterday"], at: at(2, "08:00"))
+        let undo = PendingChange(createdAt: at(1, "10:05"), kind: .undoAttempt(aspiration: heard.id, name: heard.title, day: day(1), attempts: [latest], keys: [], at: at(1, "10:05")))
+        await store.put(undo)
+        #expect(await engine.replay() == .finished)
+        #expect(await store.changes.isEmpty)
+        let attempts = try hub.aspiration(heard.id).attempts ?? []
+        #expect(attempts.map(\.undone) == [true, true, false], "\(attempts.map { "\($0.id) \($0.outcome) \($0.undone ?? false)" })")
+    }
+
+    @Test("wishes said offline count on the days they were said;the third day makes a pre-habit, and the answers are kept to show")
     func wishes() async throws {
         for (offset, text) in [(0, "type faster"), (1, "Type faster!"), (2, "type faster")] {
             await store.put(PendingChange(createdAt: at(offset, "07:00"), kind: .wish(text: text, aspiration: nil, at: at(offset, "07:00"), zone: Self.zone.identifier)))

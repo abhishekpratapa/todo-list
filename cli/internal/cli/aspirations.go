@@ -435,6 +435,10 @@ func (a *App) attemptCmd(outcome string) *cobra.Command {
 					if in.At, err = attemptAt(at, day.Day, list.Zone, time.Now()); err != nil {
 						return err
 					}
+					// The app reads "yesterday" from `at`, so name the day itself.
+					if yesterday {
+						in.Day = day.Day
+					}
 				}
 				res, err := s.Client.LogAttempt(ctx, x.ID, in)
 				if err != nil {

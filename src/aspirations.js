@@ -522,7 +522,7 @@ export function startQueued(db, by, via) {
   const started = [];
   for (const asp of waiting) {
     if (running(db) >= settings['queue.max']) break;
-    const n = startRound(asp, asp.plan ?? defaultPlan(settings), today(db), settings);
+    const n = startRound(asp, nextPlan(asp, settings), today(db), settings);
     asp.stage = 'prehabit';
     lifecycle(db, asp, 'promote', { from: 'wish', to: 'prehabit', round: n, auto: true, fromQueue: true }, nowMs(), by, via);
     touch(asp);
@@ -632,7 +632,7 @@ export function express(text, by, { via, id, key, at, zone } = {}) {
           lifecycle(db, asp, 'queue', { day: now, ahead: running(db) }, nowMs(), by, via);
           event.queued = true;
         } else {
-          const n = startRound(asp, asp.plan ?? defaultPlan(settings), now, settings);
+          const n = startRound(asp, nextPlan(asp, settings), now, settings);
           lifecycle(db, asp, 'promote', { from: 'wish', to: 'prehabit', round: n, auto: true }, nowMs(), by, via);
           asp.stage = 'prehabit';
           event.promoted = true;
@@ -720,7 +720,7 @@ export function promote(id, plan, by, { via, key, ifRev } = {}) {
     if (asp.stage === 'prehabit') throw new AspirationError('already', `"${asp.title}" is already a pre-habit. Revise its plan instead.`);
     if (asp.stage === 'habit') throw new AspirationError('already', `"${asp.title}" is already a habit.`);
     const settings = settingsOf(db);
-    const next = cleanPlan(plan, asp.plan ?? defaultPlan(settings));
+    const next = cleanPlan(plan, nextPlan(asp, settings));
     const from = asp.stage;
     const day = today(db);
     // How far it had got on its own: promoting by hand long after it was said
@@ -754,6 +754,11 @@ export function revise(id, plan, why, by, { via, key, ifRev } = {}) {
     return view(db, asp);
   });
 }
+
+// The plan a new round starts from: the one it last had (see revisedBase), or,
+// never tested, the settings' default. A dropped pre-habit promoted again takes
+// a bar setting changed since, as a revision does.
+const nextPlan = (asp, settings) => (asp.plan ? revisedBase(asp, settings) : defaultPlan(settings));
 
 // What a revision starts from: the plan it had, except that a part of the bar
 // left at the default the last round started with takes the default now. What

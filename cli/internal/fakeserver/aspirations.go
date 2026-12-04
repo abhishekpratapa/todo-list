@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Aspirations, as much of them as the command-line client uses: wishes said
@@ -353,15 +354,30 @@ func (s *Server) routeAspirations(w http.ResponseWriter, r *http.Request, path, 
 			fail(refuse(400, "invalid", "Invalid outcome %q. Expected one of: done, missed", outcome))
 			return
 		}
-		day := s.today()
+		// As the app reads it: "today" and "yesterday" are the day `at` fell on
+		// and the day before, not today and yesterday.
+		when := s.Now()
+		if at, ok := in["at"].(string); ok {
+			if t, err := time.Parse(time.RFC3339, at); err == nil {
+				when = t.In(when.Location())
+			}
+		}
+		day := when.Format("2006-01-02")
 		switch date, _ := in["date"].(string); date {
 		case "", "today", day:
-			a.Today = outcome
-		case "yesterday", s.yesterday():
-			day = s.yesterday()
-			a.Past = outcome
+		case "yesterday", when.AddDate(0, 0, -1).Format("2006-01-02"):
+			day = when.AddDate(0, 0, -1).Format("2006-01-02")
 		default:
 			fail(refuse(400, "too_late", "You can log yesterday until the end of today, but no further back."))
+			return
+		}
+		switch day {
+		case s.today():
+			a.Today = outcome
+		case s.yesterday():
+			a.Past = outcome
+		default:
+			fail(refuse(400, "outside_round", "Round %d of %q runs %s to %s; %s is outside it.", a.Round, a.Title, a.Start, s.today(), day))
 			return
 		}
 		attempt := map[string]any{"id": len(a.Attempts) + 1, "round": a.Round, "outcome": outcome, "day": day, "at": s.stamp(), "by": "me", "via": via}
@@ -589,7 +605,10 @@ func (s *Server) tuningView() map[string]any {
 	for _, p := range s.Proposals {
 		proposals = append(proposals, map[string]any{"id": p.ID, "key": p.Key, "to": p.To, "evidence": p.Evidence})
 	}
-	return map[string]any{"settings": settings, "proposals": proposals, "questions": s.questionsView(), "feedback": []any{}, "notices": []any{}, "history": s.changes, "survival": []any{}, "today": s.today()}
+	// As the app has it, the kinds of question come with the settings only.
+	questions := s.questionsView()
+	questions["kinds"] = []map[string]any{{"ask": "half", "what": "A round is halfway through", "stopped": contains(s.stopped, "half")}}
+	return map[string]any{"settings": settings, "proposals": proposals, "questions": questions, "feedback": []any{}, "notices": []any{}, "history": s.changes, "survival": []any{}, "today": s.today()}
 }
 
 func (s *Server) questionsView() map[string]any {
@@ -610,10 +629,14 @@ func (s *Server) questionsView() map[string]any {
 			paused, _ = x.Value.(bool)
 		}
 	}
-	if len(due) > 1 {
-		due = due[:1] // one a day
+	// As the app counts them: one a day, none while paused; "waiting" is the rest.
+	room := 1
+	if paused {
+		room = 0
 	}
-	return map[string]any{"due": due, "waiting": len(due), "shownToday": 0, "perDay": 1, "paused": paused, "stopped": s.stopped, "kinds": []map[string]any{{"ask": "half", "what": "A round is halfway through", "stopped": contains(s.stopped, "half")}}}
+	open := len(due)
+	due = due[:min(room, open)]
+	return map[string]any{"due": due, "waiting": open - len(due), "shownToday": 0, "perDay": 1, "paused": paused, "stopped": append([]string{}, s.stopped...)}
 }
 
 func (s *Server) routeTuning(w http.ResponseWriter, r *http.Request, path string, body func(...string) (map[string]any, error), fail func(error)) {

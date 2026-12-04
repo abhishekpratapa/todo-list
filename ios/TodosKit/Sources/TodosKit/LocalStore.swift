@@ -182,6 +182,17 @@ public actor LocalStore {
         saveAspirations()
     }
 
+    /// An attempt the Mac just logged or took back, added to the pre-habit read in full, if it
+    /// was: a follow-up starts from the attempt that counts, with its place and its time.
+    public func note(attempt logged: Attempt?, undone: [Int] = [], of id: Int) {
+        guard var detail = aspirations.details[id], var attempts = detail.attempts else { return }
+        if let logged, !attempts.contains(where: { $0.id == logged.id }) { attempts.append(logged) }
+        for index in attempts.indices where undone.contains(attempts[index].id) { attempts[index].undone = true }
+        detail.attempts = attempts
+        aspirations.details[id] = detail
+        saveAspirations()
+    }
+
     public func forget(aspiration id: Int) {
         if aspirations.aspirations.first(where: { $0.id == id })?.isWish == true { aspirations.wishes = max(0, aspirations.wishes - 1) }
         aspirations.aspirations.removeAll { $0.id == id }

@@ -100,6 +100,18 @@ test('a day left empty asks what happened, and the answer logs it', () => {
   assert.equal(on('2026-10-07 10:00', () => asp.getAspiration(p.id)).round.calendar.slice(0, 3), 'ddo');
 });
 
+test('the last day of a round left empty is asked about the day after, while it can still be logged', () => {
+  fresh();
+  const { aspiration } = say('2026-10-05 08:00', 'stretch');
+  const p = on('2026-10-05 08:01', () => asp.promote(aspiration.id, { length: 7 }, 'me'));
+  logDays(p.id, '2026-10-05', ['done', 'done', 'done', 'done', 'done', 'done']);
+  const q = all('2026-10-12 10:00').find((x) => x.ask === 'empty');
+  assert.equal(q?.id, `empty:${p.id}:1:2026-10-11`);
+  answer('2026-10-12 10:00', q.id, 'done');
+  assert.equal(on('2026-10-12 10:01', () => asp.getAspiration(p.id)).round.calendar, 'ddddddd');
+  assert.equal(all('2026-10-13 10:00').filter((x) => x.ask === 'empty').length, 0, 'two days on, it can no longer be logged, so it is not asked');
+});
+
 test('halfway, at the end, below the bar, and when graduating is offered', () => {
   fresh();
   const { aspiration } = say('2026-10-05 08:00', 'floss');
@@ -276,6 +288,24 @@ test('with "Apply small changes automatically" on, an answer that completes the 
   assert.equal(on('2026-10-12 10:01', () => asp.getAspiration(p.id)).rounds[0].plan.length, 7, 'the round already run is as it was');
   on('2026-10-12 10:02', () => tuning.undoChange(r.applied[0].id));
   assert.deepEqual(on('2026-10-12 10:03', () => fb.tuningView()).notices, [], 'undone, the notice goes');
+});
+
+test('a proposal from behaviour alone is applied by the daily tick only with "Apply small changes automatically" on', () => {
+  fresh();
+  // Three rounds ended at 11 of 14, each just under the 80% bar: no answers at all.
+  const round = (start) => ({ n: 1, plan: { ...structuredClone(RULES.plan), bar: { ...RULES.bar } }, start, end: roundEnd(start, RULES.plan), outcome: 'revised', closedOn: '2026-10-01', stopped: null, why: null });
+  let next = 100;
+  const attempts = (id, start) => Array.from({ length: 14 }, (_, i) => ({ id: next++, aspiration: id, kind: 'attempt', round: 1, outcome: i < 11 ? 'done' : 'missed', day: addDays(start, i), at: `${addDays(start, i)}T15:00:00.000Z`, zone: CHICAGO }));
+  fs.writeFileSync(ASPIRATIONS_FILE, JSON.stringify(dbWith({
+    nextEventId: 1000,
+    aspirations: [1, 2, 3].map((id) => ({ id, title: `N${id}`, phrasings: [], stage: 'prehabit', rounds: [round(`2026-09-0${id}`)], keys: [], rev: 1 })),
+    events: [1, 2, 3].flatMap((id) => attempts(id, `2026-09-0${id}`)),
+  })));
+  assert.deepEqual(on('2026-10-20 09:00', () => fb.applyProposals('me')).changes, [], 'off by default: proposed, not applied');
+  assert.equal(on('2026-10-20 09:00', () => fb.tuningView()).proposals[0]?.id, 'bar.minRate:down');
+  set('2026-10-20 09:01', 'tuning.auto', true);
+  const { changes } = on('2026-10-20 09:02', () => fb.applyProposals('me'));
+  assert.deepEqual(changes.map((c) => [c.key, c.to, c.auto]), [['bar.minRate', 0.75, true]]);
 });
 
 function require_dir(file) {

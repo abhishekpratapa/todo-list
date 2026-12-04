@@ -155,6 +155,20 @@ test('a revision takes a setting changed since, unless the owner chose that part
   assert.equal(r.round.tuning['bar.minRate'], 0.75);
 });
 
+test('a dropped pre-habit promoted again takes a bar setting changed since, as a revision does', () => {
+  fresh();
+  const p = thrice('2026-10-01', 'juggle').aspiration;
+  on('2026-10-04 08:00', () => asp.drop(p.id, 'not now', 'me'));
+  set('2026-10-05 08:00', 'bar.minRate', 0.7);
+  const again = thrice('2026-10-06', 'juggle').aspiration;
+  assert.equal(again.id, p.id);
+  assert.deepEqual([again.stage, again.round.n, again.round.plan.bar.minRate, again.round.tuning['bar.minRate']], ['prehabit', 2, 0.7, 0.7]);
+  const byHand = thrice('2026-10-01', 'sketch').aspiration;
+  on('2026-10-10 08:00', () => asp.drop(byHand.id, 'not now', 'me'));
+  set('2026-10-10 08:01', 'bar.minRate', 0.75);
+  assert.equal(on('2026-10-10 08:02', () => asp.promote(byHand.id, null, 'me')).round.plan.bar.minRate, 0.75, 'by hand too');
+});
+
 test('the rule for days with nothing logged: counted as missed, or left out of the rate', () => {
   const plan = { ...structuredClone(RULES.plan), bar: { ...RULES.bar } };
   const start = '2026-10-05';

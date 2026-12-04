@@ -193,12 +193,16 @@ export function openQuestions(db, ctx) {
     for (const round of asp.rounds) {
       const a = analyzeRound(round, roundEventsIn(db, asp, round), t, asp.title);
       const running = asp.stage === 'prehabit' && !round.outcome;
-      if (running && !a.complete) {
+      // Yesterday left empty, the round's last day included: it can still be
+      // logged today, and that day may decide the round.
+      if (running) {
         const yesterday = addDays(t, -1);
         const row = a.days.find((d) => d.day === yesterday);
         if (row?.state === 'unlogged') {
           out.push(question('empty', asp, `Yesterday, ${title}: did it, didn’t, or forgot to log?`, { round, day: yesterday, settings, extra: { idParts: [round.n, yesterday] } }));
         }
+      }
+      if (running && !a.complete) {
         if (a.day >= Math.ceil(round.plan.length / 2)) {
           out.push(question('half', asp, `How is the plan for ${title}: ${planLine(round.plan)}?`, { round, day: addDays(round.start, Math.ceil(round.plan.length / 2) - 1), settings }));
         }

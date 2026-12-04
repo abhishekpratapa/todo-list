@@ -211,6 +211,16 @@ test('a weekday counts every day asked, logged or not', () => {
   assert.equal(a.conditions[0], monday);
 });
 
+test('with empty days left out of the rate, they are left out of the weekday rates too', () => {
+  const r = round(plan({ length: 28 }), { tuning: { 'count.unlogged': 'skipped' } });
+  // Mondays left empty (not missed), everything else done.
+  const events = days(28).filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() !== 1).map((d) => att(d));
+  const a = analyzeRound(r, events, '2026-11-03');
+  assert.equal(a.rate, 1);
+  assert.equal(a.conditions.find((c) => c.kind === 'weekday' && c.name === 'mon'), undefined, 'no Monday was counted, so there is no Monday rate');
+  assert.ok(a.conditions.every((c) => c.kind !== 'weekday' || c.without.done === c.without.of), 'and no other weekday is compared with Mondays "missed"');
+});
+
 test('place consistency: the share of successes at each place', () => {
   const events = [...days(8).map((d) => att(d, 'done', { place: 'Stanford' })), att('2026-10-13', 'done', { place: 'home' }), att('2026-10-14', 'missed', { place: 'home' })];
   const a = analyzeRound(round(), events, '2026-10-14');

@@ -33,7 +33,7 @@ final class FakeMac: @unchecked Sendable {
     // real rules are the Mac's, tested against the real server in TodosKit.
     private var aspirations: [Aspiration] = []
     private var aspirationVersion = 1
-    private var attempts: [(id: Int, key: String?, aspiration: Int, day: Day, outcome: AttemptOutcome, place: String?, undone: Bool)] = []
+    private var attempts: [(id: Int, key: String?, aspiration: Int, day: Day, outcome: AttemptOutcome, place: String?, undone: Bool, at: Date)] = []
     private var saidDays: [Int: Set<Day>] = [:]
     private var wishKeys: [String: Data] = [:]
     private var graduationRefused = false
@@ -263,7 +263,7 @@ final class FakeMac: @unchecked Sendable {
                               asked: daysIn + 1, total: daysIn, calendar: String(repeating: "u", count: daysIn) + "o" + String(repeating: "_", count: 13 - daysIn),
                               check: GraduationCheck(requirements: [Requirement(id: "rate", met: false, text: "80% of the days asked for")]))
             let aspiration = Aspiration(id: nextID, title: title, stage: .prehabit, plan: plan, planLine: "every day for 14 days", round: round,
-                                        today: .init(day: today, asked: true), yesterday: .init(day: today.adding(days: -1), asked: daysIn > 0), rounds: [round])
+                                        today: .init(day: today, asked: true), yesterday: .init(day: today.adding(days: -1), asked: daysIn > 0))
             nextID += 1
             aspirations.append(aspiration)
             aspirationVersion += 1
@@ -317,14 +317,19 @@ final class FakeMac: @unchecked Sendable {
     private struct AspirationAnswer: Encodable {
         var aspiration: Aspiration
         var habit: Habit?
+        var attempt: Attempt?
+        var undone: [Int]?
+    }
+
+    private func attempt(at index: Int) -> Attempt {
+        let a = attempts[index]
+        return Attempt(id: a.id, round: 1, outcome: a.outcome, day: a.day, at: a.at, place: a.place, undone: a.undone ? true : nil)
     }
 
     /// The aspiration as read in full: with its rounds and attempts.
     private func full(_ aspiration: Aspiration) -> Aspiration {
         var full = aspiration
-        full.attempts = attempts.filter { $0.aspiration == aspiration.id }.map {
-            Attempt(id: $0.id, round: 1, outcome: $0.outcome, day: $0.day, at: Date(timeIntervalSince1970: 1_800_000_000), place: $0.place, undone: $0.undone ? true : nil)
-        }
+        full.attempts = attempts.indices.filter { attempts[$0].aspiration == aspiration.id }.map(attempt(at:))
         full.rounds = aspiration.round.map { [$0] }
         return full
     }
@@ -382,20 +387,22 @@ final class FakeMac: @unchecked Sendable {
         case ("GET", ""):
             return answer(200, AspirationAnswer(aspiration: full(aspirations[index])))
         case ("POST", "attempts"):
-            if let key, attempts.contains(where: { $0.key == key }) { return answer(200, AspirationAnswer(aspiration: aspirations[index])) }
+            if let key, let repeated = attempts.firstIndex(where: { $0.key == key }) { return answer(200, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: repeated))) }
             let day = (body["date"] as? String).flatMap(Day.init) ?? today
             guard let outcome = (body["outcome"] as? String).flatMap(AttemptOutcome.init) else { return error(400, "invalid", "An attempt is done or missed") }
-            attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false))
+            attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false, (body["at"] as? String).flatMap(HubJSON.parseDate) ?? Date()))
             settleAspiration(index)
-            return answer(201, AspirationAnswer(aspiration: aspirations[index]))
+            return answer(201, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: attempts.count - 1)))
         case ("POST", "undo"):
             let ids = body["attempts"] as? [Int] ?? []
             let keys = body["keys"] as? [String] ?? []
-            for i in attempts.indices where attempts[i].aspiration == id && (ids.contains(attempts[i].id) || (attempts[i].key.map(keys.contains) ?? false)) {
+            var undone: [Int] = []
+            for i in attempts.indices where attempts[i].aspiration == id && !attempts[i].undone && (ids.contains(attempts[i].id) || (attempts[i].key.map(keys.contains) ?? false)) {
                 attempts[i].undone = true
+                undone.append(attempts[i].id)
             }
             settleAspiration(index)
-            return answer(200, AspirationAnswer(aspiration: aspirations[index]))
+            return answer(200, AspirationAnswer(aspiration: aspirations[index], undone: undone))
         case ("POST", "promote"):
             aspirations[index].stage = .prehabit
             aspirations[index].round = Round(n: 1, start: today, end: today.adding(days: 13), plan: AspirationPlan(), day: 1, left: 13, asked: 1, calendar: "o" + String(repeating: "_", count: 13))

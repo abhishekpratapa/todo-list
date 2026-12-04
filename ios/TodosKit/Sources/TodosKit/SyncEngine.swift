@@ -139,10 +139,27 @@ public struct SyncEngine: Sendable {
             let draft = HubClient.AttemptDraft(outcome: outcome, at: at, zone: zone, date: backfilled ? day : nil, place: details.place,
                                                conditions: details.conditions.isEmpty ? nil : details.conditions,
                                                tags: details.tags.isEmpty ? nil : details.tags, note: details.note)
-            try await sendAspiration(change) { try await client.logAttempt(aspiration, draft, key: change.id).aspiration }
+            try await sendAspiration(change) {
+                let logged = try await client.logAttempt(aspiration, draft, key: change.id)
+                await store.note(attempt: logged.attempt, of: aspiration)
+                return logged.aspiration
+            }
 
-        case .undoAttempt(let aspiration, _, _, let attempts, let keys, let at):
-            try await sendAspiration(change) { try await client.undoAttempts(aspiration, attempts: attempts, keys: keys, at: at, key: change.id).aspiration }
+        case .undoAttempt(let aspiration, _, let day, let attempts, let keys, let at):
+            try await sendAspiration(change) {
+                // The list names only the attempt that counts for a day. Taken back alone, one
+                // logged before it that day (Done, then Missed) would count again, though the
+                // day was shown empty. So the earlier ones of this round go too; any the Mac
+                // numbered after the one seen were logged since, and stay.
+                var named = attempts
+                if let seen = attempts.max() {
+                    let full = try await client.aspiration(aspiration)
+                    named += (full.attempts ?? []).filter { $0.day == day && $0.round == full.round?.n && $0.undone != true && $0.id < seen && !attempts.contains($0.id) }.map(\.id)
+                }
+                let undone = try await client.undoAttempts(aspiration, attempts: named, keys: keys, at: at, key: change.id)
+                await store.note(attempt: nil, undone: undone.undone ?? [], of: aspiration)
+                return undone.aspiration
+            }
 
         case .wish(let text, let aspiration, let at, let zone):
             try await sendAspiration(change) {

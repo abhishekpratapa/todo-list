@@ -832,19 +832,20 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     renderPanel();
   }
 
-  // Esc: the follow-up first, then a form, then the panel. Says whether it did anything.
+  // Esc: what is on top first: a form, then the panel, then the follow-up under
+  // the strip (unless another panel covers it). Says whether it did anything.
   function escape() {
-    if (state.follow) {
-      state.follow = null;
-      renderStrip();
-      return true;
-    }
     if (state.view?.form) {
       back();
       return true;
     }
     if (state.view) {
       close();
+      return true;
+    }
+    if (state.follow && !document.querySelector('.drawer.open')) {
+      state.follow = null;
+      renderStrip();
       return true;
     }
     return false;

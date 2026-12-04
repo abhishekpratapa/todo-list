@@ -176,6 +176,22 @@ func TestLoggingAPrehabit(t *testing.T) {
 	h.fails(t, ExitUsage, "which pre-habit?", "prehabit", "done")
 }
 
+// The app reads "yesterday" from the moment the attempt happened, so with --at
+// yesterday's date is sent, not "yesterday" (which would be the day before).
+func TestLoggingYesterdayAtATime(t *testing.T) {
+	h := withAspirations(t, false)
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Skip(err)
+	}
+	h.fake.Configure(func(s *fakeserver.Server) { s.Now = func() time.Time { return time.Now().In(chicago) } })
+	h.ok(t, "prehabit", "done", "stretch", "--yesterday", "--at", "12:00")
+	want := time.Now().In(chicago).AddDate(0, 0, -1).Format("2006-01-02")
+	if a := h.fake.AspirationAttempts(2); len(a) != 1 || a[0]["day"] != want || !strings.HasPrefix(a[0]["at"].(string), want+"T12:00:00") {
+		t.Errorf("done yesterday at 12:00: %v", a)
+	}
+}
+
 func TestLoggingOnATerminal(t *testing.T) {
 	h := withAspirations(t, true)
 	if out := plain(h.ok(t, "prehabit", "done", "type", "--yesterday")); out != "✓ Done #1 Type faster (yesterday)  Round 1 · day 9 of 14 · 75%\n" {
