@@ -80,8 +80,11 @@ const dropped = { ...wish, id: 4, title: 'Run', stage: 'dropped' };
 const list = { aspirations: [prehabit, graduated], wishes: 1, faded: 0, questions: { due: [] } };
 const full = (a) => ({ ...a, note: null, attempts: [], rounds: a.stage === 'prehabit' ? [round] : [] });
 
+// An attempt's answer can be held back, to move the panel while it is sent.
+let held = null;
 async function api(method, url) {
   if (url === '/api/aspirations') return list;
+  if (url.endsWith('/attempts') && held) await held;
   if (url.endsWith('/attempts')) return { attempt: { day: '2026-06-01', at: '2026-06-01T15:00:00Z' }, list };
   if (url.startsWith('/api/aspirations?stage=wish')) return { aspirations: [wish] };
   if (url === '/api/aspirations?stage=dropped') return { aspirations: [dropped] };
@@ -148,6 +151,68 @@ test('pressed on the strip with no panel open, the follow-up stays under the str
   assert.equal(p.escape(), true, 'Esc closes it');
   assert.doesNotMatch(els['#prehabits'].innerHTML, /trial-follow/);
   assert.equal(p.escape(), false);
+});
+
+test('a panel closed or moved on while its attempt is sent: the follow-up goes under the strip', async () => {
+  for (const move of [(p) => p.close(), (p) => p.openList(), (p) => p.open(3)]) {
+    const p = page();
+    await p.refresh();
+    p.open(1);
+    await settle();
+    let release;
+    held = new Promise((r) => (release = r));
+    const logged = els['#asp-drawer'].listeners.click.at(-1)({ target: logButton('missed') });
+    move(p);
+    release();
+    held = null;
+    await logged;
+    await settle();
+    assert.doesNotMatch(els['#a-body'].innerHTML, /trial-follow/);
+    assert.match(els['#prehabits'].innerHTML, /class="trial-follow"[^>]*data-follow="1"/, `shown under the strip, not lost: ${move}`);
+    if (p.isOpen()) assert.equal(p.escape(), true, 'Esc closes the panel on top');
+    assert.equal(p.isOpen(), false);
+    assert.equal(p.escape(), true, 'then the follow-up');
+    assert.doesNotMatch(els['#prehabits'].innerHTML, /trial-follow/);
+    assert.equal(p.escape(), false);
+  }
+});
+
+test("the Wishes list opened over a pre-habit's follow-up takes it away; Esc closes the list", async () => {
+  const p = page();
+  await p.refresh();
+  p.open(1);
+  await settle();
+  await els['#asp-drawer'].listeners.click.at(-1)({ target: logButton('done') });
+  await settle();
+  assert.match(els['#a-body'].innerHTML, /trial-follow/);
+  p.openList();
+  await settle();
+  assert.equal(p.escape(), true);
+  assert.equal(p.isOpen(), false, 'the first Esc closes what is seen, not a follow-up out of sight');
+  assert.equal(p.escape(), false);
+});
+
+test('saved with Enter in one of its fields, the follow-up in the panel goes', async () => {
+  const p = page();
+  await p.refresh();
+  p.open(1);
+  await settle();
+  await els['#asp-drawer'].listeners.click.at(-1)({ target: logButton('done') });
+  await settle();
+  let blurred = 0;
+  const field = { closest: (sel) => (sel === '.trial-follow' ? {} : null), matches: () => true, blur: () => { blurred++; document.activeElement = null; } };
+  document.activeElement = field;
+  const drawer = els['#asp-drawer'];
+  drawer.contains = (el) => el === field;
+  try {
+    await drawer.listeners.submit.at(-1)({ preventDefault() {}, target: { closest: (sel) => (sel === '.trial-follow' ? {} : null) } });
+    await settle();
+  } finally {
+    drawer.contains = () => false;
+    document.activeElement = null;
+  }
+  assert.equal(blurred, 1, 'the field is left');
+  assert.doesNotMatch(els['#a-body'].innerHTML, /trial-follow/, 'so the panel shows it saved');
 });
 
 test("a panel is headed by its aspiration's stage", async () => {

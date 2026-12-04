@@ -173,6 +173,9 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     if (outcome === 'done' && a.lastPlace) input.place = a.lastPlace;
     try {
       const { attempt } = await send('POST', `/api/aspirations/${id}/attempts`, input);
+      // The panel may have closed, or moved on, while this was sent: then the
+      // follow-up goes under the strip rather than nowhere.
+      if (where === 'panel' && !panelShows(id)) where = 'strip';
       state.follow = { id, outcome, day: attempt.day, at: attempt.at, where, values: { place: attempt.place ?? '', conditions: {}, tags: '', note: '' } };
       renderFollow({ focus: where === 'panel' });
       loadKnown(id);
@@ -214,6 +217,9 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     const tags = f.values.tags.split(',').map((t) => t.trim()).filter(Boolean);
     const input = { outcome: f.outcome, date: f.day, at: f.at, place: f.values.place || null, conditions: f.values.conditions, tags, note: f.values.note || null };
     state.follow = null;
+    // Saved with Enter, a field of it still has the focus, which would keep it on
+    // screen (a render waits for the field to be left).
+    if (document.activeElement?.closest?.('.trial-follow')) document.activeElement.blur();
     try {
       await send('POST', `/api/aspirations/${f.id}/attempts`, input);
       toast('Saved');
@@ -458,6 +464,11 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
         <button type="button" role="tab" data-tab="tuning" class="${v.tab === 'tuning' ? 'on' : ''}" aria-selected="${v.tab === 'tuning'}">Tuning</button>
       </div>
       ${v.tab === 'tuning' ? tuningHtml() : wishesHtml()}`;
+  }
+
+  // Whether the panel is this pre-habit's (a form over it goes back to it).
+  function panelShows(id) {
+    return state.view?.kind === 'prehabit' && state.view.id === id;
   }
 
   // An aspiration's stage, from whichever list has it while its detail loads.
@@ -865,6 +876,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
 
   function openList(tab = 'wishes') {
     closeOthers();
+    if (state.follow?.where === 'panel') state.follow = null; // it was the pre-habit's
     state.view = { kind: 'list', tab };
     render();
     reloadView();
@@ -901,7 +913,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       back();
       return true;
     }
-    if (state.view && state.follow?.where === 'panel') {
+    if (state.follow?.where === 'panel' && panelShows(state.follow.id)) {
       state.follow = null;
       renderPanel();
       return true;
