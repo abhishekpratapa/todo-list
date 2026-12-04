@@ -66,6 +66,9 @@ type App struct {
 	noInput bool
 
 	printer *out.Printer
+	// matcher finds an aspiration by the app's own matching, as a last resort
+	// when no title has the words typed (see aspirations.go).
+	matcher func(ref string) int
 }
 
 // NewApp returns an App wired to the real terminal and environment.
@@ -469,8 +472,9 @@ func (a *App) Root() *cobra.Command {
 			theme := strings.ToLower(a.Getenv("TODOS_THEME"))
 			return tui.Run(cmd.Context(), tui.Options{
 				Client: s.Client, Profile: s.Profile.Name, Local: s.Profile.Local, Mouse: mouse, Getenv: a.Getenv,
-				Habits: s.Info.APIVersion.Revision >= api.HabitsRevision,
-				Dark:   theme != "light", FixedTheme: theme == "light" || theme == "dark",
+				Habits:      s.Info.APIVersion.Revision >= api.HabitsRevision,
+				Aspirations: s.Info.APIVersion.Revision >= api.AspirationsRevision,
+				Dark:        theme != "light", FixedTheme: theme == "light" || theme == "dark",
 			}, a.In, a.Out)
 		},
 	}
@@ -498,9 +502,10 @@ func (a *App) Root() *cobra.Command {
 		c.GroupID = "tasks"
 		root.AddCommand(c)
 	}
-	habits := a.habitCommand()
-	habits.GroupID = "habits"
-	root.AddCommand(habits)
+	for _, c := range []*cobra.Command{a.habitCommand(), a.wishCmd(), a.prehabitCommand()} {
+		c.GroupID = "habits"
+		root.AddCommand(c)
+	}
 	for _, c := range a.connectionCommands() {
 		c.GroupID = "connection"
 		root.AddCommand(c)

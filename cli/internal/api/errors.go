@@ -18,8 +18,9 @@ type Error struct {
 	Status     int
 	Code       string
 	Message    string
-	Current    *Task // on a conflict, the task as it is now
-	RetryAfter int   // seconds, when the server says how long to wait
+	Current    *Task  // on a conflict, the task as it is now
+	RetryAfter int    // seconds, when the server says how long to wait
+	Check      *Check // graduating refused ("bar_not_met"): the checklist, saying what isn't met
 }
 
 func (e *Error) Error() string {

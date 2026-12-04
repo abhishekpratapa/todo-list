@@ -115,6 +115,18 @@ type Server struct {
 	nextCheckin   int
 	habitsVersion int
 
+	// Aspirations (see aspirations.go). Served from Revision 9 on.
+	aspirations        []*Aspiration
+	nextAspiration     int
+	aspirationsVersion int
+	settings           []*Setting
+	changes            []map[string]any
+	answers            map[string]string
+	stopped            []string
+	// What the feedback loop proposes, and the questions due, as a test sets them.
+	Proposals []Proposal
+	Questions []Question
+
 	AppVersion string
 	Revision   int
 	MinCLI     string
@@ -1012,6 +1024,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, local bool, path 
 
 	if strings.HasPrefix(path, "/habits") {
 		s.routeHabits(w, r, path, via, key, body, fail)
+		return
+	}
+	if strings.HasPrefix(path, "/aspirations") {
+		s.routeAspirations(w, r, path, via, key, body, fail)
 		return
 	}
 

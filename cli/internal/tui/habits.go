@@ -66,25 +66,12 @@ func (m Model) habitsLoaded(msg habitsMsg) Model {
 		}
 		return m
 	}
-	selected := 0
-	if h := m.selectedHabit(); h != nil {
-		selected = h.ID
-	}
+	id := m.rowID()
 	m.habits = msg.habits
 	if strings.HasPrefix(m.notice, "couldn't read the habits") {
 		m.notice = ""
 	}
-	list := m.habitList()
-	for i := range list {
-		if list[i].ID == selected {
-			m.habitRow = i
-		}
-	}
-	m.habitRow = max(0, min(m.habitRow, len(list)-1))
-	if len(list) == 0 {
-		m.showHabits = false
-	}
-	return m
+	return m.keepRow(id)
 }
 
 // changeHabit sends one change and reports what it did.
@@ -132,7 +119,7 @@ func (m Model) habitChanged(msg habitChangedMsg) (Model, tea.Cmd) {
 
 // habitsKey handles a key while the panel is open.
 func (m Model) habitsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	list := m.habitList()
+	rows := m.panelRows()
 	switch {
 	case key.Matches(msg, m.keys.Back), key.Matches(msg, m.keys.Habits), msg.String() == "q":
 		m.showHabits = false
@@ -144,16 +131,19 @@ func (m Model) habitsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.habitRow = max(0, m.habitRow-1)
 		return m, nil
 	case key.Matches(msg, m.keys.Down):
-		m.habitRow = min(len(list)-1, m.habitRow+1)
+		m.habitRow = min(rows-1, m.habitRow+1)
 		return m, nil
 	case key.Matches(msg, m.keys.Top):
 		m.habitRow = 0
 		return m, nil
 	case key.Matches(msg, m.keys.Bottom):
-		m.habitRow = max(0, len(list)-1)
+		m.habitRow = max(0, rows-1)
 		return m, nil
 	case key.Matches(msg, m.keys.Refresh):
-		return m, tea.Batch(m.refresh(), m.loadHabits())
+		return m, tea.Batch(m.refresh(), m.loadHabits(), m.loadPrehabits())
+	}
+	if a := m.selectedPrehabit(); a != nil {
+		return m.prehabitKey(msg, a)
 	}
 	h := m.selectedHabit()
 	if h == nil {
@@ -244,6 +234,9 @@ func (m Model) habitsView(height int) string {
 	if left := habit.Left(m.habits); left > 0 {
 		head = fmt.Sprintf("Habits · %d left today", left)
 	}
+	if len(m.habits) == 0 {
+		head = "Pre-habits"
+	}
 	var wName, wProgress, wStreak int
 	streak := func(h *api.Habit) string {
 		if h.Streak.Current == 0 {
@@ -259,6 +252,9 @@ func (m Model) habitsView(height int) string {
 		wName = max(wName, lipgloss.Width(list[i].Name))
 		wProgress = max(wProgress, lipgloss.Width(habit.Progress(&list[i])))
 		wStreak = max(wStreak, lipgloss.Width(streak(&list[i])))
+	}
+	for _, a := range m.prehabits {
+		wName = max(wName, lipgloss.Width(a.Title))
 	}
 	wName = min(wName, max(12, m.width/3))
 	pad := func(text string, width int) string {
@@ -310,11 +306,19 @@ func (m Model) habitsView(height int) string {
 		}
 		lines = append(lines, "")
 	}
-	// Scroll so the selected habit is in view.
+	pre, at := m.prehabitLines(row, pad, wName)
+	if at >= 0 {
+		selectedLine = len(lines) + at
+	}
+	lines = append(lines, pre...)
+	// Scroll so the selected row is in view.
 	top := max(0, min(selectedLine-height/2, len(lines)-height))
 	return strings.Join(lines[top:min(len(lines), top+height)], "\n")
 }
 
 func (m Model) habitsHint() string {
+	if m.selectedPrehabit() != nil {
+		return m.prehabitsHint()
+	}
 	return "x check in · 1-9 a time of day · u take back · y yesterday · s rest day · esc back"
 }

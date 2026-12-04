@@ -15,8 +15,9 @@ type KeyMap struct {
 	Toggle, AddSubtask                      key.Binding
 	Claude                                  key.Binding
 
-	// Habits (see habits.go).
+	// Habits (see habits.go), and pre-habits in the same panel (prehabits.go).
 	Habits, HabitUndo, HabitYesterday, HabitRest key.Binding
+	PrehabitMissed                               key.Binding
 }
 
 func newKeys() KeyMap {
@@ -58,5 +59,6 @@ func newKeys() KeyMap {
 		HabitUndo:      b("u", "take back", "u"),
 		HabitYesterday: b("y", "log yesterday", "y"),
 		HabitRest:      b("s", "rest day", "s"),
+		PrehabitMissed: b("m", "missed (a pre-habit)", "m"),
 	}
 }

@@ -127,7 +127,7 @@ On a paired profile, when the Mac can't be reached (asleep, offline, off the tai
 | `todos comment <number> <text>` | |
 | `todos sub add <number> <title>…` | |
 
-The task has to be given by its number, because its title can't be looked up without the Mac. Everything else needs the Mac and fails as before (exit 5): listing, `edit`, `start`, `block`, `reopen`, `rm`, the habit commands, the board. Those would change a task as it is now, which only the Mac knows.
+The task has to be given by its number, because its title can't be looked up without the Mac. Everything else needs the Mac and fails as before (exit 5): listing, `edit`, `start`, `block`, `reopen`, `rm`, the habit, wish and pre-habit commands, the board. Those would change a task as it is now, which only the Mac knows.
 
 ```bash
 todos add "Call the bank tomorrow"
@@ -216,6 +216,17 @@ If you have [habits](../README.md#habits), the bottom line also says how many ch
 
 With a Todos app from before habits, none of this shows and the board is as it was.
 
+[Pre-habits](#wishes-and-pre-habits) are in the same panel, under the habits, marked as trials: each with its round, its day and its rate so far, and how today stands. The bottom line counts those still to log today. Wishes never show on the board.
+
+| Key, on a pre-habit | What it does |
+|---|---|
+| `x` (or `enter`, `space`) | Done today |
+| `m` | Missed today |
+| `u` | Take back what was logged today |
+| `y` | Log yesterday as done, which is possible until today ends |
+
+Where, when and how it went (`--place`, `--if`, `--tag`) are for `todos prehabit done`. With a Todos app older than revision 9 the panel is habits only, as before.
+
 Colors follow the app's, in a light and a dark form chosen by asking the terminal for its background. `TODOS_THEME=light` or `dark` decides instead. The selected card is marked with a bar as well as by color, so it shows in any terminal. The mouse is left alone so the terminal's own text selection keeps working; `todos --mouse` lets the board take clicks and the wheel.
 
 It works the same over SSH: it only needs a terminal.
@@ -246,6 +257,16 @@ A task is named by its number (`12` or `#12`) or by words from its title (`todos
 | `todos habit done <habit>…` | Check in. `--slot morning` says which time of day; without it the app takes whichever is still to do. `--yesterday` logs yesterday, which is possible until today ends. |
 | `todos habit undo <habit>…` | Take back today's check-ins (`--slot` for one time of day, `--yesterday` for yesterday's). |
 | `todos habit skip <habit>…` | A rest day: it neither breaks the streak nor adds to it. `-m "why"`, `--yesterday`, and `--undo` to take it back. |
+| `todos wish "<text>"` | Say a wish; the app answers in a sentence. `--as <wish>` counts it towards one the matching would miss; `-n` says what saying it would do. `todos wish` alone lists the wishes (`--faded` adds faded ones). See [Wishes and pre-habits](#wishes-and-pre-habits). |
+| `todos prehabit` | List pre-habits: round, rate, and how today stands. The same as `todos prehabit ls`; `--all` adds the habits they became, the dropped ones and the wishes. |
+| `todos prehabit done <pre-habit>…` | Done today. `--place`, `--if "slept well"`, `--if-not`, `--tag`, `-m`, `--at 08:45`, `--yesterday`. `todos prehabit missed` is the same for a miss; `todos prehabit undo` takes it back. |
+| `todos prehabit show <pre-habit>` | The panel in text: plan, the round day by day, the checklist, what made a difference, where and when, the suggestion, earlier rounds. |
+| `todos prehabit start <wish>` | Make a wish a pre-habit now, with the plan flags (below). |
+| `todos prehabit revise <pre-habit>` | Close the round and start the next with a new plan: the plan flags, or `--suggested`. `-m "why"`. |
+| `todos prehabit graduate <pre-habit>` | Make it a habit. `--name`, `--icon`, `--color`; `--force` when the bar isn't met; `--yes` doesn't ask. |
+| `todos prehabit drop <aspiration>`, `rm` | Put a wish or pre-habit away (`-m "why"`), or delete it with its history (asks; `--yes`). |
+| `todos prehabit tuning` | The settings, what feedback proposes, and the questions. Also `tuning set`, `reset`, `undo`, `accept`, `decline` and `ask`. |
+| `todos prehabit feedback` | Answer the app's question, if one is waiting. |
 | `todos claude <task>` | Start a Claude session on the task in this terminal. On the Mac only; see below. |
 | `todos pair`, `todos profiles`, `todos status` | Connecting; see above. |
 | `todos queue` | Changes saved while the Mac couldn't be reached. Also `queue send` and `queue rm`; see [Working offline](#working-offline). |
@@ -322,6 +343,62 @@ Checking in something that is already done changes nothing and is not an error, 
 Streaks are worked out by the app and printed as they are: the numbers here are the ones the Mac window and the iPhone show. Habits are made and edited in the iPhone app; the command lists them, checks them in and rests them.
 
 Habits need Todos 1.6.2 or later on the Mac (API revision 5). With an older one the habit commands say so (exit code 8) and everything else works as before.
+
+### Wishes and pre-habits
+
+A wish is something you'd like to do regularly and haven't made a habit of: "I'd like to type faster". It is written down and kept out of sight. Nothing shows it day to day, on the board or anywhere else. Said again on another day, it is counted. Once it has been said on enough different days (3 within 60, unless the settings say otherwise), it becomes a **pre-habit**: a trial of a fixed length, every day for 14 days by default. The [README](../README.md#aspirations) says why it works this way.
+
+```bash
+todos wish "I'd like to add a typing habit"
+# A new wish: “Add a typing habit”. Said once; 2 more days and it becomes a pre-habit.
+todos wish                       # the wishes: how often and on which days each was said
+todos prehabit start typing      # don't wait: make it a pre-habit now
+```
+
+The app matches what you say against what is already there ("typing faster" counts towards "type faster", "type up notes" doesn't), and the sentence it answers with says which. `--as 3` puts it with wish #3 when the matching wouldn't.
+
+Each day of a round is logged as done or missed, with where, when and what else was going on. The app then works out the rate under each condition ("When “slept well”: 9 of 11. Otherwise: 2 of 6.") and how consistent the place and time were:
+
+```bash
+todos prehabit done typing --place stanford --if "slept well" --tag coffee
+todos prehabit missed typing --tag tired
+todos prehabit done typing --yesterday --at 21:30
+todos prehabit show typing
+```
+
+`todos prehabit show` prints what the panel on the Mac shows, in text: the round as a row of days (`●` done, `✕` missed, `?` asked for and not logged, `○` today, `·` to come), the graduation checklist, the rates with and without each condition, tag, place and weekday, and the day in half hours from midnight, with the successes as dots and the time windows the app found shaded.
+
+A pre-habit is named like a habit: by its number, or by words from its title or from any way it was said. When no title has the words, the app's own matching is asked, so `typing` finds "Type faster".
+
+When a round ends, either it met its bar, and `todos prehabit graduate` makes it a habit (with times of day taken from when it worked; on a terminal it shows the habit and asks first), or it didn't, and you revise it or drop it:
+
+```bash
+todos prehabit revise typing --suggested            # the app's suggestion, never applied by itself
+todos prehabit revise typing --time 08:30 --minimum "2 minutes" -m "mornings work"
+todos prehabit graduate typing --name "Typing practice"
+todos prehabit drop typing -m "not now"
+```
+
+The plan flags, for `start` and `revise`, change only what they name: `--daily`, `--days mon,wed,fri` or `--per-week 4`; `--length 14` (days) or `--weeks 3`; `--time 07:30`, `--place`, `--cue "after coffee"`, `--minimum "2 minutes"` (`""` clears any of these); `--track "slept well"` (again for more; replaces the list); and the bar: `--rate 80%`, `--min-days 10`, `--anchor none|place|time|either|both|cue`.
+
+Graduating before the bar is met is refused with what isn't met (exit 2, code `bar_not_met`); `--force` graduates anyway, and on a terminal you are asked instead.
+
+**Tuning.** Every rule above is a setting with a default, bounds and a history of changes. `todos prehabit tuning` lists them, with any change the feedback loop proposes and its evidence; `--all` also says what each controls and lists every change.
+
+```bash
+todos prehabit tuning set round.length 21 -m "two weeks is too short for me"
+todos prehabit tuning set bar.minRate 75%
+todos prehabit tuning accept round.length:up       # or decline: not proposed again for two weeks
+todos prehabit tuning undo 4                       # by its number in the history
+todos prehabit tuning reset round.length           # or every setting, with --yes
+todos prehabit tuning ask half off                 # stop asking one kind of question
+```
+
+A change applies to rounds and promotions from then on, never to a round already running.
+
+**Questions.** Now and then the app asks a one-line question: whether a wish was the right one to start testing, whether a round was the right length, whether a day left empty was done or just not logged. The command never asks one unprompted. `todos prehabit` mentions, quietly, that one is waiting, and `todos prehabit feedback` asks it on a terminal, with "Not now" and "Stop asking this" beside the answers. In a script it lists them, and `todos prehabit feedback <id> <answer>` answers by the answer's id, its number or the start of its words (`notnow` and `stop` too).
+
+Wishes and pre-habits need a Todos app with API revision 9 on the Mac. With an older one these commands say so (exit code 8), and everything else works as before.
 
 ### One-line entry
 
@@ -415,6 +492,8 @@ todos sub add "$id" "Find the account number"
 todos habit | awk -F'\t' '$2 == "due" { print $5 }'
 ```
 
+**A wish or pre-habit** is a line of five fields: id, where it stands, how far along it is, a number, and its title. For a pre-habit: today (`due`, `done`, `missed`, `off` when the plan doesn't ask for today, `ended` when the round has run out), the round and its day (`r1 6/14`), and the rate so far (`70%`, or `-`). For a wish: `wish` (`waiting` when it is queued to start, `faded` when it hasn't been said in a while), the days it was said on out of those it takes (`2/3`), and the last of them. A graduated one is `habit` with the habit's number (`#4`); a dropped one is `dropped`. `todos prehabit tuning` prints a setting a line: key, value, default, how it is tuned (`feedback`, `learned` or `hand`) and the value proposed, or `-`. `todos prehabit feedback` prints a waiting question a line: its id and its text.
+
 ### JSON
 
 `--json` works on every command. Tasks are passed through exactly as the app's API sends them, so the schema is the API's: `Task`, `TaskSummary` and `Counts` in [`docs/openapi.json`](../docs/openapi.json). Within API version 1 fields are only ever added.
@@ -433,6 +512,15 @@ todos habit | awk -F'\t' '$2 == "due" { print $5 }'
 | `habit done` | `{"habit": Habit, "checkin": HabitCheckin or null}` (`null` when there was nothing left to check in) |
 | `habit undo`, `habit skip --undo` | `{"habit": Habit}` |
 | `habit skip` | `{"habit": Habit, "skip": HabitCheckin or null}` (`null` when there was nothing to rest) |
+| `wish "<text>"` | `{"aspiration": Aspiration, "matched": bool, "created": bool, "revived": bool, "promoted": bool, "queued": bool, "days": n, "message": ""}` |
+| `wish`, `prehabit`, `prehabit ls` | `{"aspirations": [Aspiration], "wishes": n, "faded": n, "zone": "", "version": n}` |
+| `prehabit show` | `{"aspiration": Aspiration}`, with `rounds` worked out in full and `attempts` |
+| `prehabit done`, `missed` | `{"aspiration": Aspiration, "attempt": Attempt}` |
+| `prehabit undo` | `{"aspiration": Aspiration, "undone": [n]}` |
+| `prehabit start`, `revise`, `drop` | `{"aspiration": Aspiration}` |
+| `prehabit graduate` | `{"aspiration": Aspiration, "habit": Habit}` |
+| `prehabit tuning` | `AspirationTuning`: `{"settings": [], "proposals": [], "questions": {}, "history": [], …}`; its subcommands answer with the change and the settings as they now are |
+| `prehabit feedback` | `{"due": [Question], …}`; an answer, the API's own |
 | `add` `done` `comment` `sub add`, saved for later | `{"queued": QueuedChange}` |
 | `queue`, `queue ls` | `{"profile": "", "changes": [QueuedChange], "setAside": 0}` (`setAside`: files in the queue's folder that weren't changes) |
 | `queue send` | One object per line: `{"sent": QueuedChange, "task": Task, "next": Task or null}` for a change made, `{"refused": QueuedChange}` for one turned down |
@@ -442,6 +530,8 @@ todos habit | awk -F'\t' '$2 == "due" { print $5 }'
 A `Task` has `id`, `title`, `notes`, `status` (`todo`, `in_progress`, `blocked`, `done`), `priority` (`high`, `medium`, `low`), `due` (`YYYY-MM-DD` or null), `project`, `tags`, `assignee` (`me`, `claude`), `subtasks` (`[{id, title, done}]`), `repeat`, `remindAt`, `remindedAt`, `rev`, `createdBy`, `createdAt`, `updatedAt`, `completedAt` and `activity` (`[{at, by, kind, text, via}]`). A `TaskSummary` is the same without `activity`, plus `comments` (a count).
 
 A `QueuedChange` is this command's own, not the API's: `id` (its number in the queue), `kind` (`add`, `done`, `comment`, `subtasks`), `task`, `text`, `titles`, `made` (when the command was run), `url` (the Todos it is for), `key` (its idempotency key), and `refused` (`{status, code, message, at}`) once the app has turned it down.
+
+An `Aspiration`, `Attempt`, `Question` and `AspirationTuning` are as in `docs/openapi.json`. A pre-habit's `round` carries the numbers the app worked out, among them `line` ("Round 2 · day 6 of 14 · 83%"), `rate`, `calendar` and `check` (the graduation checklist: `{met, metNow, requirements: [{id, met, text}]}`).
 
 A `Habit` (also in `docs/openapi.json`) has `id`, `name`, `icon`, `color`, `dayStart`, `schedule`, `paused`, `archived`, `rev`, `today` and `yesterday` (for a habit with times of day: `{day, state, done, total, slots: [{id, done, at, by, via, source}]}`; for one counted in weeks: `{day, done}` plus `week: {start, state, count, target, days}`), `streak` (`{current, best, unit, atRisk, previous}`), `rates` and `skipsLeft`.
 
@@ -464,12 +554,12 @@ todos watch --json | jq -r 'select(.event == "created") | .task.title'
 | 0 | Done. |
 | 1 | Something else went wrong. |
 | 2 | Wrong usage: a bad flag or value, a name that matches several tasks, or a question with no terminal to ask it on. |
-| 3 | No such task, subtask or habit. |
+| 3 | No such task, subtask, habit, wish, pre-habit or setting. |
 | 4 | Conflict: the task changed, and nothing was overwritten. |
 | 5 | Can't reach Todos: the Mac is asleep or offline, Tailscale is down, Remote Access is off, or the app isn't running on the other Mac. (A change that can wait is saved instead, with exit 0: see [Working offline](#working-offline).) |
 | 6 | The access token was rejected (or there is none). |
 | 7 | Todos is not running and could not be started. |
-| 8 | Version mismatch: the command or the app is too old for the other, or the app is too old for habits (everything else then still works). |
+| 8 | Version mismatch: the command or the app is too old for the other, or the app is too old for habits, or for wishes and pre-habits (everything else then still works). |
 | 9 | Not possible with this profile: a Mac-only command on a remote profile, or no profile yet. |
 | 10 | Rate limited or too many connections. Try again shortly. |
 | 130 | Interrupted, or a question answered with no. |
@@ -507,8 +597,8 @@ cd cli && go test ./...
 
 The tests never touch the installed app, its port (7420), its socket or its data.
 
-- **Unit tests** cover the connection layer over a socket and over HTTPS, profiles, token storage, starting the app and waiting for it, building the SSH command, output formats, exit codes, the board (golden files of what it draws at several sizes, and each change and conflict), and habits: the commands, their output for a terminal, a pipe and `--json`, the order and wording of the day, and the board's panel. The offline queue is tested through a gate (`fakeserver.Gate`) that takes the Mac away and brings it back at the same address: saving, sending in order with the saved keys, a dropped connection not making a change twice, changes turned down, and the sender in the background.
-- **Integration tests** (`internal/integration`) run the built binary, directly and inside a pseudo-terminal, against two servers, each reached through a Unix socket and over HTTPS: a fake one (`internal/fakeserver`), which can also misbehave on request, and the **real Todos server** from this repository (`src/server.js`), started on port 7442 with its own data file, token and socket in a temporary folder. A small relay stands in for `tailscale serve`. The real-server tests are skipped where Node or the app's sources aren't available. The habit commands and the board's habits panel run against both as well; the fake keeps no history and works no streaks out, so it is the real server that shows a check-in giving the streak it should.
+- **Unit tests** cover the connection layer over a socket and over HTTPS, profiles, token storage, starting the app and waiting for it, building the SSH command, output formats, exit codes, the board (golden files of what it draws at several sizes, and each change and conflict), and habits: the commands, their output for a terminal, a pipe and `--json`, the order and wording of the day, and the board's panel. Wishes and pre-habits likewise (`internal/cli/aspirations_test.go`, `internal/prehabit`, and the board's panel in `internal/tui/prehabits_test.go`), against the fake's stand-in rules. The offline queue is tested through a gate (`fakeserver.Gate`) that takes the Mac away and brings it back at the same address: saving, sending in order with the saved keys, a dropped connection not making a change twice, changes turned down, and the sender in the background.
+- **Integration tests** (`internal/integration`) run the built binary, directly and inside a pseudo-terminal, against two servers, each reached through a Unix socket and over HTTPS: a fake one (`internal/fakeserver`), which can also misbehave on request, and the **real Todos server** from this repository (`src/server.js`), started on port 7442 with its own data file, token and socket in a temporary folder. A small relay stands in for `tailscale serve`. The real-server tests are skipped where Node or the app's sources aren't available. The habit commands and the board's habits panel run against both as well; the fake keeps no history and works no streaks out, so it is the real server that shows a check-in giving the streak it should. Wishes and pre-habits run against the real server only (`internal/integration/aspirations_test.go`), since their numbers are all the app's.
 - **The real app.** One test starts Todos itself (Electron), in the background, through the command, with its own settings, data, socket and port. It is off unless asked for, because it puts an icon in the Dock for a few seconds:
 
 ```bash
@@ -527,6 +617,8 @@ Dependencies are Charm's libraries (Bubble Tea, Bubbles, Lip Gloss, Glamour, Huh
 
 ## Not included
 
+- **Wishes and attempts while the Mac can't be reached.** They fail with exit 5, as the habit commands do; only the task changes listed under [Working offline](#working-offline) are saved for later. An attempt is only ever added, so it could be queued like a habit check-in, and the iPhone app does that.
+- **Shaping the habit when graduating.** `todos prehabit graduate` takes the habit the app suggests, with `--name`, `--icon` and `--color` over it. Its times of day and reminders are changed afterwards on the iPhone or the Mac, where habits are edited.
 - **A Homebrew tap.** It would take a public tap repository with a formula, and tagged releases with an archive and checksum per platform for the formula to point at (GoReleaser can produce both). On the Mac the command should still come from the app, so the two always match; a tap would mostly serve Linux machines.
 - **Serving the board over SSH (Wish).** With Tailscale SSH and a binary on each machine there is little it would add, and a listener on the Mac that runs the board against the local socket would put the Mac-only operations on the network.
 - **Windows.**

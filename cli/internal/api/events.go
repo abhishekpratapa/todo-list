@@ -15,10 +15,12 @@ import (
 // anything in the list changes; both carry the list's version and nothing else,
 // so what changed is found by fetching again. "habits" says the habits changed:
 // Version is still the task list's, unchanged, and Habits is the habits' own.
+// "aspirations" (API revision 9) is the same for wishes and pre-habits.
 type Event struct {
-	Type    string
-	Version int
-	Habits  int
+	Type        string
+	Version     int
+	Habits      int
+	Aspirations int
 }
 
 // How long the stream may be silent before it is taken for dead. The server
@@ -64,11 +66,12 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 		case line == "":
 			if name != "" {
 				var payload struct {
-					Version int `json:"version"`
-					Habits  int `json:"habits"`
+					Version     int `json:"version"`
+					Habits      int `json:"habits"`
+					Aspirations int `json:"aspirations"`
 				}
 				_ = json.Unmarshal([]byte(data), &payload)
-				if err := fn(Event{Type: name, Version: payload.Version, Habits: payload.Habits}); err != nil {
+				if err := fn(Event{Type: name, Version: payload.Version, Habits: payload.Habits, Aspirations: payload.Aspirations}); err != nil {
 					return err
 				}
 			}

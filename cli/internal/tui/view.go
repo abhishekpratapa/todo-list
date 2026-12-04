@@ -419,6 +419,9 @@ func (m Model) statusView() string {
 	if habits := m.habitsStatus(); habits != "" {
 		parts = append(parts, s.StatusBar.Render(habits))
 	}
+	if prehabits := m.prehabitsStatus(); prehabits != "" {
+		parts = append(parts, s.StatusBar.Render(prehabits))
+	}
 	if m.order > 0 {
 		parts = append(parts, s.StatusBar.Render("sorted by "+sorts[m.order].label))
 	}

@@ -92,8 +92,10 @@ type Options struct {
 	FixedTheme bool
 	Mouse      bool // take mouse clicks and the wheel
 	Habits     bool // the app has habits (API revision 5)
-	Now        func() time.Time
-	Loc        *time.Location
+	// Aspirations: the app has pre-habits (API revision 9), shown in the habits panel.
+	Aspirations bool
+	Now         func() time.Time
+	Loc         *time.Location
 }
 
 type liveState int
@@ -152,7 +154,9 @@ type Model struct {
 	// Habits, as last read, and the panel that shows them (see habits.go).
 	habits     []api.Habit
 	showHabits bool
-	habitRow   int
+	habitRow   int // habits first, then pre-habits
+	// Pre-habits, as last read (see prehabits.go).
+	prehabits []api.Aspiration
 }
 
 // detail is the open task.
@@ -202,11 +206,14 @@ func New(ctx context.Context, opts Options) Model {
 	}
 	m.help.Styles = help.DefaultStyles(opts.Dark)
 	m.edit = newEditState()
+	if opts.Aspirations {
+		m.keys.Habits.SetHelp("t", "habits and pre-habits")
+	}
 	return m
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.load(), m.loadHabits(), m.follow(), m.nextEvent(), tick(), tea.RequestBackgroundColor)
+	return tea.Batch(m.load(), m.loadHabits(), m.loadPrehabits(), m.follow(), m.nextEvent(), tick(), tea.RequestBackgroundColor)
 }
 
 // load reads the list: every open task, the most recently finished ones, and
@@ -351,21 +358,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case eventMsg:
-		var cmd, habits tea.Cmd
+		var cmd, habits, prehabits tea.Cmd
 		if msg.Version != m.version {
 			cmd = m.refresh()
 		}
-		// Habits have their own event. After a reconnect ("hello") they may have changed unheard.
+		// Habits and aspirations have their own events. After a reconnect ("hello") they may have changed unheard.
 		if msg.Type == "habits" || msg.Type == "hello" {
 			habits = m.loadHabits()
 		}
-		return m, tea.Batch(cmd, habits, m.nextEvent())
+		if msg.Type == "aspirations" || msg.Type == "hello" {
+			prehabits = m.loadPrehabits()
+		}
+		return m, tea.Batch(cmd, habits, prehabits, m.nextEvent())
 
 	case habitsMsg:
 		return m.habitsLoaded(msg), nil
 
 	case habitChangedMsg:
 		return m.habitChanged(msg)
+
+	case prehabitsMsg:
+		return m.prehabitsLoaded(msg), nil
+
+	case prehabitChangedMsg:
+		return m.prehabitChanged(msg)
 
 	case stateMsg:
 		if msg.Connected {
@@ -483,8 +499,8 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.order = (m.order + 1) % len(sorts)
 		m.follow2() // the same card stays selected wherever it lands
 	case key.Matches(msg, m.keys.Refresh):
-		return m, tea.Batch(m.refresh(), m.loadHabits())
-	case key.Matches(msg, m.keys.Habits) && len(m.habits) > 0:
+		return m, tea.Batch(m.refresh(), m.loadHabits(), m.loadPrehabits())
+	case key.Matches(msg, m.keys.Habits) && m.panelRows() > 0:
 		m.showHabits = true
 	case key.Matches(msg, m.keys.Left):
 		m.moveColumn(cols, -1)

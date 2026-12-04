@@ -266,6 +266,7 @@ func (c *Client) refusal(res *http.Response, body []byte) error {
 			Code    string `json:"code"`
 			Message string `json:"message"`
 			Current *Task  `json:"current"`
+			Check   *Check `json:"check"`
 		} `json:"error"`
 	}
 	var old struct {
@@ -274,7 +275,7 @@ func (c *Client) refusal(res *http.Response, body []byte) error {
 	}
 	fromTodos := false
 	if json.Unmarshal(body, &v1) == nil && v1.Error.Code != "" {
-		e.Code, e.Message, e.Current = v1.Error.Code, v1.Error.Message, v1.Error.Current
+		e.Code, e.Message, e.Current, e.Check = v1.Error.Code, v1.Error.Message, v1.Error.Current, v1.Error.Check
 		fromTodos = true
 	} else if json.Unmarshal(body, &old) == nil && old.Error != "" {
 		e.Code, e.Message = old.Code, old.Error

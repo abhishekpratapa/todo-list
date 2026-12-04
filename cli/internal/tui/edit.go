@@ -134,7 +134,7 @@ func (e editState) hint() string {
 func (m Model) boardKeys() []key.Binding {
 	k := m.keys
 	keys := []key.Binding{k.Help, k.Add, k.Open, k.Edit, k.Done, k.Search, k.NextTile, k.Quit}
-	if len(m.habits) > 0 {
+	if m.panelRows() > 0 {
 		keys = append(keys[:len(keys)-1], k.Habits, k.Quit)
 	}
 	return keys
