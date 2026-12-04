@@ -151,7 +151,7 @@ function onlyKeys(what, object, allowed) {
 }
 
 // A time of day, "07:30". Times are floating: 07:30 wherever the user is.
-function cleanTime(field, value, required = false) {
+export function cleanTime(field, value, required = false) {
   if (value === null || value === undefined || value === '') {
     if (required) throw new TodoError(`A ${field} is needed, for example 07:30.`);
     return null;
@@ -161,7 +161,7 @@ function cleanTime(field, value, required = false) {
   return `${m[1].padStart(2, '0')}:${m[2]}`;
 }
 
-function cleanDays(value) {
+export function cleanDays(value) {
   const list = Array.isArray(value) ? value : [];
   const days = new Set(list.map((d) => {
     const name = cleanText(d).toLowerCase();

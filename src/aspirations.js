@@ -1,0 +1,816 @@
+// Aspirations: the road from "I'd like to type faster" to a habit that sticks.
+//
+// A wish is written down and kept, and nothing shows it day to day. Said on
+// enough different days, it becomes a pre-habit: an experiment run in rounds
+// ("every day for 14 days"), each attempt logged as done or missed with when,
+// where and what else was going on. A round that meets its bar can graduate into
+// a real habit, made with createHabit; one that doesn't is revised and tried
+// again, and the rounds before are kept.
+//
+// They live in their own file beside the todo list, `aspirations.json`, under
+// their own lock, as habits do. Neither the todo file nor the habits file is
+// written from here, except that graduating makes a habit through createHabit.
+//
+// The file holds each aspiration (its title, stage, plan and rounds) and one
+// append-only list of events: each time it was said, each attempt, each undo,
+// and each change of stage. Nothing about how a round is going is stored:
+// trials.js works it out from the events each time someone asks.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_FILE, ConflictError, NotFoundError, TodoError, nowMs, watchFile, withLock } from './store.js';
+import { cleanDays, cleanTime, createHabit, getHabit, loadHabits } from './habits.js';
+import { addDays, habitDay, isZone } from './streaks.js';
+import {
+  ANCHORS, OUTCOMES, RULES, STAGES,
+  analyzeRound, asks, bestMatch, indexAttempts, planLine, roundEnd, roundLine, saidDays, titleOf, wordsOf,
+} from './trials.js';
+
+export const ASPIRATIONS_FILE = path.join(path.dirname(DATA_FILE), 'aspirations.json');
+const LOCK_DIR = `${ASPIRATIONS_FILE}.lock`;
+const SCHEMA = 1;
+const SERVER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const KEYS_KEPT = 20;
+const MAX_PHRASINGS = 20;
+const MAX_CONDITIONS = 12;
+const MAX_TAGS = 10;
+export { RULES, STAGES };
+
+// A refusal with a code a client can act on: "bar_not_met", "outside_round", ...
+export class AspirationError extends TodoError {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    Object.assign(this, extra);
+  }
+}
+
+// A change named the revision it was based on, and the aspiration has changed since.
+export class AspirationConflictError extends ConflictError {
+  constructor(aspiration) {
+    super(aspiration);
+    this.message = `"${aspiration.title}" has changed since you loaded it (it is now at revision ${aspiration.rev})`;
+  }
+}
+
+// ---------- the file ----------
+
+const emptyDb = () => ({ schema: SCHEMA, version: 0, nextId: 1, nextEventId: 1, updatedAt: null, zone: null, aspirations: [], events: [] });
+const iso = (ms) => new Date(ms).toISOString();
+
+export function loadAspirations() {
+  let raw;
+  try {
+    raw = fs.readFileSync(ASPIRATIONS_FILE, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return emptyDb();
+    throw e;
+  }
+  let db;
+  try {
+    db = JSON.parse(raw);
+  } catch {
+    throw new TodoError(`Aspirations data file is not valid JSON: ${ASPIRATIONS_FILE}`);
+  }
+  if (db.schema > SCHEMA) throw new TodoError(`The aspirations data file was written by a newer version of Todos: ${ASPIRATIONS_FILE}`);
+  return db;
+}
+
+// One event per line, as in habits.json.
+function serialize({ events, ...rest }) {
+  const lines = events.map((e) => `    ${JSON.stringify(e)}`).join(',\n');
+  return JSON.stringify({ ...rest, events: [] }, null, 2).replace(/"events": \[\]\n\}$/, () => `"events": [${lines ? `\n${lines}\n  ` : ''}]\n}`) + '\n';
+}
+
+// What a change returns when there turned out to be nothing to do: the value is
+// handed back and the file is left alone, so no change is announced.
+class Unchanged {
+  constructor(value) {
+    this.value = value;
+  }
+}
+
+// Run fn(db) under the lock and persist the result. If fn throws, nothing is written.
+function mutate(fn) {
+  fs.mkdirSync(path.dirname(ASPIRATIONS_FILE), { recursive: true });
+  return withLock(LOCK_DIR, () => {
+    const db = loadAspirations();
+    const result = fn(db);
+    if (result instanceof Unchanged) return result.value;
+    db.version += 1;
+    db.updatedAt = iso(Date.now());
+    const tmp = `${ASPIRATIONS_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, serialize(db));
+    fs.renameSync(tmp, ASPIRATIONS_FILE);
+    return result;
+  });
+}
+
+// The file's version and when it was last written, or null when it can't be read right now.
+export function aspirationsState() {
+  try {
+    const { version, updatedAt } = loadAspirations();
+    return { version, updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+export const aspirationsVersion = () => aspirationsState()?.version ?? null;
+
+// Calls onChange() (debounced) whenever the aspirations file is replaced. Returns an unsubscribe function.
+export const watchAspirations = (onChange) => watchFile(ASPIRATIONS_FILE, onChange);
+
+// ---------- validation ----------
+
+const cleanText = (v) => (v === null || v === undefined ? '' : String(v)).trim().replace(/\s+/g, ' ');
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const listOf = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
+
+function onlyKeys(what, object, allowed) {
+  const unknown = Object.keys(object).filter((k) => !allowed.includes(k));
+  if (unknown.length) throw new TodoError(`Unknown ${what} field${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Allowed: ${allowed.join(', ')}.`);
+}
+
+function wholeNumber(field, value, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) throw new TodoError(`"${field}" must be a whole number from ${min} to ${max}.`);
+  return value;
+}
+
+function fraction(field, value) {
+  if (typeof value !== 'number' || !(value > 0) || value > 1) throw new TodoError(`"${field}" must be a number above 0 and at most 1, for example 0.8.`);
+  return Math.round(value * 1e4) / 1e4;
+}
+
+// How often a plan asks: "daily", { kind: "days", days }, or { kind: "weekly", target }.
+function cleanSchedule(input) {
+  const raw = typeof input === 'string' ? { kind: input } : input;
+  if (!isObject(raw)) throw new TodoError('"schedule" must be "daily", { "kind": "days", "days": ["mon", "wed"] } or { "kind": "weekly", "target": 4 }.');
+  const kind = cleanText(raw.kind).toLowerCase();
+  if (kind === 'daily') {
+    onlyKeys('schedule', raw, ['kind']);
+    return { kind };
+  }
+  if (kind === 'days') {
+    onlyKeys('schedule', raw, ['kind', 'days']);
+    return { kind, days: cleanDays(raw.days) };
+  }
+  if (kind === 'weekly') {
+    onlyKeys('schedule', raw, ['kind', 'target']);
+    return { kind, target: wholeNumber('target', raw.target, 1, 7) };
+  }
+  throw new TodoError(`Invalid schedule kind "${raw.kind}". Expected one of: daily, days, weekly`);
+}
+
+const BAR_FIELDS = ['minRate', 'anchor', 'anchorShare', 'windowMinutes', 'maxWindows'];
+
+function cleanBar(input, base) {
+  if (!isObject(input)) throw new TodoError('"bar" must be an object, for example { "minRate": 0.8, "anchor": "time" }.');
+  onlyKeys('bar', input, BAR_FIELDS);
+  const bar = { ...base };
+  if ('minRate' in input) bar.minRate = fraction('minRate', input.minRate);
+  if ('anchor' in input) {
+    const a = cleanText(input.anchor).toLowerCase();
+    if (!ANCHORS.includes(a)) throw new TodoError(`Invalid anchor "${input.anchor}". Expected one of: ${ANCHORS.join(', ')}`);
+    bar.anchor = a;
+  }
+  if ('anchorShare' in input) bar.anchorShare = fraction('anchorShare', input.anchorShare);
+  if ('windowMinutes' in input) bar.windowMinutes = wholeNumber('windowMinutes', input.windowMinutes, 5, 180);
+  if ('maxWindows' in input) bar.maxWindows = wholeNumber('maxWindows', input.maxWindows, 1, 6);
+  return bar;
+}
+
+const cleanName = (field, value, max) => {
+  const name = cleanText(value).toLowerCase().replace(/^#/, '');
+  if (!name) throw new TodoError(`A ${field} needs a name.`);
+  if (name.length > max) throw new TodoError(`A ${field} can be at most ${max} characters: "${name}".`);
+  return name;
+};
+
+function cleanConditionNames(value) {
+  if (!Array.isArray(value)) throw new TodoError('"conditions" must be a list of names, for example ["slept well", "after coffee"].');
+  const names = [...new Set(value.map((v) => cleanName('condition', v, 40)))];
+  if (names.length > MAX_CONDITIONS) throw new TodoError(`A plan can track at most ${MAX_CONDITIONS} conditions.`);
+  return names;
+}
+
+const PLAN_FIELDS = ['schedule', 'length', 'weeks', 'time', 'place', 'conditions', 'bar'];
+
+// A plan, as `input` changes `base` (a whole plan): what it leaves out stays as it was.
+//   schedule    "daily", { kind: "days", days }, { kind: "weekly", target }
+//   length      how many days a round runs (or `weeks`); whole weeks for a weekly plan
+//   time        the time it is meant to be done at, "07:30", or null
+//   place       where it is meant to be done, or null
+//   conditions  names of things to note on each attempt: ["slept well"]
+//   bar         what graduating takes (see RULES.bar)
+export function cleanPlan(input, base = defaultPlan()) {
+  if (input === undefined || input === null) return base;
+  if (!isObject(input)) throw new TodoError('A plan must be an object, for example { "schedule": "daily", "length": 14 }.');
+  onlyKeys('plan', input, PLAN_FIELDS);
+  const plan = { ...base, bar: { ...base.bar } };
+  if ('schedule' in input) plan.schedule = cleanSchedule(input.schedule);
+  if ('weeks' in input && 'length' in input) throw new TodoError('Give "length" (days) or "weeks", not both.');
+  if ('weeks' in input) plan.length = wholeNumber('weeks', input.weeks, 1, 17) * 7;
+  if ('length' in input) plan.length = wholeNumber('length', input.length, 3, 120);
+  if ('time' in input) plan.time = cleanTime('time', input.time);
+  if ('place' in input) plan.place = cleanText(input.place).slice(0, 60) || null;
+  if ('conditions' in input) plan.conditions = cleanConditionNames(input.conditions ?? []);
+  if ('bar' in input) plan.bar = cleanBar(input.bar, plan.bar);
+  if (plan.schedule.kind === 'weekly' && plan.length % 7) {
+    throw new TodoError(`A plan counted in weeks runs whole weeks: 7, 14, 21 days and so on, not ${plan.length}.`);
+  }
+  return plan;
+}
+
+export const defaultPlan = () => ({ ...structuredClone(RULES.plan), bar: { ...RULES.bar } });
+
+function findIn(db, id) {
+  const n = Number(String(id).replace(/^#/, ''));
+  const asp = db.aspirations.find((a) => a.id === n);
+  if (!asp) throw new NotFoundError(`No aspiration with id #${id}`);
+  return asp;
+}
+
+const eventsOf = (db, asp) => db.events.filter((e) => e.aspiration === asp.id);
+const checkRev = (db, asp, ifRev) => {
+  if (ifRev !== undefined && ifRev !== null && Number(ifRev) !== asp.rev) throw new AspirationConflictError(view(db, asp));
+};
+
+// ---------- where and when ----------
+
+// The zone the user is in, as far as any device has said: the latest report
+// here or in the habits file, else this Mac's. Habits and aspirations then agree
+// on what day it is.
+const zones = new WeakMap(); // db -> its zone, worked out once per read
+function currentZone(db) {
+  if (zones.has(db)) return zones.get(db);
+  let habitsZone = null;
+  try {
+    habitsZone = loadHabits().zone;
+  } catch {
+    // An unreadable habits file says nothing about where the user is.
+  }
+  const latest = [db.zone, habitsZone].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const zone = latest?.name ?? SERVER_ZONE;
+  zones.set(db, zone);
+  return zone;
+}
+
+// When and where something happened: what the client says, or here and now.
+// Something sent late by a phone that was offline is judged as of when it happened.
+function moment(db, { at, zone }) {
+  const now = nowMs();
+  let when = now;
+  if (at !== undefined && at !== null) {
+    when = typeof at === 'string' ? Date.parse(at) : NaN;
+    if (Number.isNaN(when)) throw new TodoError('"at" must be a timestamp, for example 2026-10-12T18:30:00Z.');
+    if (when > now + 5 * 60_000) throw new TodoError('"at" is when it happened, so it cannot be in the future.');
+  }
+  const named = zone !== undefined && zone !== null;
+  if (named && !isZone(zone)) throw new TodoError(`Unknown time zone "${zone}". Use a name like America/Chicago.`);
+  return { when, zone: named ? zone : currentZone(db), named };
+}
+
+// A device said where it is. Later news wins. Kept in this file: the habits file
+// is never written from here.
+function noteZone(db, zone, when) {
+  if (db.zone && Date.parse(db.zone.at) > when) return;
+  db.zone = { name: zone, at: iso(when) };
+  zones.delete(db);
+}
+
+const today = (db) => habitDay(nowMs(), currentZone(db), RULES.dayStart);
+
+// Which day an attempt is for: the day it happened, or yesterday if asked, until today ends.
+function countedDay(when, zone, asked) {
+  const day = habitDay(when, zone, RULES.dayStart);
+  if (asked === undefined || asked === null || asked === 'today' || asked === day) return { day, backfilled: false };
+  const yesterday = addDays(day, -1);
+  if (asked === 'yesterday' || asked === yesterday) return { day: yesterday, backfilled: true };
+  if (typeof asked !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asked)) throw new TodoError('"date" must be a date (YYYY-MM-DD), "today" or "yesterday".');
+  if (asked > day) throw new AspirationError('too_early', 'That day hasn’t come yet.');
+  throw new AspirationError('too_late', 'You can log yesterday until the end of today, but no further back.');
+}
+
+// ---------- what clients are shown ----------
+
+const currentRound = (asp) => (asp.stage === 'prehabit' ? asp.rounds[asp.rounds.length - 1] ?? null : null);
+const roundEvents = (events, round) => events.filter((e) => (e.kind === 'attempt' && e.round === round.n) || e.kind === 'undo');
+
+function said(asp, events, day) {
+  const expressions = events.filter((e) => e.kind === 'express');
+  const all = [...new Set(expressions.map((e) => e.day))].sort();
+  return {
+    days: saidDays(expressions, day, asp.since).length,
+    needed: RULES.promote.days,
+    window: RULES.promote.window,
+    times: expressions.length,
+    dates: all,
+    last: expressions.length ? expressions[expressions.length - 1].at : null,
+  };
+}
+
+// Today or yesterday as a pre-habit's buttons see it.
+function dayView(round, byDay, day) {
+  const inside = day >= round.start && day <= round.end && !(round.stopped && day > round.stopped);
+  const asked = inside && (round.plan.schedule.kind === 'weekly' || asks(round.plan, day));
+  const attempt = byDay.get(day);
+  return { day, asked, outcome: attempt?.outcome ?? null, ...(attempt ? { attempt: attempt.id } : {}) };
+}
+
+const ROUND_SUMMARY = ['n', 'start', 'end', 'day', 'left', 'complete', 'outcome', 'asked', 'done', 'missed', 'unlogged', 'total', 'rate', 'met', 'canMeet', 'calendar'];
+const summary = (a) => ({ ...Object.fromEntries(ROUND_SUMMARY.map((k) => [k, a[k]])), line: roundLine(a) });
+
+// An aspiration as the API and the MCP tools show it. With `detail`, every round
+// worked out in full, and the attempts behind them.
+function view(db, asp, { detail = false } = {}) {
+  const events = eventsOf(db, asp);
+  const day = today(db);
+  const shown = {
+    id: asp.id,
+    title: asp.title,
+    phrasings: asp.phrasings,
+    stage: asp.stage,
+    note: asp.note,
+    plan: asp.plan,
+    planLine: asp.plan ? planLine(asp.plan) : null,
+    bar: asp.plan?.bar ?? RULES.bar,
+    habitId: asp.habitId,
+    rev: asp.rev,
+    createdAt: asp.createdAt,
+    updatedAt: asp.updatedAt,
+    said: said(asp, events, day),
+  };
+  const round = currentRound(asp);
+  if (round) {
+    const a = analyzeRound(round, roundEvents(events, round), day, asp.title);
+    const byDay = indexAttempts(roundEvents(events, round));
+    shown.round = { ...summary(a), plan: round.plan, check: a.check, suggestion: a.suggestion };
+    shown.today = dayView(round, byDay, day);
+    shown.yesterday = dayView(round, byDay, addDays(day, -1));
+  }
+  if (!detail) return shown;
+  const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));
+  shown.rounds = asp.rounds.map((r) => ({ ...analyzeRound(r, roundEvents(events, r), day, asp.title), stopped: r.stopped ?? null }));
+  shown.attempts = events.filter((e) => e.kind === 'attempt').map((e) => ({ ...e, undone: undone.has(e.id) }));
+  shown.history = events.filter((e) => !['express', 'attempt', 'undo'].includes(e.kind)); // the changes of stage
+  return shown;
+}
+
+// Wishes most said first, then most recently said; the rest oldest first.
+function order(a, b) {
+  const rank = { prehabit: 0, wish: 1, habit: 2, dropped: 3 };
+  if (a.stage !== b.stage) return rank[a.stage] - rank[b.stage];
+  if (a.stage === 'wish') return b.said.days - a.said.days || String(b.said.last).localeCompare(String(a.said.last)) || a.id - b.id;
+  return a.id - b.id;
+}
+
+// ---------- reading ----------
+
+// Options: `stage`, one stage, a list, or "all". Wishes and dropped aspirations
+// are only listed when asked for: nothing shows a wish unless the owner goes
+// looking. `wishes` is always how many there are, for a quiet count.
+export function listAspirations({ stage } = {}) {
+  const db = loadAspirations();
+  const wanted = stage === undefined || stage === null || stage === '' ? ['prehabit', 'habit']
+    : stage === 'all' ? STAGES
+      : listOf(stage).flatMap((s) => String(s).split(',')).map((s) => cleanText(s).toLowerCase()).filter(Boolean);
+  for (const s of wanted) if (!STAGES.includes(s)) throw new TodoError(`Invalid stage "${s}". Expected one of: ${STAGES.join(', ')}, all`);
+  const shown = db.aspirations.filter((a) => wanted.includes(a.stage)).map((a) => view(db, a)).sort(order);
+  return { aspirations: shown, wishes: db.aspirations.filter((a) => a.stage === 'wish').length, zone: currentZone(db), version: db.version };
+}
+
+export function getAspiration(id) {
+  const db = loadAspirations();
+  return view(db, findIn(db, id), { detail: true });
+}
+
+const candidates = (db) => db.aspirations.map((a) => ({ id: a.id, stage: a.stage, texts: [a.title, ...a.phrasings] }));
+
+// What saying `text` now would do, without writing anything: which aspiration it
+// would count towards (or none: a new wish), on how many days it has been said,
+// and whether this would make it a pre-habit. For a capture box that says what
+// it will do as you type.
+export function previewExpress(text) {
+  const db = loadAspirations();
+  if (!wordsOf(text).size) return { match: null, days: 0, saidToday: false, promotes: false, line: null };
+  const found = bestMatch(text, candidates(db));
+  const day = today(db);
+  if (!found) {
+    const promotes = RULES.promote.days <= 1;
+    return { match: null, days: 0, saidToday: false, promotes, line: previewLine(null, 0, false) };
+  }
+  const asp = findIn(db, found.id);
+  const expressions = eventsOf(db, asp).filter((e) => e.kind === 'express');
+  const since = asp.stage === 'dropped' ? day : asp.since;
+  const days = asp.stage === 'dropped' ? 0 : saidDays(expressions, day, since).length;
+  const saidToday = asp.stage !== 'dropped' && expressions.some((e) => e.day === day);
+  const promotes = asp.stage === 'wish' && !saidToday && days + 1 >= RULES.promote.days;
+  return { match: { id: asp.id, title: asp.title, stage: asp.stage }, days, saidToday, promotes, line: previewLine(asp, days, saidToday) };
+}
+
+const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `on ${n} days`);
+
+// "A wish. Said twice before; once more and it becomes a pre-habit."
+function previewLine(asp, days, saidToday) {
+  const need = RULES.promote.days;
+  if (!asp) return `A new wish. Said on ${need} different days, it becomes a pre-habit.`;
+  if (asp.stage === 'prehabit') return `Already a pre-habit: “${asp.title}”. It will be noted.`;
+  if (asp.stage === 'habit') return `Already a habit: “${asp.title}”. It will be noted.`;
+  if (asp.stage === 'dropped') return `“${asp.title}” was dropped. This brings it back as a wish.`;
+  const left = need - days - (saidToday ? 0 : 1);
+  const before = `A wish: “${asp.title}”. Said ${times(days)} before${saidToday ? ', today included' : ''}`;
+  if (left <= 0) return `${before}; this makes it a pre-habit.`;
+  return `${before}; ${left === 1 ? 'once more' : `${left} more days`}${saidToday ? ' on another day' : ''} and it becomes a pre-habit.`;
+}
+
+// ---------- expressing ----------
+
+const remember = (asp, key) => {
+  if (key) asp.keys = [...asp.keys, key].slice(-KEYS_KEPT);
+};
+const sameWords = (a, b) => cleanText(a).toLowerCase().replace(/[.!?]+$/, '') === cleanText(b).toLowerCase().replace(/[.!?]+$/, '');
+
+function addPhrasing(asp, text) {
+  if (!text || asp.phrasings.some((p) => sameWords(p, text))) return false;
+  asp.phrasings = [...asp.phrasings, text].slice(-MAX_PHRASINGS);
+  return true;
+}
+
+function startRound(asp, plan, day) {
+  const n = (asp.rounds[asp.rounds.length - 1]?.n ?? 0) + 1;
+  asp.plan = plan;
+  asp.rounds.push({ n, plan, start: day, end: roundEnd(day, plan), outcome: null, closedOn: null, stopped: null, why: null });
+  return n;
+}
+
+// Closes the round under way. `last` is the last day it ran.
+function closeRound(asp, outcome, day, last, why) {
+  const round = asp.rounds[asp.rounds.length - 1];
+  if (!round || round.outcome) return;
+  round.outcome = outcome;
+  round.closedOn = day;
+  round.stopped = last < round.end ? last : null;
+  round.why = why || null;
+}
+
+const lifecycle = (db, asp, kind, fields, when, by, via, key) => {
+  const event = { id: db.nextEventId++, aspiration: asp.id, kind, ...fields, at: iso(when), by, ...(via ? { via } : {}), ...(key ? { key } : {}) };
+  db.events.push(event);
+  return event;
+};
+
+const touch = (asp) => {
+  asp.rev += 1;
+  asp.updatedAt = iso(nowMs());
+};
+
+// The one entry point for "I'd like to …". With `id`, it counts towards that
+// aspiration; without, `text` is matched against every aspiration (see
+// bestMatch in trials.js), and a new wish is made when nothing matches. Said
+// on enough different days (RULES.promote), a wish becomes a pre-habit with its
+// plan (the default, or the last one it had) and round 1 starts today. A
+// dropped aspiration said again is a wish again, its history kept, counting
+// from that day. A pre-habit or habit said again is just noted.
+//
+// Input: `text`, and `at` and `zone` for something said earlier on another
+// device. Returns { aspiration, matched, created, revived, promoted, days, message }.
+export function express(text, by, { via, id, key, at, zone } = {}) {
+  const said = cleanText(text).slice(0, 200);
+  if ((id === undefined || id === null) && !wordsOf(said).size) {
+    throw new TodoError(said ? `"${said}" doesn’t say what you’d like to do.` : 'Say what you’d like to do, for example "type faster".');
+  }
+  return mutate((db) => {
+    const repeated = key && db.events.find((e) => e.key === key && e.kind === 'express');
+    if (repeated) {
+      const asp = findIn(db, repeated.aspiration);
+      return new Unchanged(expressed(db, asp, repeated, !repeated.created));
+    }
+    const moment_ = moment(db, { at, zone });
+    const day = habitDay(moment_.when, moment_.zone, RULES.dayStart);
+    let asp;
+    let matched = false;
+    if (id !== undefined && id !== null) {
+      asp = findIn(db, id);
+      matched = true;
+    } else {
+      const found = bestMatch(said, candidates(db));
+      if (found) {
+        asp = findIn(db, found.id);
+        matched = true;
+      }
+    }
+    const ts = iso(nowMs());
+    let created = false;
+    let revived = false;
+    if (!asp) {
+      asp = {
+        id: db.nextId++,
+        title: titleOf(said).slice(0, 120),
+        phrasings: [said],
+        stage: 'wish',
+        note: null,
+        plan: null,
+        habitId: null,
+        rounds: [],
+        since: null, // the day it last became a wish again; days said before don't count
+        rev: 1,
+        createdBy: by,
+        ...(via ? { createdVia: via } : {}),
+        createdAt: ts,
+        updatedAt: ts,
+        keys: [],
+      };
+      db.aspirations.push(asp);
+      created = true;
+    } else {
+      let changed = addPhrasing(asp, said);
+      if (asp.stage === 'dropped') {
+        lifecycle(db, asp, 'revive', { from: 'dropped', to: 'wish', day }, moment_.when, by, via);
+        asp.stage = 'wish';
+        asp.since = day;
+        revived = true;
+        changed = true;
+      }
+      if (changed) touch(asp);
+    }
+    const event = {
+      id: db.nextEventId++, aspiration: asp.id, kind: 'express', text: said, day, at: iso(moment_.when), zone: moment_.zone, by,
+      ...(via ? { via } : {}), ...(created ? { created: true } : {}), ...(revived ? { revived: true } : {}), ...(key ? { key } : {}),
+    };
+    db.events.push(event);
+    if (moment_.named) noteZone(db, moment_.zone, moment_.when);
+    if (asp.stage === 'wish') {
+      const days = saidDays(eventsOf(db, asp).filter((e) => e.kind === 'express'), today(db), asp.since).length;
+      if (days >= RULES.promote.days) {
+        const n = startRound(asp, asp.plan ?? defaultPlan(), today(db));
+        lifecycle(db, asp, 'promote', { from: 'wish', to: 'prehabit', round: n, auto: true }, nowMs(), by, via);
+        asp.stage = 'prehabit';
+        event.promoted = true;
+        if (!created) touch(asp);
+      }
+    }
+    return expressed(db, asp, event, matched);
+  });
+}
+
+function expressed(db, asp, event, matched) {
+  const aspiration = view(db, asp);
+  const result = { aspiration, matched, created: !!event.created, revived: !!event.revived, promoted: !!event.promoted, days: aspiration.said.days };
+  return { ...result, message: expressLine(aspiration, result) };
+}
+
+// The result in one sentence, for Claude to repeat and the clients to show.
+export function expressLine(asp, { created, revived, promoted, days }) {
+  const need = RULES.promote.days;
+  const title = `“${asp.title}”`;
+  if (promoted) return `${title} has now been said on ${days} different days, so it is a pre-habit: ${planLine(asp.plan)}, starting today.`;
+  if (asp.stage === 'prehabit') return `${title} is already a pre-habit (${asp.round.line}). Noted.`;
+  if (asp.stage === 'habit') return `${title} is already a habit. Noted.`;
+  const left = need - days;
+  const rest = `${left === 1 ? 'one more day' : `${left} more days`} and it becomes a pre-habit.`;
+  if (created) return `A new wish: ${title}. Said once; ${rest}`;
+  if (revived) return `${title} is a wish again, with its history kept. Said once since; ${rest}`;
+  return `${title} is a wish, said on ${days === 1 ? '1 day' : `${days} different days`}; ${rest}`;
+}
+
+// ---------- stages ----------
+
+// Makes a wish (or a dropped aspiration) a pre-habit now, whatever its count,
+// with `plan` over the plan it had or the default. Round 1 (or the next) starts today.
+export function promote(id, plan, by, { via, key, ifRev } = {}) {
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
+    checkRev(db, asp, ifRev);
+    if (asp.stage === 'prehabit') throw new AspirationError('already', `"${asp.title}" is already a pre-habit. Revise its plan instead.`);
+    if (asp.stage === 'habit') throw new AspirationError('already', `"${asp.title}" is already a habit.`);
+    const next = cleanPlan(plan, asp.plan ?? defaultPlan());
+    const from = asp.stage;
+    const n = startRound(asp, next, today(db));
+    asp.stage = 'prehabit';
+    lifecycle(db, asp, 'promote', { from, to: 'prehabit', round: n }, nowMs(), by, via, key);
+    touch(asp);
+    return view(db, asp);
+  });
+}
+
+// Closes the round under way as revised, and starts the next today with `plan`
+// over the one it had. The rounds before, and their attempts, are kept.
+export function revise(id, plan, why, by, { via, key, ifRev } = {}) {
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
+    checkRev(db, asp, ifRev);
+    if (asp.stage !== 'prehabit') throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so it has no round to revise.`);
+    const next = cleanPlan(plan, asp.plan);
+    const day = today(db);
+    const reason = cleanText(why).slice(0, 300);
+    closeRound(asp, 'revised', day, addDays(day, -1), reason);
+    const n = startRound(asp, next, day);
+    lifecycle(db, asp, 'revise', { round: n, ...(reason ? { why: reason } : {}) }, nowMs(), by, via, key);
+    touch(asp);
+    return view(db, asp);
+  });
+}
+
+const HABIT_FIELDS = ['name', 'icon', 'color', 'schedule', 'dayStart'];
+
+// The habit a graduation made, as it is now; just its id if it has since been deleted.
+function madeBefore(id) {
+  try {
+    return getHabit(id);
+  } catch {
+    return { id };
+  }
+}
+
+// Makes the pre-habit a habit. The round's bar must be met (refused with
+// "bar_not_met" and the checklist otherwise) unless `force` is given, which a
+// client offers only after saying what isn't met. The habit is the suggested one
+// (see suggestHabit in trials.js) with anything in `habit` over it, made by
+// createHabit; if that fails, nothing about the aspiration changes.
+// Returns { aspiration, habit }.
+export function graduate(id, habit, by, { via, key, ifRev, force = false } = {}) {
+  const input = habit ?? {};
+  if (!isObject(input)) throw new TodoError('The habit must be an object, for example { "name": "Typing" }.');
+  onlyKeys('habit', input, HABIT_FIELDS);
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    const repeated = key && db.events.find((e) => e.key === key && e.kind === 'graduate');
+    if (repeated) return new Unchanged({ aspiration: view(db, asp), habit: madeBefore(repeated.habit) });
+    checkRev(db, asp, ifRev);
+    const round = currentRound(asp);
+    if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to graduate.`);
+    const day = today(db);
+    const a = analyzeRound(round, roundEvents(eventsOf(db, asp), round), day, asp.title);
+    const unmet = a.check.requirements.filter((r) => !r.met);
+    if (unmet.length && !force) {
+      throw new AspirationError('bar_not_met', `"${asp.title}" hasn’t met its bar yet: ${unmet.map((r) => r.text).join(' ')}`, { check: a.check });
+    }
+    const suggested = a.suggestedHabit;
+    const made = createHabit({ name: suggested.name, schedule: suggested.schedule, ...input }, by, { via, key: `aspiration-${asp.id}-round-${round.n}` });
+    closeRound(asp, 'graduated', day, day, suggested.note);
+    asp.stage = 'habit';
+    asp.habitId = made.id;
+    lifecycle(db, asp, 'graduate', { round: round.n, habit: made.id, ...(unmet.length ? { forced: unmet.map((r) => r.id) } : {}) }, nowMs(), by, via, key);
+    touch(asp);
+    return { aspiration: view(db, asp), habit: made };
+  });
+}
+
+// Puts an aspiration away at any stage, keeping its history; saying it again
+// brings it back as a wish. A habit it graduated into is left as it is.
+export function drop(id, why, by, { via, key, ifRev } = {}) {
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
+    checkRev(db, asp, ifRev);
+    if (asp.stage === 'dropped') return new Unchanged(view(db, asp));
+    const day = today(db);
+    const reason = cleanText(why).slice(0, 300);
+    if (asp.stage === 'prehabit') closeRound(asp, 'dropped', day, day, reason);
+    lifecycle(db, asp, 'drop', { from: asp.stage, to: 'dropped', ...(reason ? { why: reason } : {}) }, nowMs(), by, via, key);
+    asp.stage = 'dropped';
+    touch(asp);
+    return view(db, asp);
+  });
+}
+
+// Deletes an aspiration and everything it recorded. Every client asks first.
+export function deleteAspiration(id, { ifRev } = {}) {
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    checkRev(db, asp, ifRev);
+    db.aspirations = db.aspirations.filter((a) => a !== asp);
+    db.events = db.events.filter((e) => e.aspiration !== asp.id);
+    return { id: asp.id, title: asp.title };
+  });
+}
+
+// Edits the title, the note, or the bar of the round under way (what has been
+// logged stays as it was; only what counts as graduating changes).
+export function updateAspiration(id, patch, { ifRev, key } = {}) {
+  if (!isObject(patch)) throw new TodoError('An edit must be an object, for example { "title": "Type faster" }.');
+  const fields = {};
+  if ('title' in patch) {
+    fields.title = cleanText(patch.title).slice(0, 120);
+    if (!fields.title) throw new TodoError('An aspiration needs a title.');
+  }
+  if ('note' in patch) fields.note = cleanText(patch.note).slice(0, 1000) || null;
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    if (key && asp.keys.includes(key)) return new Unchanged(view(db, asp));
+    checkRev(db, asp, ifRev);
+    let changed = false;
+    for (const field of ['title', 'note']) {
+      if (!(field in fields) || fields[field] === asp[field]) continue;
+      asp[field] = fields[field];
+      changed = true;
+    }
+    if ('bar' in patch) {
+      const round = currentRound(asp);
+      if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so it has no bar to change.`);
+      const bar = cleanBar(patch.bar, round.plan.bar);
+      if (JSON.stringify(bar) !== JSON.stringify(round.plan.bar)) {
+        round.plan = { ...round.plan, bar };
+        asp.plan = round.plan;
+        changed = true;
+      }
+    }
+    if (!changed) return new Unchanged(view(db, asp));
+    touch(asp);
+    remember(asp, key);
+    return view(db, asp);
+  });
+}
+
+// ---------- attempts ----------
+
+const ATTEMPT_FIELDS = ['outcome', 'at', 'zone', 'date', 'day', 'place', 'conditions', 'tags', 'note'];
+
+function cleanConditions(value) {
+  if (value === undefined || value === null) return null;
+  if (!isObject(value)) throw new TodoError('"conditions" must be an object of names and true or false, for example { "slept well": true }.');
+  const out = {};
+  for (const [raw, on] of Object.entries(value)) {
+    if (typeof on !== 'boolean') throw new TodoError(`Condition "${raw}" must be true or false.`);
+    out[cleanName('condition', raw, 40)] = on;
+  }
+  if (Object.keys(out).length > MAX_CONDITIONS) throw new TodoError(`An attempt can note at most ${MAX_CONDITIONS} conditions.`);
+  return Object.keys(out).length ? out : null;
+}
+
+function cleanTags(value) {
+  const tags = [...new Set(listOf(value).map((t) => cleanName('tag', t, 30)))];
+  if (tags.length > MAX_TAGS) throw new TodoError(`An attempt can have at most ${MAX_TAGS} tags.`);
+  return tags;
+}
+
+// Logs an attempt at a pre-habit: { outcome: "done" | "missed", at, zone, date
+// ("yesterday" to log late), place, conditions: { "slept well": true }, tags,
+// note }. The day must be one the round under way asks for. Each day counts
+// once, by the latest outcome logged for it. Returns { aspiration, attempt }.
+export function log(id, input, by, { via, key } = {}) {
+  if (!isObject(input)) throw new TodoError('An attempt must be an object, for example { "outcome": "done" }.');
+  onlyKeys('attempt', input, ATTEMPT_FIELDS);
+  const outcome = cleanText(input.outcome).toLowerCase();
+  if (!OUTCOMES.includes(outcome)) throw new TodoError(`Invalid outcome "${input.outcome ?? ''}". Expected one of: ${OUTCOMES.join(', ')}`);
+  const place = cleanText(input.place).slice(0, 60) || null;
+  const conditions = cleanConditions(input.conditions);
+  const tags = cleanTags(input.tags);
+  const note = cleanText(input.note).slice(0, 500) || null;
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    const repeated = key && db.events.find((e) => e.key === key && e.kind === 'attempt');
+    if (repeated) return new Unchanged({ aspiration: view(db, asp), attempt: repeated });
+    const round = currentRound(asp);
+    if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to log.`);
+    const { when, zone, named } = moment(db, input);
+    const { day, backfilled } = countedDay(when, zone, input.date ?? input.day);
+    if (day < round.start || day > round.end) {
+      throw new AspirationError('outside_round', `Round ${round.n} of "${asp.title}" runs ${round.start} to ${round.end}; ${day} is outside it.`);
+    }
+    if (!asks(round.plan, day) && round.plan.schedule.kind !== 'weekly') {
+      throw new AspirationError('not_asked', `The plan for "${asp.title}" doesn’t ask for ${day}.`);
+    }
+    const attempt = {
+      id: db.nextEventId++, aspiration: asp.id, kind: 'attempt', round: round.n, outcome, day, at: iso(when), zone,
+      ...(place ? { place } : {}), ...(conditions ? { conditions } : {}), ...(tags.length ? { tags } : {}), ...(note ? { note } : {}),
+      by, ...(via ? { via } : {}), ...(backfilled ? { backfilled: true } : {}), ...(key ? { key } : {}),
+    };
+    db.events.push(attempt);
+    if (named) noteZone(db, zone, when);
+    return { aspiration: view(db, asp), attempt };
+  });
+}
+
+// Takes attempts back. Input is one of:
+//   { attempts: [ids], keys: [idempotency keys] }   exactly those
+//   { date }                                          every attempt that day ("today", "yesterday" or a date)
+// A device that was offline names what it saw, so its undo can't remove an
+// attempt logged somewhere else in the meantime.
+export function undo(id, input, by, { via, key } = {}) {
+  if (!isObject(input)) throw new TodoError('Say what to take back, for example { "attempts": [12] } or { "date": "today" }.');
+  return mutate((db) => {
+    const asp = findIn(db, id);
+    if (key && db.events.some((e) => e.key === key)) return new Unchanged({ aspiration: view(db, asp), undone: [] });
+    const { when, zone } = moment(db, input);
+    const events = eventsOf(db, asp);
+    const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));
+    const standing = events.filter((e) => e.kind === 'attempt' && !undone.has(e.id));
+    let targets;
+    if (input.attempts !== undefined || input.keys !== undefined) {
+      const ids = listOf(input.attempts).map(Number);
+      const keys = listOf(input.keys).map(String);
+      targets = standing.filter((e) => ids.includes(e.id) || (e.key && keys.includes(e.key)));
+    } else {
+      const round = currentRound(asp);
+      const { day } = countedDay(when, zone, input.date ?? input.day);
+      targets = standing.filter((e) => e.day === day && (!round || e.round === round.n));
+    }
+    if (!targets.length) return new Unchanged({ aspiration: view(db, asp), undone: [] });
+    db.events.push({ id: db.nextEventId++, aspiration: asp.id, kind: 'undo', targets: targets.map((e) => e.id), at: iso(when), by, ...(via ? { via } : {}), ...(key ? { key } : {}) });
+    return { aspiration: view(db, asp), undone: targets.map((e) => e.id) };
+  });
+}
