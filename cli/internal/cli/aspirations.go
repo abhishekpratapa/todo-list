@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -480,9 +481,12 @@ func (a *App) attemptCmd(outcome string) *cobra.Command {
 func (a *App) prehabitUndoCmd() *cobra.Command {
 	var yesterday bool
 	cmd := &cobra.Command{
-		Use:               "undo <pre-habit>...",
-		Short:             "Take back what was logged today",
-		Long:              "Take back a pre-habit's attempts for today (or yesterday), done or missed.\n\nWith --json: {\"aspiration\": {...}, \"undone\": [ids]}.",
+		Use:   "undo <pre-habit>...",
+		Short: "Take back what was logged today",
+		Long: "Take back a pre-habit's attempts for today (or yesterday), done or missed.\n\n" +
+			"With --json, one document however many are named: {\"aspiration\": {...},\n" +
+			"\"undone\": [ids]}, with the aspiration as the last undo left it and every\n" +
+			"attempt taken back.",
 		Example:           "todos prehabit undo typing\ntodos prehabit undo typing --yesterday",
 		Args:              atLeast(1, "which pre-habit?"),
 		ValidArgsFunction: a.aspirationArgs,
@@ -496,6 +500,10 @@ func (a *App) prehabitUndoCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// With --json, one document for the lot: the aspiration as the last undo
+			// left it, and every attempt taken back, so a pipe reads it in one go.
+			var last json.RawMessage
+			undone := []int{}
 			for _, ref := range args {
 				x, err := a.pickAspiration(list.Aspirations, ref, "pre-habit", "prehabit")
 				if err != nil {
@@ -504,6 +512,17 @@ func (a *App) prehabitUndoCmd() *cobra.Command {
 				res, err := s.Client.UndoAttempt(ctx, x.ID, dayOf(yesterday))
 				if err != nil {
 					return err
+				}
+				if a.json {
+					var doc struct {
+						Aspiration json.RawMessage `json:"aspiration"`
+					}
+					if err := json.Unmarshal(res.Raw, &doc); err != nil {
+						return err
+					}
+					last = doc.Aspiration
+					undone = append(undone, res.Undone...)
+					continue
 				}
 				what := "today"
 				if yesterday {
@@ -517,6 +536,9 @@ func (a *App) prehabitUndoCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+			}
+			if a.json {
+				return a.p().Value(map[string]any{"aspiration": last, "undone": undone})
 			}
 			return nil
 		},
@@ -547,7 +569,7 @@ func (pf *planFlags) add(cmd *cobra.Command) {
 	f.StringVar(&pf.cue, "cue", "", "something that already happens, to do it after: \"after coffee\" (\"\" for none)")
 	f.StringVar(&pf.minimum, "minimum", "", "the smallest version that still counts: \"2 minutes of typing\"")
 	f.StringArrayVar(&pf.track, "track", nil, "a `condition` to note on each attempt: \"slept well\" (give it again for more; replaces the list; \"\" clears it)")
-	f.StringVar(&pf.rate, "rate", "", "the bar: the `rate` graduating takes, 80% or 0.8")
+	f.StringVar(&pf.rate, "rate", "", "the bar: the `rate` graduating takes, as a percent (80 or 80%) or a fraction from 0 to 1 (0.8)")
 	f.IntVar(&pf.minDays, "min-days", 0, "the bar: the fewest `days` counted before graduating")
 	f.StringVar(&pf.anchor, "anchor", "", "the bar: an anchor graduating needs: none, place, time, either, both or cue")
 }
@@ -637,16 +659,35 @@ func (pf *planFlags) plan(cmd *cobra.Command, base map[string]any) (map[string]a
 	return plan, nil
 }
 
-// parseShare reads a share given as a percentage (80, 80%) or a fraction (0.8).
+// shareHelp says what a share may be written as, for errors and help.
+const shareHelp = "a percent (80 or 80%) or a fraction from 0 to 1 (0.8; 1 is 100%)"
+
+// parseShare reads a share. A number from 0 to 1 is a fraction: 0.8 is 80% and
+// 1 is 100%. A number above 1, or one ending in %, is a percent: 80 and 80%
+// are 80%. A bare number above 1 with a fraction (1.5) is refused: it reads as
+// a fraction that went wrong as easily as a percent, so 1.5% must say the %.
 func parseShare(s string) (float64, error) {
 	s = strings.TrimSpace(s)
-	pct := strings.HasSuffix(s, "%")
-	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
-	if err != nil {
-		return 0, fmt.Errorf("%q is not a rate: give 80%% or 0.8", s)
+	num := strings.TrimSpace(strings.TrimSuffix(s, "%"))
+	pct := num != s
+	n, err := strconv.ParseFloat(num, 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%q is not a share: give %s", s, shareHelp)
 	}
-	if pct || n > 1 {
+	if n < 0 {
+		return 0, fmt.Errorf("%q is below 0%%: give %s", s, shareHelp)
+	}
+	if !pct && n > 1 {
+		if n != math.Trunc(n) {
+			return 0, fmt.Errorf("%q could be meant either way: a fraction is from 0 to 1 (0.8 is 80%%), and for %s%% write %s%%", s, num, num)
+		}
+		pct = true
+	}
+	if pct {
 		n /= 100
+	}
+	if n > 1 {
+		return 0, fmt.Errorf("%q is over 100%%: give %s", s, shareHelp)
 	}
 	return n, nil
 }
@@ -1076,7 +1117,8 @@ func (a *App) tuningSetCmd() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "Change a setting",
 		Long: "Change a setting, with why (-m). The keys are listed by `todos prehabit tuning`.\n" +
-			"Shares take 80% or 0.8; on/off settings take on or off.\n\n" +
+			"Shares take a percent (75 or 75%) or a fraction from 0 to 1 (0.75; 1 is\n" +
+			"100%); on/off settings take on or off.\n\n" +
 			"With --json: {\"change\": {...}, \"tuning\": {...}}.",
 		Example: "todos prehabit tuning set round.length 21 -m \"two weeks is too short\"\ntodos prehabit tuning set bar.minRate 75%\ntodos prehabit tuning set questions.paused on",
 		Args:    exactly(2, "which setting, and its value?"),

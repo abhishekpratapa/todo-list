@@ -55,6 +55,8 @@
   margin-top: 10px; padding: 10px 12px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
 }
+/* In a pre-habit's panel it sits flat in the page, under the buttons it follows. */
+#asp-drawer .trial-follow { box-shadow: none; margin-top: 0; }
 .trial-follow-head { font-size: 13px; }
 .trial-follow-head .muted { font-size: 12px; }
 .trial-follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

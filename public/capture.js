@@ -64,6 +64,21 @@ function showHint() {
 
 let seq = 0; // drops out-of-order responses while typing
 
+// The close after something is added or said. Typing again, or coming back to
+// the field, cancels it: the window stays for what is being typed.
+let closing = null;
+function closeSoon(ms) {
+  clearTimeout(closing);
+  closing = setTimeout(() => {
+    closing = null;
+    close();
+  }, ms);
+}
+function stayOpen() {
+  clearTimeout(closing);
+  closing = null;
+}
+
 async function refreshPreview() {
   const text = input.value;
   const mine = ++seq;
@@ -105,7 +120,7 @@ async function add(keepOpen) {
     showHint();
     status.textContent = `Added “${todo.title}”`;
     if (keepOpen) input.focus();
-    else setTimeout(close, 450); // long enough to see the confirmation
+    else closeSoon(450); // long enough to see the confirmation
   } catch (e) {
     preview.className = 'preview error';
     preview.textContent = e.message;
@@ -123,7 +138,7 @@ async function wish(text, keepOpen) {
     preview.textContent = message;
     status.textContent = 'Wish noted';
     if (keepOpen) input.focus();
-    else setTimeout(close, 2500);
+    else closeSoon(2500);
   } catch (e) {
     preview.className = 'preview error';
     preview.textContent = e.status === 404 ? OLD_MAC : e.message;
@@ -136,6 +151,7 @@ function close() {
 
 // Called by the app each time the panel is shown.
 window.resetCapture = () => {
+  stayOpen();
   seq++;
   input.value = '';
   status.textContent = '';
@@ -144,9 +160,11 @@ window.resetCapture = () => {
 };
 
 input.addEventListener('input', () => {
+  stayOpen();
   status.textContent = '';
   refreshPreview();
 });
+input.addEventListener('focus', stayOpen);
 document.querySelector('#capture').addEventListener('submit', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') close();

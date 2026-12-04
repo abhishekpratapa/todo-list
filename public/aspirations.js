@@ -2,7 +2,7 @@
 //
 //   - Pre-habits get a strip under the Habits strip, marked as trials, each with
 //     today's Done and Missed and a small follow-up for where, what was so, and a
-//     note.
+//     note. Pressed in a pre-habit's panel, the follow-up opens there instead.
 //   - A pre-habit opens in a panel like a habit's: its plan, the round day by
 //     day, the graduation checklist, what made a difference, where and when it
 //     worked, earlier rounds, and Revise, Graduate and Drop.
@@ -41,6 +41,8 @@ const GROUPS = [
   ['Reminders', (k) => k.startsWith('reminder.')],
   ['Questions and changes', (k) => k.startsWith('questions.') || k.startsWith('tuning.')],
 ];
+// What each stage is called, in a panel's heading and under its title.
+const STAGE_NAMES = { wish: 'Wish', prehabit: 'Pre-habit', habit: 'Habit', dropped: 'Dropped' };
 const DAY_NAMES = { d: 'done', x: 'missed', u: 'nothing logged', o: 'today, still open', _: 'to come', '.': 'not asked for' };
 
 export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
@@ -67,7 +69,10 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     dropped: [],
     showFaded: false,
     tuning: null,
-    follow: null, // the follow-up under the strip after Done or Missed: { id, outcome, day, at, values }
+    // The follow-up after Done or Missed: { id, outcome, day, at, values, where }. It
+    // shows where the button was pressed: under the strip, or in the pre-habit's
+    // panel, which would otherwise cover it.
+    follow: null,
     followKnown: null, // { id, places, tags } for its suggestions
     pending: false, // a render put off while a field in the panel has focus
   };
@@ -154,7 +159,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
 
   // ---------- logging ----------
 
-  async function log(id, outcome, day) {
+  async function log(id, outcome, day, where = 'strip') {
     const a = byId(id);
     if (!a) return;
     const shown = a[day];
@@ -168,8 +173,8 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     if (outcome === 'done' && a.lastPlace) input.place = a.lastPlace;
     try {
       const { attempt } = await send('POST', `/api/aspirations/${id}/attempts`, input);
-      state.follow = { id, outcome, day: attempt.day, at: attempt.at, values: { place: attempt.place ?? '', conditions: {}, tags: '', note: '' } };
-      renderStrip();
+      state.follow = { id, outcome, day: attempt.day, at: attempt.at, where, values: { place: attempt.place ?? '', conditions: {}, tags: '', note: '' } };
+      renderFollow({ focus: where === 'panel' });
       loadKnown(id);
     } catch {
       // send() said what went wrong
@@ -184,7 +189,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       const places = [...new Set([detail.plan?.place, ...standing.map((x) => x.place)].filter(Boolean))];
       const tags = [...new Set(standing.filter((x) => state.follow?.outcome !== 'missed' || x.outcome === 'missed').flatMap((x) => x.tags ?? []))];
       state.followKnown = { id, places, tags };
-      if (state.follow?.id === id) renderStrip();
+      if (state.follow?.id === id) renderFollow();
     } catch {
       // only suggestions
     }
@@ -193,7 +198,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
   // The follow-up's fields as they stand, so a live update doesn't lose them.
   function keepFollowValues() {
     const f = state.follow;
-    const form = strip.querySelector('.trial-follow');
+    const form = f && (f.where === 'panel' ? body : strip).querySelector('.trial-follow');
     if (!f || !form) return;
     f.values.place = form.querySelector('[name=place]')?.value ?? f.values.place;
     f.values.tags = form.querySelector('[name=tags]')?.value ?? f.values.tags;
@@ -214,8 +219,53 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       toast('Saved');
     } catch {
       state.follow = f;
-      renderStrip();
+      renderFollow();
     }
+  }
+
+  // Shows the follow-up where it belongs. Just opened in the panel, it is
+  // brought into view and its first field focused, so it can be typed in at once.
+  function renderFollow({ focus = false } = {}) {
+    if (state.follow?.where !== 'panel') return renderStrip();
+    renderPanel();
+    const form = body.querySelector('.trial-follow');
+    if (!focus || !form) return;
+    form.scrollIntoView?.({ block: 'nearest' });
+    form.querySelector('input')?.focus();
+  }
+
+  // The follow-up's own buttons: Skip, a condition's Yes or No, a tag to add.
+  // Says whether the click was in it.
+  function onFollowClick(e) {
+    const follow = e.target.closest('.trial-follow');
+    if (!follow || !state.follow) return false;
+    if (e.target.closest('[data-follow-close]')) {
+      const inPanel = state.follow.where === 'panel';
+      state.follow = null;
+      if (inPanel) renderPanel();
+      else renderStrip();
+      return true;
+    }
+    const cond = e.target.closest('[data-cond]');
+    if (cond) {
+      const value = cond.dataset.value === 'true';
+      const c = state.follow.values.conditions;
+      if (c[cond.dataset.cond] === value) delete c[cond.dataset.cond];
+      else c[cond.dataset.cond] = value;
+      for (const b of cond.parentElement.querySelectorAll('button')) {
+        const on = c[cond.dataset.cond] === (b.dataset.value === 'true');
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+      return true;
+    }
+    const tag = e.target.closest('[data-add-tag]');
+    if (tag) {
+      const input = follow.querySelector('[name=tags]');
+      const tags = input.value.split(',').map((t) => t.trim()).filter(Boolean);
+      if (!tags.includes(tag.dataset.addTag)) input.value = [...tags, tag.dataset.addTag].join(', ');
+    }
+    return true;
   }
 
   // ---------- the questions ----------
@@ -294,9 +344,10 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       </div>`;
   }
 
-  function followHtml() {
+  // The follow-up, if it belongs where: 'strip' or 'panel'.
+  function followHtml(where) {
     const f = state.follow;
-    const a = f && byId(f.id);
+    const a = f?.where === where && byId(f.id);
     if (!a) return '';
     const known = state.followKnown?.id === f.id ? state.followKnown : { places: [], tags: [] };
     const when = f.day === a.today.day ? 'today' : 'yesterday';
@@ -355,7 +406,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       </div>
       ${late.map(yesterdayHtml).join('')}
       <div class="habit-grid">${list.map(cardHtml).join('')}</div>
-      ${followHtml()}
+      ${followHtml('strip')}
       ${q ? questionHtml(q) : ''}`;
   }
 
@@ -395,7 +446,8 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       return;
     }
     if (v.kind === 'prehabit') {
-      label.textContent = 'Pre-habit';
+      label.textContent = STAGE_NAMES[stageOf(v.id)] ?? 'Aspiration';
+      keepFollowValues();
       body.innerHTML = state.detail?.id === v.id ? aspirationHtml(state.detail) : '<p class="asp-empty">Loading…</p>';
       return;
     }
@@ -406,6 +458,12 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
         <button type="button" role="tab" data-tab="tuning" class="${v.tab === 'tuning' ? 'on' : ''}" aria-selected="${v.tab === 'tuning'}">Tuning</button>
       </div>
       ${v.tab === 'tuning' ? tuningHtml() : wishesHtml()}`;
+  }
+
+  // An aspiration's stage, from whichever list has it while its detail loads.
+  function stageOf(id) {
+    if (state.detail?.id === id) return state.detail.stage;
+    return [...state.list, ...state.wishList, ...state.dropped].find((a) => a.id === id)?.stage;
   }
 
   // ----- one aspiration -----
@@ -503,7 +561,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
         wish: `A wish, said on ${plural(a.said.days, 'day')} of the ${a.said.needed} it takes.`,
       }[a.stage];
       return `${head}
-        <div class="habit-schedule">${esc({ habit: 'Habit', dropped: 'Dropped', wish: 'Wish' }[a.stage])}</div>
+        <div class="habit-schedule">${esc(STAGE_NAMES[a.stage])}</div>
         <p class="habit-note">${esc(what)}</p>
         ${questions}${said}${note}
         ${pastRoundsHtml(past)}
@@ -532,6 +590,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
       ${a.yesterday.asked ? `
         <div class="section-row"><span class="section-label">Yesterday</span><span class="section-count">${yesterdayOpen ? 'can be logged until today ends' : ''}</span></div>
         <div class="trial-buttons panel">${logButtons(a, 'yesterday', { labelled: true })}</div>` : ''}
+      ${state.follow?.id === a.id ? followHtml('panel') : ''}
       <div class="section-row"><span class="section-label">Round ${r.n}</span><span class="section-count">${esc(fmtDay(r.start))} – ${esc(fmtDay(r.end))}</span></div>
       ${daysRow(r)}
       <div class="section-row"><span class="section-label">To graduate</span><span class="section-count">${r.check.met ? 'all met' : `${r.check.requirements.filter((x) => x.met).length} of ${r.check.requirements.length} met`}</span></div>
@@ -797,6 +856,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
 
   function open(id) {
     closeOthers();
+    if (state.follow?.where === 'panel') state.follow = null; // it was the panel's
     state.view = { kind: 'prehabit', id };
     state.detail = null;
     render();
@@ -812,6 +872,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
 
   function close() {
     if (!state.view) return;
+    if (state.follow?.where === 'panel') state.follow = null; // it closes with the panel
     state.view = null;
     state.detail = null;
     if (drawer.contains(document.activeElement)) document.activeElement.blur();
@@ -832,11 +893,17 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     renderPanel();
   }
 
-  // Esc: what is on top first: a form, then the panel, then the follow-up under
-  // the strip (unless another panel covers it). Says whether it did anything.
+  // Esc: what is on top first: a form, then the follow-up in the panel, then the
+  // panel, then the follow-up under the strip (unless another panel covers it).
+  // Says whether it did anything.
   function escape() {
     if (state.view?.form) {
       back();
+      return true;
+    }
+    if (state.view && state.follow?.where === 'panel') {
+      state.follow = null;
+      renderPanel();
       return true;
     }
     if (state.view) {
@@ -904,34 +971,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
   }
 
   strip.addEventListener('click', (e) => {
-    if (onQuestionClick(e)) return;
-    const follow = e.target.closest('.trial-follow');
-    if (follow) {
-      if (e.target.closest('[data-follow-close]')) {
-        state.follow = null;
-        return renderStrip();
-      }
-      const cond = e.target.closest('[data-cond]');
-      if (cond) {
-        const value = cond.dataset.value === 'true';
-        const c = state.follow.values.conditions;
-        if (c[cond.dataset.cond] === value) delete c[cond.dataset.cond];
-        else c[cond.dataset.cond] = value;
-        for (const b of cond.parentElement.querySelectorAll('button')) {
-          const on = c[cond.dataset.cond] === (b.dataset.value === 'true');
-          b.classList.toggle('on', on);
-          b.setAttribute('aria-pressed', String(on));
-        }
-        return;
-      }
-      const tag = e.target.closest('[data-add-tag]');
-      if (tag) {
-        const input = follow.querySelector('[name=tags]');
-        const tags = input.value.split(',').map((t) => t.trim()).filter(Boolean);
-        if (!tags.includes(tag.dataset.addTag)) input.value = [...tags, tag.dataset.addTag].join(', ');
-      }
-      return;
-    }
+    if (onQuestionClick(e) || onFollowClick(e)) return;
     const row = e.target.closest('[data-asp]');
     if (!row) return;
     const id = Number(row.dataset.asp);
@@ -979,7 +1019,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
 
   drawer.addEventListener('click', async (e) => {
     if (e.target.closest('#a-close')) return close();
-    if (onQuestionClick(e)) return;
+    if (onQuestionClick(e) || onFollowClick(e)) return;
     const v = state.view;
     if (!v) return;
     const tab = e.target.closest('[data-tab]');
@@ -1030,7 +1070,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
     const a = state.detail;
     if (v.kind !== 'prehabit' || !a) return;
     const button = e.target.closest('[data-log]');
-    if (button) return log(a.id, button.dataset.log, button.dataset.day);
+    if (button) return log(a.id, button.dataset.log, button.dataset.day, 'panel');
     const revise = e.target.closest('[data-revise]');
     if (revise) return showForm({ kind: 'revise', id: a.id, suggested: revise.dataset.revise === 'suggested' || !!a.rounds.find((r) => r.n === a.round?.n)?.suggestion });
     if (e.target.closest('[data-graduate]')) return showForm({ kind: 'graduate', id: a.id });
@@ -1100,6 +1140,7 @@ export function createAspirations({ api, toast, esc, closeOthers, openHabit }) {
   drawer.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
+    if (form.closest('.trial-follow')) return saveFollow();
     if (form.id === 'a-wish-form') {
       const input = form.querySelector('#a-wish');
       const text = input.value.trim();

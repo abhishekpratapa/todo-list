@@ -381,6 +381,8 @@ todos prehabit drop typing -m "not now"
 
 The plan flags, for `start` and `revise`, change only what they name: `--daily`, `--days mon,wed,fri` or `--per-week 4`; `--length 14` (days) or `--weeks 3`; `--time 07:30`, `--place`, `--cue "after coffee"`, `--minimum "2 minutes"` (`""` clears any of these); `--track "slept well"` (again for more; replaces the list); and the bar: `--rate 80%`, `--min-days 10`, `--anchor none|place|time|either|both|cue`.
 
+A share, for `--rate` and for share settings such as `bar.minRate`, is a fraction or a percent. A number from 0 to 1 is a fraction: `0.8` is 80%, and `1` is 100%. A number above 1, or one ending in `%`, is a percent: `80` and `80%` are both 80%. A bare number above 1 with a decimal part, like `1.5`, is refused, since it could be either; write `1.5%` if that is what you mean. Nothing over 100% is taken.
+
 Graduating before the bar is met is refused with what isn't met (exit 2, code `bar_not_met`); `--force` graduates anyway, and on a terminal you are asked instead.
 
 **Tuning.** Every rule above is a setting with a default, bounds and a history of changes. `todos prehabit tuning` lists them, with any change the feedback loop proposes and its evidence; `--all` also says what each controls and lists every change.
@@ -516,7 +518,7 @@ todos habit | awk -F'\t' '$2 == "due" { print $5 }'
 | `wish`, `prehabit`, `prehabit ls` | `{"aspirations": [Aspiration], "wishes": n, "faded": n, "zone": "", "version": n}` |
 | `prehabit show` | `{"aspiration": Aspiration}`, with `rounds` worked out in full and `attempts` |
 | `prehabit done`, `missed` | `{"aspiration": Aspiration, "attempt": Attempt}` |
-| `prehabit undo` | `{"aspiration": Aspiration, "undone": [n]}` |
+| `prehabit undo` | `{"aspiration": Aspiration, "undone": [n]}`, one document however many are named: the aspiration as the last undo left it, and every attempt taken back |
 | `prehabit start`, `revise`, `drop` | `{"aspiration": Aspiration}` |
 | `prehabit graduate` | `{"aspiration": Aspiration, "habit": Habit}` |
 | `prehabit tuning` | `AspirationTuning`: `{"settings": [], "proposals": [], "questions": {}, "history": [], …}`; its subcommands answer with the change and the settings as they now are |

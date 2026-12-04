@@ -96,13 +96,14 @@ type Setting struct {
 	Min     float64
 	Max     float64
 	Step    float64
+	Unit    string // as the app's: days, share…; "" for none
 }
 
 func defaultSettings() []*Setting {
 	return []*Setting{
-		{Key: "promote.days", Kind: "int", Value: 3, Default: 3, Min: 1, Max: 7, Step: 1},
-		{Key: "round.length", Kind: "int", Value: 14, Default: 14, Min: 7, Max: 42, Step: 7},
-		{Key: "bar.minRate", Kind: "number", Value: 0.8, Default: 0.8, Min: 0.5, Max: 0.95, Step: 0.05},
+		{Key: "promote.days", Kind: "int", Value: 3, Default: 3, Min: 1, Max: 7, Step: 1, Unit: "days"},
+		{Key: "round.length", Kind: "int", Value: 14, Default: 14, Min: 7, Max: 42, Step: 7, Unit: "days"},
+		{Key: "bar.minRate", Kind: "number", Value: 0.8, Default: 0.8, Min: 0.5, Max: 0.95, Step: 0.05, Unit: "share"},
 		{Key: "questions.paused", Kind: "bool", Value: false, Default: false},
 	}
 }
@@ -398,13 +399,24 @@ func (s *Server) routeAspirations(w http.ResponseWriter, r *http.Request, path, 
 			fail(err)
 			return
 		}
+		// As the app does, every attempt logged for the day is taken back, by id.
 		undone := []int{}
+		takeBack := func(day string) {
+			for _, at := range a.Attempts {
+				if at["day"] == day && at["undone"] != true {
+					at["undone"] = true
+					undone = append(undone, at["id"].(int))
+				}
+			}
+		}
 		if date, _ := in["date"].(string); date == "yesterday" {
 			if a.Past != "" {
-				a.Past, undone = "", []int{1}
+				a.Past = ""
+				takeBack(s.yesterday())
 			}
 		} else if a.Today != "" {
-			a.Today, undone = "", []int{1}
+			a.Today = ""
+			takeBack(s.today())
 		}
 		if len(undone) > 0 {
 			changed()
@@ -586,8 +598,12 @@ func contains(list []string, s string) bool {
 
 func (s *Server) settingView(x *Setting) map[string]any {
 	shown := func(v any) string { return fmt.Sprint(v) }
+	var unit any
+	if x.Unit != "" {
+		unit = x.Unit
+	}
 	view := map[string]any{"key": x.Key, "label": x.Key, "kind": x.Kind, "value": x.Value, "default": x.Default, "isDefault": fmt.Sprint(x.Value) == fmt.Sprint(x.Default),
-		"shown": shown(x.Value), "shownDefault": shown(x.Default), "min": x.Min, "max": x.Max, "step": x.Step, "unit": nil, "what": "What " + x.Key + " controls.", "tune": "hand", "applies": "round", "history": []any{}, "proposal": nil}
+		"shown": shown(x.Value), "shownDefault": shown(x.Default), "min": x.Min, "max": x.Max, "step": x.Step, "unit": unit, "what": "What " + x.Key + " controls.", "tune": "hand", "applies": "round", "history": []any{}, "proposal": nil}
 	for _, p := range s.Proposals {
 		if p.Key == x.Key {
 			view["proposal"] = map[string]any{"id": p.ID, "key": p.Key, "from": x.Value, "to": p.To, "evidence": p.Evidence}

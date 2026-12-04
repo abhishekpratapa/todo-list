@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,38 @@ func TestLoggingAPrehabit(t *testing.T) {
 	h.fails(t, ExitUsage, "which pre-habit?", "prehabit", "done")
 }
 
+// Undoing several with --json prints one document, pretty or not: a single
+// json.Unmarshal reads it, which fails on anything after the first value.
+func TestPrehabitUndoJSONIsOneDocument(t *testing.T) {
+	for _, tty := range []bool{false, true} {
+		h := withAspirations(t, tty)
+		h.ok(t, "prehabit", "done", "1")
+		h.ok(t, "prehabit", "missed", "1")
+		h.ok(t, "prehabit", "done", "2")
+		out := h.ok(t, "prehabit", "undo", "1", "2", "--json")
+		var res struct {
+			Aspiration api.Aspiration `json:"aspiration"`
+			Undone     []int          `json:"undone"`
+		}
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			t.Fatalf("tty %v: undo 1 2 --json is not one document: %v\n%s", tty, err, out)
+		}
+		// The last one undone, and every attempt taken back from both.
+		if res.Aspiration.ID != 2 || res.Aspiration.Today == nil || res.Aspiration.Today.Outcome != "" || len(res.Undone) != 3 {
+			t.Errorf("tty %v: undo 1 2 --json: %+v", tty, res)
+		}
+		// Nothing to take back is still one document, with an empty list.
+		out = h.ok(t, "prehabit", "undo", "1", "--json")
+		var none struct {
+			Aspiration api.Aspiration `json:"aspiration"`
+			Undone     []int          `json:"undone"`
+		}
+		if err := json.Unmarshal([]byte(out), &none); err != nil || none.Aspiration.ID != 1 || none.Undone == nil || len(none.Undone) != 0 {
+			t.Errorf("tty %v: undo with nothing to take back: %v %s", tty, err, out)
+		}
+	}
+}
+
 // The app reads "yesterday" from the moment the attempt happened, so with --at
 // yesterday's date is sent, not "yesterday" (which would be the day before).
 func TestLoggingYesterdayAtATime(t *testing.T) {
@@ -265,7 +298,7 @@ func TestStartReviseDropAndDelete(t *testing.T) {
 	}
 	h.fails(t, ExitUsage, "give one of --daily, --days and --per-week", "prehabit", "revise", "type", "--daily", "--per-week", "3")
 	h.fails(t, ExitUsage, "give --length or --weeks, not both", "prehabit", "revise", "type", "--length", "7", "--weeks", "2")
-	h.fails(t, ExitUsage, `"many" is not a rate`, "prehabit", "revise", "type", "--rate", "many")
+	h.fails(t, ExitUsage, `"many" is not a share`, "prehabit", "revise", "type", "--rate", "many")
 
 	if got := h.ok(t, "prehabit", "drop", "meditate", "-m", "not now"); got != "4\tdropped\t-\t-\tMeditate\n" {
 		t.Errorf("drop: %q", got)
@@ -445,11 +478,57 @@ func TestPlanFlags(t *testing.T) {
 	if got, _ := plan(nil, "--track", ""); len(got["conditions"].([]string)) != 0 {
 		t.Errorf("--track \"\": %v", got)
 	}
-	for in, want := range map[string]float64{"80%": 0.8, "80": 0.8, "0.8": 0.8, "1": 1} {
-		if got, err := parseShare(in); err != nil || got != want {
-			t.Errorf("parseShare(%q) = %v, %v", in, got, err)
+}
+
+// A number from 0 to 1 is a fraction; above 1, or with %, a percent.
+func TestParseShare(t *testing.T) {
+	for in, want := range map[string]float64{
+		"0": 0, "0.5": 0.5, "0.8": 0.8, "1": 1, " 1 ": 1,
+		"80": 0.8, "80%": 0.8, "100%": 1, "100": 1, "1%": 0.01, "1.5%": 0.015, "0%": 0, "80.5%": 0.805,
+	} {
+		if got, err := parseShare(in); err != nil || math.Abs(got-want) > 1e-12 {
+			t.Errorf("parseShare(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
+	for in, want := range map[string]string{
+		"1.5":  `"1.5" could be meant either way: a fraction is from 0 to 1 (0.8 is 80%), and for 1.5% write 1.5%`,
+		"80.5": `for 80.5% write 80.5%`,
+		"101":  `"101" is over 100%`,
+		"150%": `"150%" is over 100%`,
+		"-0.2": `"-0.2" is below 0%`,
+		"most": `"most" is not a share: give a percent (80 or 80%) or a fraction from 0 to 1 (0.8; 1 is 100%)`,
+		"%":    `is not a share`,
+		"NaN":  `is not a share`,
+	} {
+		if _, err := parseShare(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("parseShare(%q): %v, want it to say %q", in, err, want)
+		}
+	}
+}
+
+// Every place a share is read follows the one rule: --rate, and the settings.
+func TestSharesEverywhere(t *testing.T) {
+	h := withAspirations(t, false)
+	for rate, want := range map[string]float64{"1": 1, "0.75": 0.75, "75": 0.75, "75%": 0.75} {
+		var res struct {
+			Aspiration struct {
+				Bar struct {
+					MinRate float64 `json:"minRate"`
+				} `json:"bar"`
+			} `json:"aspiration"`
+		}
+		if err := json.Unmarshal([]byte(h.ok(t, "prehabit", "revise", "1", "--rate", rate, "--json")), &res); err != nil || res.Aspiration.Bar.MinRate != want {
+			t.Errorf("--rate %s: %v, %v, want %v", rate, res.Aspiration.Bar.MinRate, err, want)
+		}
+	}
+	h.fails(t, ExitUsage, `--rate: "1.5" could be meant either way`, "prehabit", "revise", "1", "--rate", "1.5")
+	h.fails(t, ExitUsage, `--rate: "120%" is over 100%`, "prehabit", "revise", "1", "--rate", "120%")
+	for _, c := range [][2]string{{"0.75", "0.8 → 0.75"}, {"75", "already 0.75"}, {"0.9", "0.75 → 0.9"}, {"75%", "0.9 → 0.75"}} {
+		if got := h.ok(t, "prehabit", "tuning", "set", "bar.minRate", c[0]); !strings.Contains(got, c[1]) {
+			t.Errorf("tuning set bar.minRate %s: %q, want %q", c[0], got, c[1])
+		}
+	}
+	h.fails(t, ExitUsage, `bar.minRate: "1.5" could be meant either way`, "prehabit", "tuning", "set", "bar.minRate", "1.5")
 }
 
 func TestAspirationHelp(t *testing.T) {
