@@ -45,7 +45,7 @@ import {
 //      worked out from them (blockedBy, dependents, scheduled, ready); /tasks/{id}/dependencies; the
 //      filters ready, blockedByDeps, waiting, hasStart and start; the sort keys start and waiting;
 //      `unblocked` when a task is completed; the waiting and held groups in GET /today.
-//   9  Aspirations: everything under /aspirations (wishes, pre-habits, their rounds and attempts,
+//   9  Todos 1.10. Aspirations: everything under /aspirations (wishes, pre-habits, their rounds and attempts,
 //      graduating into a habit; the settings and the feedback questions), and an `aspirations`
 //      event in the live updates.
 export const API_VERSION = 1;

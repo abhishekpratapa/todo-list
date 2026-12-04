@@ -398,7 +398,7 @@ A change applies to rounds and promotions from then on, never to a round already
 
 **Questions.** Now and then the app asks a one-line question: whether a wish was the right one to start testing, whether a round was the right length, whether a day left empty was done or just not logged. The command never asks one unprompted. `todos prehabit` mentions, quietly, that one is waiting, and `todos prehabit feedback` asks it on a terminal, with "Not now" and "Stop asking this" beside the answers. In a script it lists them, and `todos prehabit feedback <id> <answer>` answers by the answer's id, its number or the start of its words (`notnow` and `stop` too).
 
-Wishes and pre-habits need a Todos app with API revision 9 on the Mac. With an older one these commands say so (exit code 8), and everything else works as before.
+Wishes and pre-habits need Todos 1.10 or later on the Mac (API revision 9). With an older one these commands say so (exit code 8), and everything else works as before.
 
 ### One-line entry
 
