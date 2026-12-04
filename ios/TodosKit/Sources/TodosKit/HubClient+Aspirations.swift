@@ -120,7 +120,9 @@ extension HubClient {
     // MARK: Attempts (only ever added, so they need no revision)
 
     public func logAttempt(_ id: Int, _ draft: AttemptDraft, key: UUID? = nil) async throws -> AspirationResult {
-        try decode(await send("POST", "/aspirations/\(id)/attempts", body: draft, headers: Self.keyed(key)).data)
+        // Only Done and Missed are ever logged from here; one only a newer Mac knows is shown, not sent.
+        guard draft.outcome.isKnown else { throw HubError.invalid(code: "unknown_outcome", message: "This version of the app can only log Done or Missed.") }
+        return try decode(await send("POST", "/aspirations/\(id)/attempts", body: draft, headers: Self.keyed(key)).data)
     }
 
     /// Takes attempts back: the ones the Mac has (`attempts`) and ones this iPhone sent or
@@ -139,17 +141,25 @@ extension HubClient {
 
     /// Makes a wish a pre-habit now, whatever its count. Round 1 starts today.
     public func promote(_ id: Int, plan: AspirationPlan? = nil, key: UUID? = nil) async throws -> AspirationResult {
+        if let plan { try Self.sendable(plan) }
         struct Body: Encodable, Sendable { var plan: AspirationPlan? }
         return try decode(await send("POST", "/aspirations/\(id)/promote", body: Body(plan: plan), headers: Self.keyed(key)).data)
     }
 
     /// Closes the round under way and starts the next, today, with `plan`.
     public func revise(_ id: Int, plan: AspirationPlan, why: String? = nil, key: UUID? = nil) async throws -> AspirationResult {
+        try Self.sendable(plan)
         struct Body: Encodable, Sendable {
             var plan: AspirationPlan
             var why: String?
         }
         return try decode(await send("POST", "/aspirations/\(id)/revise", body: Body(plan: plan, why: why), headers: Self.keyed(key)).data)
+    }
+
+    /// A plan with a part only a newer Mac knows is never sent back: written out, it would
+    /// lose what this app couldn't read, and overwrite it on the Mac.
+    static func sendable(_ plan: AspirationPlan) throws {
+        guard plan.isKnown else { throw HubError.invalid(code: "unknown_plan", message: AspirationText.updateToEdit) }
     }
 
     /// Makes the pre-habit a habit: the suggested one, with `habit` over it. While the bar

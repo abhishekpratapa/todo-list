@@ -26,6 +26,7 @@ public enum AspirationText {
         case .daily: how = "every day"
         case .days(let days): how = "on " + days.map(\.label).formatted(.list(type: .and))
         case .weekly(let target): how = (target == 1 ? "once" : target == 2 ? "twice" : "\(target) times") + " a week"
+        case .other: return unknownSchedule
         }
         let long = plan.schedule.isWeekly ? count(plan.length / 7, "week") : count(plan.length, "day")
         return "\(how) for \(long)"
@@ -51,6 +52,7 @@ public enum AspirationText {
         case .cue: parts.append("mostly after the cue")
         case .either: parts.append("at one place, time or cue")
         case .both: parts.append("at one place and time")
+        case .other: parts.append("an anchor this version of the app can’t show")
         }
         return parts.joined(separator: ", ")
     }
@@ -83,13 +85,34 @@ public enum AspirationText {
 
     /// One attempt in a line: "Done 08:52 at Stanford · slept well · coffee".
     public static func attempt(_ attempt: Attempt, zone: TimeZone = .current) -> String {
-        var parts = ["\(attempt.outcome == .done ? "Done" : "Missed") \(ClockTime(attempt.at, zone: attempt.zone.flatMap(TimeZone.init(identifier:)) ?? zone).formatted())"]
+        var parts = ["\(outcome(attempt.outcome)) \(ClockTime(attempt.at, zone: attempt.zone.flatMap(TimeZone.init(identifier:)) ?? zone).formatted())"]
         if let place = attempt.place { parts[0] += " at \(place)" }
         for (name, present) in (attempt.conditions ?? [:]).sorted(by: { $0.key < $1.key }) { parts.append(present ? name : "not \(name)") }
         parts += attempt.tags ?? []
         if let note = attempt.note { parts.append("“\(note)”") }
         return parts.joined(separator: " · ")
     }
+
+    /// "Done", "Missed", or the name of one a newer Mac has.
+    public static func outcome(_ outcome: AttemptOutcome) -> String {
+        switch outcome {
+        case .done: "Done"
+        case .missed: "Missed"
+        case .other(let name): name.prefix(1).uppercased() + name.dropFirst()
+        }
+    }
+
+    /// A plan whose schedule came from a newer Mac, in place of the plan's line.
+    public static let unknownSchedule = "A schedule this version of the app can’t show"
+
+    /// A stage that came from a newer Mac.
+    public static let unknownStage = "A stage this version of the app can’t show"
+
+    /// Why a plan can't be changed here.
+    public static let updateToEdit = "Update Todos on this iPhone to change this plan here. It can be changed on your Mac."
+
+    /// When the Mac's Todos is older than wishes.
+    public static let macTooOldForWishes = "Wishes and pre-habits need a newer version of Todos on your Mac."
 
     /// What Shortcuts and a notice say once a wish is kept but not yet sent.
     public static let savedWish = "Saved. It will be counted when your Mac can be reached."

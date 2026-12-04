@@ -150,6 +150,94 @@ struct AspirationAppTests {
         #expect(model.wishes.map(\.title) == ["Learn the cello"] && model.prehabits.isEmpty, "a wish stays off the Habits tab")
     }
 
+    @Test("several wishes said offline: each answer is shown, in a short list, and then they are gone")
+    func wishesOffline() async throws {
+        defer { cleanUp() }
+        let model = await paired()
+        await model.activate()
+        mac.isUnreachable = true
+        for text in ["learn the cello", "type faster", "learn the cello"] { await model.sayWish(text) }
+        #expect(model.waiting.count == 3)
+
+        mac.isUnreachable = false
+        await model.send()
+        #expect(await eventually { model.notice?.lines.count == 3 })
+        #expect(model.notice?.text == "3 wishes reached your Mac")
+        #expect(model.notice?.lines == ["A wish: “Learn the cello”, said on 1 of 3 days.", "A wish: “Type faster”, said on 1 of 3 days.",
+                                        "A wish: “Learn the cello”, said on 1 of 3 days."], "\(model.notice?.lines ?? [])")
+        #expect(await model.store?.takeSaid() == [], "seen, they are cleared")
+    }
+
+    /// Paired earlier, opened again: the app hasn't heard this time which revision the Mac
+    /// speaks, and has never loaded its aspirations.
+    func pairedNotYetAsked() async throws -> AppModel {
+        try keychain.save(credentials)
+        let model = launch()
+        await model.start()
+        #expect(model.phase == .paired && model.macRevision == nil && model.aspirationsSupported == nil)
+        return model
+    }
+
+    @Test("before the Mac has said its revision, a wish is checked first: a Mac with wishes counts it")
+    func wishBeforeRevisionNew() async throws {
+        defer { cleanUp() }
+        let model = try await pairedNotYetAsked()
+        #expect(model.mayWish, "a ~ line reads as a wish until the Mac says otherwise")
+        #expect(await model.sayWishChecked("learn the cello"))
+        #expect(model.macRevision == 9)
+        #expect(await eventually { mac.allAspirations.map(\.title) == ["Learn the cello"] } && model.waitingAdditions.isEmpty && mac.all.isEmpty)
+    }
+
+    @Test("before the Mac has said its revision, a wish is checked first: a Mac too old for them keeps nothing, and it isn't a task")
+    func wishBeforeRevisionOld() async throws {
+        defer { cleanUp() }
+        mac.apiRevision = 8
+        let model = try await pairedNotYetAsked()
+        #expect(await !model.sayWishChecked("learn the cello"))
+        #expect(model.macRevision == 8 && !model.mayWish)
+        #expect(model.changes.isEmpty && mac.all.isEmpty, "nothing was saved: the words stay in the field")
+        #expect(!mac.requests.contains { $0.url?.path.contains("/aspirations") == true })
+        #expect(await model.wishFromOutside("learn the cello") == .refused(AspirationText.macTooOldForWishes))
+        #expect(model.changes.isEmpty)
+    }
+
+    @Test("before the Mac has said its revision, and it can't be reached, a wish is kept as a wish")
+    func wishBeforeRevisionOffline() async throws {
+        defer { cleanUp() }
+        mac.isUnreachable = true
+        let model = try await pairedNotYetAsked()
+        #expect(await model.sayWishChecked("learn the cello"))
+        #expect(model.waiting.map(\.summary) == ["Say a wish: “learn the cello”"] && model.waitingAdditions.isEmpty)
+    }
+
+    @Test("a newer Mac's schedule and stage: the list comes through whole, and the plan isn't offered for editing")
+    func newerMac() async throws {
+        defer { cleanUp() }
+        let swim = mac.addAspiration { id in
+            var a = Aspiration(id: id, title: "Swim", stage: .prehabit, plan: AspirationPlan(schedule: .other("monthly")), planLine: "on the 1st and 15th")
+            a.round = Round(n: 1, start: .today(), end: Day.today().adding(days: 59), plan: a.plan, day: 1, left: 60, calendar: "o")
+            a.today = .init(day: .today(), asked: true)
+            a.yesterday = .init(day: Day.today().adding(days: -1), asked: false)
+            return a
+        }
+        let cello = mac.addAspiration { Aspiration(id: $0, title: "Learn the cello", stage: .other("someday")) }
+        let typing = mac.addPrehabit("Type faster")
+        let model = await paired()
+        #expect(model.aspirations.map(\.id).sorted() == [swim.id, cello.id, typing.id], "\(model.aspirations.map(\.title))")
+        #expect(model.prehabits.map(\.id) == [swim.id, typing.id] && model.otherStages.map(\.id) == [cello.id] && model.dropped.isEmpty)
+
+        let shown = try #require(model.aspiration(swim.id))
+        #expect(!shown.planIsEditable && model.aspiration(typing.id)?.planIsEditable == true)
+        #expect(AspirationText.plan(try #require(shown.currentPlan)) == AspirationText.unknownSchedule)
+        // Logging still works: the Mac says the day is asked for.
+        await model.log(shown, .done)
+        #expect(mac.aspiration(swim.id)?.today?.outcome == .done)
+        // A revision with it is refused here, before the Mac is asked.
+        let failure = await model.revise(shown, plan: try #require(shown.currentPlan), why: nil)
+        #expect(failure == AspirationText.updateToEdit)
+        #expect(!mac.requests.contains { $0.url?.path.hasSuffix("/revise") == true })
+    }
+
     @Test("Add a Wish from Shortcuts answers with the Mac's words, or says it is kept")
     func fromShortcuts() async throws {
         defer { cleanUp() }

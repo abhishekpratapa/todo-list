@@ -126,7 +126,7 @@ struct MainView: View {
                 .padding(.bottom, bottom)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task(id: notice.id) {
-                    try? await Task.sleep(for: .seconds(notice.isError ? 5 : 3))
+                    try? await Task.sleep(for: .seconds(notice.seconds))
                     if model.notice?.id == notice.id { model.notice = nil }
                 }
         }
@@ -155,14 +155,20 @@ struct NoticeView: View {
     var notice: AppModel.Notice
 
     var body: some View {
-        Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-            .font(.subheadline)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(notice.isError ? Color.red : Color.black.opacity(0.82), in: Capsule())
-            .padding(.horizontal, 20)
-            .accessibilityAddTraits(.isStaticText)
-            .onAppear { AccessibilityNotification.Announcement(notice.text).post() }
+        VStack(alignment: .leading, spacing: 6) {
+            Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            ForEach(Array(notice.lines.enumerated()), id: \.offset) { _, line in
+                Text("• " + line).font(.footnote)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(notice.isError ? Color.red : Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: notice.lines.isEmpty ? 22 : 16, style: .continuous))
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
+        .onAppear { AccessibilityNotification.Announcement(([notice.text] + notice.lines).joined(separator: ". ")).post() }
     }
 }

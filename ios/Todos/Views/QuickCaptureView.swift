@@ -15,12 +15,15 @@ struct QuickCaptureView: View {
     /// Saying a wish rather than adding a task.
     @State private var wishing = false
     @State private var wishPreview: HubClient.WishPreview?
+    /// Set when the Mac turned out too old for wishes as one was said: the line stays.
+    @State private var tooOld = false
     @FocusState private var focused: Bool
 
     private var trimmed: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Wishes need a Mac that knows them; with an older one the line is a task, as before.
-    private var canWish: Bool { model.aspirationsSupported != false }
+    /// Until the Mac has said, a marked line is a wish, and is checked when it is said.
+    private var canWish: Bool { model.mayWish }
 
     /// The wish the line says, if it is one: the Wish action, or a marker at its start.
     private var wish: String? {
@@ -48,6 +51,11 @@ struct QuickCaptureView: View {
                     }
                     .accessibilityLabel(wishing ? "New wish" : "New task")
 
+                if tooOld {
+                    Label("\(AspirationText.macTooOldForWishes) Nothing was saved. Adding the line now makes it a task.", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
                 if let wish {
                     Label(wishLine(wish), systemImage: "sparkle")
                         .font(.footnote)
@@ -104,11 +112,22 @@ struct QuickCaptureView: View {
         let text = trimmed
         guard !text.isEmpty, !adding else { return }
         adding = true
-        dismiss() // it is saved on this iPhone at once; sending it doesn't need this sheet
-        if let wish {
-            Task { await model.sayWish(wish) }
-        } else {
+        guard let wish else {
+            dismiss() // it is saved on this iPhone at once; sending it doesn't need this sheet
             Task { await model.capture(text) }
+            return
+        }
+        Task {
+            // Right after pairing the app may not know yet whether the Mac takes wishes; it
+            // asks first. A Mac too old for them leaves the line here, never made a task.
+            if await model.takesWishes() == false {
+                tooOld = true
+                wishing = false
+                adding = false
+                return
+            }
+            dismiss()
+            await model.sayWish(wish)
         }
     }
 

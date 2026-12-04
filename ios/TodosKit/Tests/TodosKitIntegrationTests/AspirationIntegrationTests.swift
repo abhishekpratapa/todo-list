@@ -201,7 +201,7 @@ struct AspirationIntegrationTests {
         let suggested = try #require(full.rounds?.last?.suggestedHabit)
         #expect(full.round?.check?.met == true)
 
-        let made = try await phone.graduate(full.id, habit: HabitDraft(name: "Floss", icon: "🦷", schedule: suggested.schedule))
+        let made = try await phone.graduate(full.id, habit: HabitDraft(name: "Floss", icon: "🦷", schedule: try #require(suggested.schedule)))
         #expect(made.aspiration.stage == .habit && made.habit?.name == "Floss" && made.aspiration.habitId == made.habit?.id)
         #expect(try await phone.habits().habits.contains { $0.name == "Floss" && $0.icon == "🦷" })
     }

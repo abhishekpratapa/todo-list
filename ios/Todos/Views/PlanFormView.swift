@@ -28,9 +28,12 @@ struct PlanFormView: View {
     init(aspiration: Aspiration, purpose: Purpose, plan: AspirationPlan? = nil, why: String = "") {
         self.aspiration = aspiration
         self.purpose = purpose
-        let start = plan ?? aspiration.currentPlan ?? AspirationPlan()
-        self.start = start
-        _plan = State(initialValue: start)
+        // Never from a plan with a part this app can't read: the buttons that open the form
+        // aren't offered then, and a guess would be sent as if it were the Mac's.
+        let start = [plan, aspiration.currentPlan].compactMap { $0 }.first ?? AspirationPlan()
+        let known = start.isKnown ? start : AspirationPlan()
+        self.start = known
+        _plan = State(initialValue: known)
         _why = State(initialValue: why)
     }
 
@@ -42,6 +45,7 @@ struct PlanFormView: View {
             case .daily: .daily
             case .days: .days
             case .weekly: .weekly
+            case .other: .daily
             }
         } set: { kind in
             switch kind {
@@ -80,6 +84,8 @@ struct PlanFormView: View {
                         }))
                     case .weekly(let target):
                         Stepper("\(target) times a week", value: Binding(get: { target }, set: { plan.schedule = .weekly(target: $0) }), in: 1...6)
+                    case .other:
+                        EmptyView()
                     }
                     if plan.schedule.isWeekly {
                         Stepper("For \(plan.weeks) \(plan.weeks == 1 ? "week" : "weeks")", value: Binding(get: { plan.weeks }, set: { plan.length = $0 * 7 }), in: 1...8)

@@ -25,6 +25,11 @@ final class AppModel {
         let id = UUID()
         var text: String
         var isError = false
+        /// A short list under the text: the Mac's answer to each of several wishes.
+        var lines: [String] = []
+
+        /// Long enough to read every line.
+        var seconds: Double { isError ? 5 : min(3 + 1.5 * Double(max(lines.count - 1, 0)), 9) }
     }
 
     private(set) var phase = Phase.launching
@@ -726,8 +731,27 @@ final class AppModel {
     private func tellSaid() async {
         guard isOnScreen, !holdingSaid, let store else { return }
         let said = await store.takeSaid()
-        guard let last = said.last else { return }
-        notice = Notice(text: said.count == 1 ? last : "\(said.count) wishes reached your Mac. The last: \(last)")
+        guard let first = said.first else { return }
+        // One answer per wish, in the order they were said, so none said offline goes unheard.
+        notice = said.count == 1 ? Notice(text: first) : Notice(text: "\(said.count) wishes reached your Mac", lines: said)
+    }
+
+    /// Whether the Mac takes wishes (API revision 9 or later). What it said this time the
+    /// app ran comes first, then what was kept from last time; if neither has been heard
+    /// (a Shortcut that started the app, say), it is asked. Nil if it can't be reached.
+    func takesWishes() async -> Bool? {
+        if let macRevision { return macRevision >= HubClient.aspirationsRevision }
+        if let aspirationsSupported { return aspirationsSupported }
+        guard let client, issue == nil, let check = try? await client.checkCompatibility(), let revision = check.meta?.api.revision else { return nil }
+        macVersion = check.meta?.app?.version ?? macVersion
+        macRevision = revision
+        return revision >= HubClient.aspirationsRevision
+    }
+
+    /// Whether a line can be read as a wish, as quick capture shows it before it is sent.
+    /// Until the Mac has said, it can: the line is checked again when it is said.
+    var mayWish: Bool {
+        macRevision.map { $0 >= HubClient.aspirationsRevision } ?? aspirationsSupported ?? true
     }
 
     private static func attentionText(_ change: PendingChange) -> String {

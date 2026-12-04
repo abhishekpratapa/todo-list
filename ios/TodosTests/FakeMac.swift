@@ -271,6 +271,18 @@ final class FakeMac: @unchecked Sendable {
         }
     }
 
+    /// Any aspiration, as a newer Mac might send it: `make` is given its id.
+    @discardableResult
+    func addAspiration(_ make: (Int) -> Aspiration) -> Aspiration {
+        lock.withLock {
+            let aspiration = make(nextID)
+            nextID += 1
+            aspirations.append(aspiration)
+            aspirationVersion += 1
+            return aspiration
+        }
+    }
+
     func aspiration(_ id: Int) -> Aspiration? { lock.withLock { aspirations.first { $0.id == id } } }
     var allAspirations: [Aspiration] { lock.withLock { aspirations } }
     /// Attempts the Mac has recorded and not taken back.
@@ -305,6 +317,7 @@ final class FakeMac: @unchecked Sendable {
                 switch latest(day)?.1 {
                 case .done: return "d"
                 case .missed: return "x"
+                case .other: return "u" // never recorded: the Mac refuses an outcome it doesn't know
                 case nil: return day < today ? "u" : day == today ? "o" : "_"
                 }
             })
@@ -389,7 +402,7 @@ final class FakeMac: @unchecked Sendable {
         case ("POST", "attempts"):
             if let key, let repeated = attempts.firstIndex(where: { $0.key == key }) { return answer(200, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: repeated))) }
             let day = (body["date"] as? String).flatMap(Day.init) ?? today
-            guard let outcome = (body["outcome"] as? String).flatMap(AttemptOutcome.init) else { return error(400, "invalid", "An attempt is done or missed") }
+            guard let outcome = (body["outcome"] as? String).map(AttemptOutcome.init(rawValue:)), outcome.isKnown else { return error(400, "invalid", "An attempt is done or missed") }
             attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false, (body["at"] as? String).flatMap(HubJSON.parseDate) ?? Date()))
             settleAspiration(index)
             return answer(201, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: attempts.count - 1)))

@@ -184,7 +184,7 @@ public struct SyncEngine: Sendable {
                 await store.forget(aspiration: id)
                 gone = "“\(change.aspirationName ?? "That pre-habit")” was deleted on your Mac."
             } else {
-                gone = "Wishes and pre-habits need a newer version of Todos on your Mac."
+                gone = AspirationText.macTooOldForWishes
             }
             _ = await store.replace(change, with: change.kind, state: .rejected(message: gone))
         } catch let error as HubError where error.isAboutThisChange {

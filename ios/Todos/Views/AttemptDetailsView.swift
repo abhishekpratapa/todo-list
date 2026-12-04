@@ -235,7 +235,7 @@ struct AttemptDetailsView: View {
         guard !started else { return }
         started = true
         details = model.loggedDetails(aspiration, yesterday: yesterday)
-        outcome = shown?.outcome ?? .done
+        outcome = shown?.outcome.flatMap { $0.isKnown ? $0 : nil } ?? .done // only Done and Missed are logged here
         finder.start()
     }
 

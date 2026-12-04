@@ -19,6 +19,9 @@ extension Aspiration {
     /// that is not a pre-habit is returned as it is.
     public func reckoned(with changes: [PendingChange] = [], now: Date = Date(), zone: TimeZone = .current) -> Aspiration {
         guard isPrehabit, var round, let plan = round.plan, let today, let yesterday else { return self }
+        // A schedule this app can't read: which days it asks for is the Mac's to say, so
+        // nothing is walked forward. This iPhone's own attempts still show on top.
+        guard plan.schedule.isKnown else { return withOwnAttempts(changes) }
         // Never earlier than the day the Mac spoke of: a clock set back can't unwind it.
         let now = max(today.day, HabitClock.day(of: now, zone: zone, dayStart: .defaultDayStart))
 
@@ -75,6 +78,24 @@ extension Aspiration {
         }
         shown.today = state(now, today)
         shown.yesterday = state(now.adding(days: -1), now.adding(days: -1) == yesterday.day ? yesterday : today)
+        return shown
+    }
+
+    /// Today and yesterday as the Mac last said, with this iPhone's waiting attempts on top:
+    /// the latest made counts, and one taken back empties its day.
+    func withOwnAttempts(_ changes: [PendingChange]) -> Aspiration {
+        var shown = self
+        func set(_ day: Day, _ outcome: AttemptOutcome?) {
+            if shown.today?.day == day { shown.today?.outcome = outcome; shown.today?.attempt = nil }
+            if shown.yesterday?.day == day { shown.yesterday?.outcome = outcome; shown.yesterday?.attempt = nil }
+        }
+        for change in changes where change.isWaiting && change.aspirationID == id {
+            switch change.kind {
+            case .attempt(_, _, let outcome, let day, _, _, _, _): set(day, outcome)
+            case .undoAttempt(_, _, let day, _, _, _): set(day, nil)
+            default: break
+            }
+        }
         return shown
     }
 

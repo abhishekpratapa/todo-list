@@ -108,7 +108,7 @@ struct PrehabitDetailView: View {
                 if let suggestion = round.suggestion {
                     Section("Suggested") {
                         Text(suggestion.text)
-                        if let plan = suggestion.plan {
+                        if let plan = suggestion.plan, plan.isKnown, aspiration.planIsEditable {
                             Button("Revise with This") { sheet = .plan(.revise, plan) }
                         }
                     }
@@ -166,6 +166,7 @@ struct PrehabitDetailView: View {
         case .prehabit: "A pre-habit, on trial"
         case .habit: "Graduated: now a habit"
         case .dropped: "Dropped"
+        case .other: AspirationText.unknownStage
         }
     }
 
@@ -205,8 +206,10 @@ struct PrehabitDetailView: View {
             Section {
                 Text("The round is over. Revise it for another round, graduate it into a habit, or drop it.")
                 HStack {
-                    Button("Revise") { sheet = .plan(.revise, nil) }
-                    Spacer()
+                    if aspiration.planIsEditable {
+                        Button("Revise") { sheet = .plan(.revise, nil) }
+                        Spacer()
+                    }
                     Button("Graduate") { graduate(aspiration, round) }
                     Spacer()
                     Button("Drop", role: .destructive) { confirmingDrop = true }
@@ -360,12 +363,12 @@ struct PrehabitDetailView: View {
             switch aspiration.stage {
             case .prehabit:
                 if round?.awaitsDecision != true {
-                    Button("Revise the Plan…") { sheet = .plan(.revise, nil) }
+                    if aspiration.planIsEditable { Button("Revise the Plan…") { sheet = .plan(.revise, nil) } }
                     Button("Graduate into a Habit…") { if let round { graduate(aspiration, round) } }
                     Button("Drop…", role: .destructive) { confirmingDrop = true }
                 }
             case .wish:
-                Button("Make It a Pre-habit Now…") { sheet = .plan(.promote, nil) }
+                if aspiration.planIsEditable { Button("Make It a Pre-habit Now…") { sheet = .plan(.promote, nil) } }
                 Button("Drop…", role: .destructive) { confirmingDrop = true }
             case .dropped:
                 Button("Bring Back as a Wish") { Task { await model.bringBack(aspiration) } }
@@ -373,10 +376,13 @@ struct PrehabitDetailView: View {
                 if let habit = aspiration.habitId, model.habits.contains(where: { $0.id == habit }) {
                     Button("Open the Habit") { model.requestedHabit = habit }
                 }
+            case .other:
+                EmptyView() // a stage only a newer Mac knows: nothing here could be sure what it does
             }
             Button("Delete…", role: .destructive) { confirmingDelete = true }
         } footer: {
-            if aspiration.stage != .wish { Text("Changing the plan or the stage needs your Mac. Logging an attempt doesn’t.") }
+            if !aspiration.planIsEditable { Text(AspirationText.updateToEdit) }
+            else if aspiration.stage != .wish { Text("Changing the plan or the stage needs your Mac. Logging an attempt doesn’t.") }
         }
     }
 

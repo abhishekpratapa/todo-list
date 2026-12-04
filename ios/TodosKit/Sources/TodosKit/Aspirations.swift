@@ -10,17 +10,79 @@
 import Foundation
 
 /// A pre-habit's attempt on a day: it was done, or it wasn't.
-public enum AttemptOutcome: String, Codable, Sendable, Hashable {
+public enum AttemptOutcome: Codable, Sendable, Hashable {
     case done, missed
+    /// One a newer Mac has and this app doesn't, kept by its name. It is shown, never sent.
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "done": self = .done
+        case "missed": self = .missed
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .done: "done"
+        case .missed: "missed"
+        case .other(let name): name
+        }
+    }
+
+    public var isKnown: Bool {
+        if case .other = self { return false }
+        return true
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    /// By its name, so the cache on this iPhone keeps one this app doesn't know.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
 }
 
 public struct Aspiration: Codable, Sendable, Equatable, Identifiable {
-    public enum Stage: String, Codable, Sendable, Hashable {
+    public enum Stage: Codable, Sendable, Hashable {
         case wish, prehabit, habit, dropped
+        /// A stage added on the Mac later, kept by its name rather than failing the list.
+        /// It is listed, and nothing is offered on it but to look, until the app is updated:
+        /// read as any stage this app knows, a button could undo what the Mac meant.
+        case other(String)
 
-        /// A stage added on the Mac later reads as put away, so it shows nowhere rather than failing the list.
+        public init(rawValue: String) {
+            switch rawValue {
+            case "wish": self = .wish
+            case "prehabit": self = .prehabit
+            case "habit": self = .habit
+            case "dropped": self = .dropped
+            default: self = .other(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .wish: "wish"
+            case .prehabit: "prehabit"
+            case .habit: "habit"
+            case .dropped: "dropped"
+            case .other(let name): name
+            }
+        }
+
         public init(from decoder: Decoder) throws {
-            self = Stage(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .dropped
+            self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+        }
+
+        /// By its name, for the cache on this iPhone. The app never sends a stage.
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.singleValueContainer()
+            try c.encode(rawValue)
         }
     }
 
@@ -166,6 +228,11 @@ public struct Aspiration: Codable, Sendable, Equatable, Identifiable {
     public var isFaded: Bool { faded == true }
     /// The plan the round under way runs to, which is the one that counts.
     public var currentPlan: AspirationPlan? { round?.plan ?? plan }
+
+    /// Whether this app can offer a new plan for it. Not while its plan has a part a newer
+    /// Mac sent that this app can't read: the form would start from a guess, and sending
+    /// it would overwrite what the Mac has.
+    public var planIsEditable: Bool { currentPlan?.isKnown ?? true }
 }
 
 /// How often a plan asks: every day, on chosen days of the week, or a number of days a week.
@@ -173,25 +240,30 @@ public enum PlanSchedule: Sendable, Hashable, Codable {
     case daily
     case days([Weekday])
     case weekly(target: Int)
+    /// A kind a newer Mac has and this app doesn't, kept by its name. Which days it asks
+    /// for is the Mac's to say (each pre-habit's today and yesterday carry it), and the
+    /// app never sends it back (HubClient refuses to).
+    case other(String)
 
     private enum CodingKeys: String, CodingKey { case kind, days, target }
 
     /// The Mac sends an object; a request may also say just "daily".
     public init(from decoder: Decoder) throws {
         if let text = try? decoder.singleValueContainer().decode(String.self) {
-            guard text == "daily" else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "A schedule this app does not know")) }
-            self = .daily
+            self = text == "daily" ? .daily : .other(text)
             return
         }
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        switch try c.decode(String.self, forKey: .kind) {
+        let kind = try c.decode(String.self, forKey: .kind)
+        switch kind {
         case "daily": self = .daily
         case "days": self = .days(try c.decode([Weekday].self, forKey: .days))
         case "weekly": self = .weekly(target: try c.decode(Int.self, forKey: .target))
-        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "A kind of schedule this app does not know")
+        default: self = .other(kind)
         }
     }
 
+    /// An unknown kind is written by its name alone, for the cache on this iPhone.
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
@@ -203,6 +275,8 @@ public enum PlanSchedule: Sendable, Hashable, Codable {
         case .weekly(let target):
             try c.encode("weekly", forKey: .kind)
             try c.encode(target, forKey: .target)
+        case .other(let kind):
+            try c.encode(kind, forKey: .kind)
         }
     }
 
@@ -211,22 +285,30 @@ public enum PlanSchedule: Sendable, Hashable, Codable {
         return false
     }
 
+    public var isKnown: Bool {
+        if case .other = self { return false }
+        return true
+    }
+
     /// Whether a day plan asks for that day of the week. A plan counted in weeks asks for
-    /// none in particular, and any day may be logged.
+    /// none in particular, and any day may be logged. Of an unknown kind this app can't
+    /// say, so it names none: no reminders are planned from it.
     public func asks(_ day: Day) -> Bool {
         switch self {
         case .daily: true
         case .days(let days): days.contains(Weekday(day))
         case .weekly: true
+        case .other: false
         }
     }
 
-    /// Days a week it asks for.
-    public var perWeek: Int {
+    /// Days a week it asks for; nil for a kind this app doesn't know.
+    public var perWeek: Int? {
         switch self {
         case .daily: 7
         case .days(let days): days.count
         case .weekly(let target): target
+        case .other: nil
         }
     }
 }
@@ -234,11 +316,48 @@ public enum PlanSchedule: Sendable, Hashable, Codable {
 /// What graduating takes.
 public struct AspirationBar: Codable, Sendable, Hashable {
     /// Where a successful attempt must keep happening: nowhere in particular, or the same place, time or cue.
-    public enum Anchor: String, Codable, Sendable, CaseIterable, Hashable {
+    public enum Anchor: Codable, Sendable, Hashable {
         case none, place, time, cue, either, both
+        /// One a newer Mac has and this app doesn't, kept by its name: read as none, a
+        /// revision from here would take it off.
+        case other(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "none": self = .none
+            case "place": self = .place
+            case "time": self = .time
+            case "cue": self = .cue
+            case "either": self = .either
+            case "both": self = .both
+            default: self = .other(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .none: "none"
+            case .place: "place"
+            case .time: "time"
+            case .cue: "cue"
+            case .either: "either"
+            case .both: "both"
+            case .other(let name): name
+            }
+        }
+
+        public var isKnown: Bool {
+            if case .other = self { return false }
+            return true
+        }
 
         public init(from decoder: Decoder) throws {
-            self = Anchor(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .none
+            self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.singleValueContainer()
+            try c.encode(rawValue)
         }
     }
 
@@ -333,6 +452,10 @@ public struct AspirationPlan: Codable, Sendable, Hashable {
 
     /// Weeks, for a plan counted in weeks.
     public var weeks: Int { length / 7 }
+
+    /// Whether this app can read every part of it: a newer Mac may send a schedule or an
+    /// anchor it doesn't know. One it can't read is shown, never edited or sent.
+    public var isKnown: Bool { schedule.isKnown && bar.anchor.isKnown }
 }
 
 /// One line of the graduation checklist, worded by the Mac, so every client shows the same.
@@ -443,9 +566,20 @@ public struct RevisionSuggestion: Codable, Sendable, Equatable {
 /// The habit graduating would make, before anything is changed.
 public struct SuggestedHabit: Codable, Sendable, Equatable {
     public var name: String
-    public var schedule: HabitSchedule
+    /// Nil when a newer Mac suggests a kind of schedule this app doesn't know: the rest
+    /// of the round still reads, and graduating here starts from an everyday habit.
+    public var schedule: HabitSchedule?
     /// The place, the cue, the minimum and the round's numbers, in words.
     public var note: String?
+
+    private enum CodingKeys: String, CodingKey { case name, schedule, note }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        schedule = try? c.decodeIfPresent(HabitSchedule.self, forKey: .schedule)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
 }
 
 /// One day of a round.

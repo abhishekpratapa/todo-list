@@ -50,18 +50,66 @@ struct AspirationModelTests {
         #expect(full.places?.top?.name == "Stanford" && full.places?.places.count == 2)
         #expect(full.times?.windows.first?.centre == ClockTime("09:50") && full.times?.windows.first?.from == ClockTime("09:20") && full.times?.spread == 45)
         #expect(full.cue?.name == nil && full.cue?.of == 7)
-        #expect(full.suggestedHabit?.name == "Type faster" && full.suggestedHabit?.schedule.slots.first?.remind == ClockTime("09:20"))
+        #expect(full.suggestedHabit?.name == "Type faster" && full.suggestedHabit?.schedule?.slots.first?.remind == ClockTime("09:20"))
         #expect(a.attempts?.first?.conditions == ["slept well": false] && a.attempts?.first?.outcome == .done && a.attempts?.first?.place == "Stanford")
 
         let again = try HubJSON.decoder().decode(Aspiration.self, from: HubJSON.encoder().encode(a))
         #expect(again == a)
     }
 
-    @Test("a stage, an anchor or a day state added on the Mac later doesn't break the list")
+    @Test("a stage, an anchor, an outcome or a day state added on the Mac later doesn't break the list, and is kept by its name")
     func unknownValues() throws {
         let a = try decode(Aspiration.self, #"{"id":5,"title":"Stretch","stage":"someday","rev":1,"bar":{"minRate":0.7,"anchor":"weather"}}"#)
-        #expect(a.stage == .dropped && a.bar?.anchor == AspirationBar.Anchor.none && a.phrasings.isEmpty)
+        #expect(a.stage == .other("someday") && a.bar?.anchor == .other("weather") && a.phrasings.isEmpty)
+        #expect(!a.isPrehabit && !a.isWish && a.stage.rawValue == "someday")
         #expect(try decode(RoundDay.self, #"{"day":"2026-10-01","state":"paused"}"#).state == .off)
+        let day = try decode(Aspiration.DayState.self, #"{"day":"2026-10-01","asked":true,"outcome":"skipped"}"#)
+        #expect(day.outcome == .other("skipped") && day.outcome?.isKnown == false)
+        // Kept on this iPhone as they came.
+        #expect(try HubJSON.decoder().decode(Aspiration.self, from: HubJSON.encoder().encode(a)) == a)
+        #expect(try HubJSON.decoder().decode(Aspiration.DayState.self, from: HubJSON.encoder().encode(day)) == day)
+        #expect(AspirationText.outcome(.other("skipped")) == "Skipped" && AspirationText.outcome(.done) == "Done")
+        #expect(AspirationText.bar(AspirationBar(anchor: .other("weather"))).hasSuffix("an anchor this version of the app can’t show"))
+    }
+
+    @Test("a list from a newer Mac, with a schedule and a stage this app doesn't know, comes through whole")
+    func newerMac() throws {
+        let json = """
+        {"aspirations":[
+          {"id":1,"title":"Swim","stage":"prehabit","rev":3,"plan":{"schedule":{"kind":"monthly","dates":[1,15]},"length":60,"conditions":[],"bar":{"minRate":0.8}},
+           "planLine":"on the 1st and 15th for 2 months",
+           "round":{"n":1,"start":"2026-10-01","end":"2026-11-29","complete":false,"asked":1,"done":1,"missed":0,"unlogged":0,"total":4,"met":false,"canMeet":true,"calendar":"d",
+                    "plan":{"schedule":{"kind":"monthly","dates":[1,15]},"length":60,"conditions":[],"bar":{"minRate":0.8}}},
+           "today":{"day":"2026-10-15","asked":true,"outcome":null},"yesterday":{"day":"2026-10-14","asked":false,"outcome":null}},
+          {"id":2,"title":"Learn the cello","stage":"someday","rev":1},
+          {"id":3,"title":"Type faster","stage":"prehabit","rev":1,"plan":{"schedule":{"kind":"days","days":["mon","thu"]},"length":14,"conditions":[],"bar":{"minRate":0.8,"anchor":"place"}}}
+        ],"wishes":0,"version":7}
+        """
+        let list = try decode(HubClient.AspirationList.self, json)
+        #expect(list.aspirations.map(\.id) == [1, 2, 3])
+        let swim = list.aspirations[0], cello = list.aspirations[1], typing = list.aspirations[2]
+
+        #expect(swim.isPrehabit && swim.currentPlan?.schedule == .other("monthly") && swim.currentPlan?.length == 60)
+        #expect(AspirationText.plan(try #require(swim.currentPlan)) == "A schedule this version of the app can’t show")
+        #expect(!swim.planIsEditable && swim.currentPlan?.isKnown == false, "its plan isn't offered for editing")
+        #expect(swim.currentPlan?.schedule.asks(Day("2026-10-15")!) == false, "no reminders are planned from a schedule the app can't read")
+        #expect(cello.stage == .other("someday") && cello.planIsEditable)
+        #expect(typing.planIsEditable && typing.currentPlan?.schedule == .days([.mon, .thu]) && typing.currentPlan?.bar.anchor == .place)
+
+        // Kept on this iPhone and read back the same.
+        let kept = try HubJSON.decoder().decode([Aspiration].self, from: HubJSON.encoder().encode(list.aspirations))
+        #expect(kept == list.aspirations)
+    }
+
+    @Test("a plan with a part only a newer Mac knows is never sent back")
+    func unknownPlanNotSent() async throws {
+        let stub = StubTransport()
+        let client = Sample.client(stub)
+        let plan = AspirationPlan(schedule: .other("monthly"))
+        await #expect(throws: HubError.self) { _ = try await client.revise(1, plan: plan) }
+        await #expect(throws: HubError.self) { _ = try await client.promote(1, plan: AspirationPlan(bar: AspirationBar(anchor: .other("weather")))) }
+        await #expect(throws: HubError.self) { _ = try await client.logAttempt(1, HubClient.AttemptDraft(outcome: .other("skipped"))) }
+        #expect(stub.requests.isEmpty, "nothing reached the Mac")
     }
 
     @Test("a plan sends every field, empty ones as null, so a revision can take a time out")
@@ -149,6 +197,20 @@ struct AspirationReckoningTests {
         let over = mac.reckoned(now: at("2026-10-16", "09:00"), zone: chicago)
         #expect(over.round?.complete == true && over.round?.outcome == "ended" && over.round?.awaitsDecision == true && over.round?.left == 0 && over.today?.asked == false)
         #expect(over.round?.line == "Round 1 · ended 2026-10-14 · 50%")
+    }
+
+    @Test("a schedule only a newer Mac knows: nothing is walked forward, and this iPhone's own attempts still show")
+    func unknownSchedule() {
+        var newer = mac
+        newer.round?.plan?.schedule = .other("monthly")
+        newer.plan?.schedule = .other("monthly")
+        let shown = newer.reckoned(with: [attempt(.done, "2026-10-11")], now: at("2026-10-13", "09:00"), zone: chicago)
+        #expect(shown.round == newer.round, "the Mac's numbers stand")
+        #expect(shown.today?.day == Day("2026-10-11") && shown.today?.outcome == .done)
+        let mine = attempt(.missed, "2026-10-11")
+        let undo = PendingChange(kind: .undoAttempt(aspiration: 1, name: "Type faster", day: Day("2026-10-11")!, attempts: [], keys: [mine.id], at: Date()))
+        #expect(newer.reckoned(with: [mine, undo], now: at("2026-10-11", "12:00"), zone: chicago).today?.outcome == nil)
+        #expect(PrehabitReminderPlan.plan(for: [newer], now: at("2026-10-11", "06:00"), zone: chicago).isEmpty)
     }
 
     @Test("a round that leaves empty days out of the rate")

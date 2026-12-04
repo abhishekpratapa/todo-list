@@ -31,6 +31,8 @@ extension AppModel {
     /// Aspirations that became habits, and ones put away.
     var graduated: [Aspiration] { aspirations.filter { $0.stage == .habit } }
     var dropped: [Aspiration] { aspirations.filter { $0.stage == .dropped } }
+    /// Aspirations at a stage only a newer Mac knows.
+    var otherStages: [Aspiration] { aspirations.filter { if case .other = $0.stage { true } else { false } } }
 
     /// One aspiration as shown: read in full if it has been, else as the list has it.
     func aspiration(_ id: Int) -> Aspiration? {
@@ -115,6 +117,17 @@ extension AppModel {
 
     // MARK: Wishes
 
+    /// Says a wish typed as one. Until the app has heard which API revision the Mac speaks
+    /// (right after pairing, say), it asks first, so a wish never goes to a Mac too old to
+    /// take it. Returns false, saving nothing, when it is too old: the text stays where it
+    /// was typed, for the owner to see. If the Mac can't be reached to ask, the wish is kept
+    /// as one and waits; a Mac that turns out too old sets it aside in Sync, in its words.
+    func sayWishChecked(_ text: String) async -> Bool {
+        if await takesWishes() == false { return false }
+        await sayWish(text)
+        return true
+    }
+
     /// Says a wish: "I'd like to …". It is saved at once and the Mac counts it when it can
     /// be reached; what the Mac answers ("said on 3 days, now a pre-habit") is shown then.
     /// `id` counts it towards that aspiration, as bringing back a dropped one does.
@@ -139,6 +152,9 @@ extension AppModel {
     func wishFromOutside(_ text: String, waitingAtMost seconds: Double = 8) async -> WishOutcome {
         await start()
         guard phase == .paired, let store else { return .notPaired }
+        // Only what is known already: Siri shouldn't wait on a Mac that may not answer. If it
+        // turns out too old, the wish is set aside and that is the answer.
+        guard mayWish else { return .refused(AspirationText.macTooOldForWishes) }
         holdingSaid = true
         defer { holdingSaid = false }
         let change = await store.add(.wish(text: text, aspiration: nil, at: Date(), zone: TimeZone.current.identifier))
@@ -153,8 +169,10 @@ extension AppModel {
             if case .rejected(let message) = still.state { return .refused(message) }
             return .waiting
         }
-        // Told here, so it isn't told again when the app is next opened.
+        // Told here, so it isn't told again when the app is next opened. Answers to wishes
+        // said earlier, sent with it, are kept for the app to show.
         let said = await store.takeSaid()
+        for earlier in said.dropLast() { await store.noteSaid(earlier) }
         return said.last.map(WishOutcome.said) ?? .waiting
     }
 
@@ -336,7 +354,7 @@ extension AppModel {
         guard let error = error as? HubError else { return nil }
         switch error {
         case .notFound(let message) where message == "No such endpoint.":
-            return "Wishes and pre-habits need a newer version of Todos on your Mac."
+            return AspirationText.macTooOldForWishes
         case .notFound:
             Task { await refreshAspirations() }
             return "That is no longer on your Mac."

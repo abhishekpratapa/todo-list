@@ -131,6 +131,19 @@ struct AspirationsView: View {
                     }
                 }
             }
+            if !model.otherStages.isEmpty {
+                // Stages a newer Mac has: listed so nothing goes missing, with nothing to do but look.
+                Section("Newer on your Mac") {
+                    ForEach(model.otherStages) { aspiration in
+                        NavigationLink(value: HabitRoute.aspiration(aspiration.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(aspiration.title)
+                                Text(AspirationText.unknownStage).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             Section {
                 NavigationLink(value: HabitRoute.tuning) {
                     Label("Tuning", systemImage: "slider.horizontal.3")
@@ -160,14 +173,14 @@ struct AspirationsView: View {
             }
         }
         .swipeActions(edge: .leading) {
-            Button("Pre-habit") { promoting = aspiration }.tint(.teal)
+            if aspiration.planIsEditable { Button("Pre-habit") { promoting = aspiration }.tint(.teal) }
         }
         .swipeActions(edge: .trailing) {
             Button("Delete", role: .destructive) { deleting = aspiration }
             Button("Drop") { Task { failure = await model.drop(aspiration) } }.tint(.gray)
         }
         .contextMenu {
-            Button("Make It a Pre-habit Now…") { promoting = aspiration }
+            if aspiration.planIsEditable { Button("Make It a Pre-habit Now…") { promoting = aspiration } }
             Button("Say It Again") { Task { await model.sayWish(aspiration.title, id: aspiration.id) } }
             Button("Drop") { Task { failure = await model.drop(aspiration) } }
             Button("Delete…", role: .destructive) { deleting = aspiration }
@@ -180,6 +193,11 @@ struct AspirationsView: View {
         wish = ""
         preview = nil
         typing = false
-        Task { await model.sayWish(text) }
+        Task {
+            if await !model.sayWishChecked(text) {
+                wish = text // the Mac is too old for wishes: nothing was saved, and the words stay
+                failure = AspirationText.macTooOldForWishes
+            }
+        }
     }
 }
