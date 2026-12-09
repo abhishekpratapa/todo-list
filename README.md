@@ -38,6 +38,7 @@ scripts/build-cli.js builds the `todos` command into the app (part of `npm run d
 docs/openapi.json    API reference
 docs/ASPIRATIONS-TUNING.md  which aspiration settings matter, measured
 docs/SECURITY.md     what remote access and the local socket protect, and what they don't
+docs/SYNC.md         the design for a Todos service on every device, syncing through this Mac (being built)
 test/                `npm test` (Node's built-in runner, no dependencies); test/app/ runs the real app (`npm run test:app`)
 cli/                 the `todos` command-line client (Go)
 ios/                 the iPhone app (see ios/README.md)
