@@ -664,8 +664,9 @@ const shareHelp = "a percent (80 or 80%) or a fraction from 0 to 1 (0.8; 1 is 10
 
 // parseShare reads a share. A number from 0 to 1 is a fraction: 0.8 is 80% and
 // 1 is 100%. A number above 1, or one ending in %, is a percent: 80 and 80%
-// are 80%. A bare number above 1 with a fraction (1.5) is refused: it reads as
-// a fraction that went wrong as easily as a percent, so 1.5% must say the %.
+// are 80%, and so is 80.5 (80.5%). A bare number between 1 and 2 with a decimal
+// part (1.5) is refused: it reads as a fraction that went wrong as easily as a
+// percent, so 1.5% must say the %.
 func parseShare(s string) (float64, error) {
 	s = strings.TrimSpace(s)
 	num := strings.TrimSpace(strings.TrimSuffix(s, "%"))
@@ -678,7 +679,7 @@ func parseShare(s string) (float64, error) {
 		return 0, fmt.Errorf("%q is below 0%%: give %s", s, shareHelp)
 	}
 	if !pct && n > 1 {
-		if n != math.Trunc(n) {
+		if n < 2 && n != math.Trunc(n) {
 			return 0, fmt.Errorf("%q could be meant either way: a fraction is from 0 to 1 (0.8 is 80%%), and for %s%% write %s%%", s, num, num)
 		}
 		pct = true

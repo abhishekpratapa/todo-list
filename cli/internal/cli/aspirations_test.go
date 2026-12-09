@@ -484,7 +484,7 @@ func TestPlanFlags(t *testing.T) {
 func TestParseShare(t *testing.T) {
 	for in, want := range map[string]float64{
 		"0": 0, "0.5": 0.5, "0.8": 0.8, "1": 1, " 1 ": 1,
-		"80": 0.8, "80%": 0.8, "100%": 1, "100": 1, "1%": 0.01, "1.5%": 0.015, "0%": 0, "80.5%": 0.805,
+		"80": 0.8, "80%": 0.8, "100%": 1, "100": 1, "1%": 0.01, "1.5%": 0.015, "0%": 0, "80.5%": 0.805, "80.5": 0.805, "2.5": 0.025,
 	} {
 		if got, err := parseShare(in); err != nil || math.Abs(got-want) > 1e-12 {
 			t.Errorf("parseShare(%q) = %v, %v; want %v", in, got, err, want)
@@ -492,7 +492,7 @@ func TestParseShare(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"1.5":  `"1.5" could be meant either way: a fraction is from 0 to 1 (0.8 is 80%), and for 1.5% write 1.5%`,
-		"80.5": `for 80.5% write 80.5%`,
+		"1.99": `for 1.99% write 1.99%`,
 		"101":  `"101" is over 100%`,
 		"150%": `"150%" is over 100%`,
 		"-0.2": `"-0.2" is below 0%`,
