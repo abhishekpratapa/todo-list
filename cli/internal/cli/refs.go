@@ -12,6 +12,9 @@ import (
 
 var idRE = regexp.MustCompile(`^#?(\d+)$`)
 
+// provRE is a task this device made that the hub hasn't numbered yet: ~4.
+var provRE = regexp.MustCompile(`^#?~(\d+)$`)
+
 // taskID turns what the user typed into a task's id. A number (12 or #12) is
 // the id. Anything else is matched against titles: every word must appear in
 // the title, open tasks are preferred over finished ones, and an exact title
@@ -21,6 +24,10 @@ func (a *App) taskID(ctx context.Context, s *Session, ref string) (int, error) {
 	ref = strings.TrimSpace(ref)
 	if m := idRE.FindStringSubmatch(ref); m != nil {
 		return strconv.Atoi(m[1])
+	}
+	if m := provRE.FindStringSubmatch(ref); m != nil {
+		n, err := strconv.Atoi(m[1])
+		return -n, err
 	}
 	if ref == "" {
 		return 0, usagef("which task? Give its number or some words from its title")
@@ -69,13 +76,13 @@ func (a *App) taskID(ctx context.Context, s *Session, ref string) (int, error) {
 				lines = append(lines, fmt.Sprintf("  … and %d more", len(candidates)-i))
 				break
 			}
-			lines = append(lines, fmt.Sprintf("  #%d  %s", t.ID, t.Title))
+			lines = append(lines, fmt.Sprintf("  #%s  %s", api.Ref(t.ID), t.Title))
 		}
 		return 0, usagef("%q matches %d tasks; use a number:\n%s", ref, len(candidates), strings.Join(lines, "\n"))
 	}
 	options := make([]string, len(candidates))
 	for i, t := range candidates {
-		options[i] = fmt.Sprintf("#%d  %s", t.ID, t.Title)
+		options[i] = fmt.Sprintf("#%s  %s", api.Ref(t.ID), t.Title)
 	}
 	choice, err := a.prompter().Choose(fmt.Sprintf("Which task did you mean by %q?", ref), options)
 	if err != nil {

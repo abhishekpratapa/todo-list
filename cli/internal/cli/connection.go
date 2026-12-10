@@ -403,15 +403,27 @@ func (a *App) statusInfoCmd() *cobra.Command {
 				address = s.Profile.Profile.URL
 				waiting, refused = a.queueFor(s.Profile.Name).Count()
 			}
+			// On a device, how its sync with the Mac stands.
+			var sync *api.SyncStatus
+			if s.Info.Role == "device" {
+				sync, _ = s.Client.SyncStatus(cmd.Context())
+			}
 			if a.json {
-				return a.p().Value(map[string]any{
+				body := map[string]any{
 					"profile": s.Profile.Name, "transport": transport, "address": address,
 					"appVersion": s.Info.AppVersion, "apiVersion": s.Info.APIVersion, "cliVersion": a.Version, "minClientVersions": s.Info.MinClientVersions,
 					"queue": map[string]int{"waiting": waiting, "refused": refused},
-				})
+				}
+				if sync != nil {
+					body["sync"] = sync
+				}
+				return a.p().Value(body)
 			}
 			where := address
-			if s.Profile.Local {
+			switch {
+			case s.Info.Role == "device":
+				where = "this laptop's todosd, through " + a.tildify(address)
+			case s.Profile.Local:
 				where = "this Mac, through " + a.tildify(address)
 			}
 			fmt.Fprintf(a.Out, "profile  %s\n", s.Profile.Name)
@@ -420,6 +432,9 @@ func (a *App) statusInfoCmd() *cobra.Command {
 			fmt.Fprintf(a.Out, "todos    %s\n", a.Version)
 			if waiting+refused > 0 {
 				fmt.Fprintf(a.Out, "queue    %d waiting, %d turned down (todos queue)\n", waiting, refused)
+			}
+			if sync != nil {
+				fmt.Fprintf(a.Out, "sync     %s\n", sync.Line)
 			}
 			return nil
 		},

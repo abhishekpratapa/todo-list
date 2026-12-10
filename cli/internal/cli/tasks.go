@@ -53,15 +53,15 @@ func (a *App) result(verb string, res *api.TaskResult, many bool) error {
 	}
 	p.Changed(verb, &res.Task)
 	if res.Next != nil {
-		p.Note("next occurrence is #%d, due %s", res.Next.ID, res.Next.Due)
+		p.Note("next occurrence is #%s, due %s", api.Ref(res.Next.ID), res.Next.Due)
 	}
 	// The tasks that waited for this one, now with nothing unfinished to depend on.
 	for i := range res.Unblocked {
 		u := &res.Unblocked[i]
 		if u.Ready != nil && *u.Ready {
-			p.Note("now ready: #%d %s", u.ID, u.Title)
+			p.Note("now ready: #%s %s", api.Ref(u.ID), u.Title)
 		} else {
-			p.Note("#%d %s no longer waits on other tasks", u.ID, u.Title)
+			p.Note("#%s %s no longer waits on other tasks", api.Ref(u.ID), u.Title)
 		}
 	}
 	return nil
@@ -448,7 +448,7 @@ func (a *App) todayCmd() *cobra.Command {
 			if len(today.Held) > 0 && p.Styled {
 				names := make([]string, len(today.Held))
 				for i, t := range today.Held {
-					names[i] = fmt.Sprintf("#%d %s", t.ID, t.Title)
+					names[i] = fmt.Sprintf("#%s %s", api.Ref(t.ID), t.Title)
 				}
 				p.Blank()
 				p.Note("Due now but not ready: %s", strings.Join(names, ", "))
@@ -791,7 +791,7 @@ func (a *App) rmCmd() *cobra.Command {
 				return err
 			}
 			if !yes {
-				ok, err := a.prompter().Confirm(fmt.Sprintf("Delete #%d “%s”?", t.ID, t.Title))
+				ok, err := a.prompter().Confirm(fmt.Sprintf("Delete #%s “%s”?", api.Ref(t.ID), t.Title))
 				if err != nil {
 					return err
 				}
@@ -809,7 +809,7 @@ func (a *App) rmCmd() *cobra.Command {
 			case a.json:
 				return p.Value(map[string]any{"deleted": map[string]any{"id": t.ID, "title": t.Title}})
 			case p.Styled:
-				fmt.Fprintf(p.W, "Deleted #%d %s\n", t.ID, t.Title)
+				fmt.Fprintf(p.W, "Deleted #%s %s\n", api.Ref(t.ID), t.Title)
 			default:
 				fmt.Fprintln(p.W, t.ID)
 			}

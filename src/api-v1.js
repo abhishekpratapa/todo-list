@@ -29,7 +29,8 @@ import { QueryError, selectTasks, todayView, withReadiness } from './query.js';
 import { parseQuickAdd } from './quickadd.js';
 import {
   ROOT, ConflictError, NotFoundError, TodoError,
-  createTodo, dailySummary, deleteTodo, dueGroups, getTodo, load, summarize, today, updateTodo, withClock,
+  conflictsOf, copyCounts, createTodo, dailySummary, deleteTodo, deletedTodos, dueGroups, getTodo, load, restoreTodo, settleConflict,
+  summarize, today, updateTodo, withClock,
 } from './store.js';
 
 // What GET /meta reports, so a client can check it is compatible before relying on
@@ -53,7 +54,9 @@ import {
 //      graduating into a habit; the settings and the feedback questions), and an `aspirations`
 //      event in the live updates.
 //  10  Sync (docs/SYNC.md): /sync/hello, /sync/push and /sync/pull for devices with a token of their own,
-//      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info.
+//      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info. Conflict copies:
+//      `conflicts` on a task, POST /tasks/{id}/conflicts and /tasks/{id}/conflicts/{n}. Deleted tasks:
+//      GET /tasks?deleted=true, POST /tasks/{id}/restore.
 export const API_VERSION = 1;
 export const API_REVISION = 10;
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -82,7 +85,12 @@ const brief = ({ activity, ...task }) => ({ ...task, comments: activity.filter((
 // whole list `todos` (see withReadiness in query.js). Returns a function of one task.
 function describing(todos = load().todos) {
   const worked = new Map(withReadiness(todos, today()).map((t) => [t.id, t]));
-  return (t) => worked.get(t.id) ?? t;
+  // How many conflict copies a task has, when it has any (revision 10).
+  const copies = copyCounts();
+  return (t) => {
+    const out = worked.get(t.id) ?? t;
+    return copies[t.id] ? { ...out, copies: copies[t.id] } : out;
+  };
 }
 
 // `next` is a repeating task's next occurrence; `unblocked` the tasks that completing
@@ -90,8 +98,11 @@ function describing(todos = load().todos) {
 function sendTask(res, status, task, { next, unblocked, ...extra } = {}) {
   const describe = describing();
   res.setHeader('ETag', `"${task.rev}"`);
+  // Its conflict copies, when it has any (revision 10). Left out otherwise, so a
+  // task without them reads as it always has.
+  const conflicts = conflictsOf(task.id);
   json(res, status, {
-    task: describe(task),
+    task: { ...describe(task), ...(conflicts.length ? { conflicts } : {}) },
     ...(next !== undefined ? { next: next && describe(next) } : {}),
     ...(unblocked ? { unblocked: unblocked.map((t) => brief(describe(t))) } : {}),
     ...extra,
@@ -180,13 +191,20 @@ function wholeNumber(q, name, fallback, max) {
 const FILTERS = ['priority', 'assignee', 'project', 'tag', 'tagMode', 'due', 'start', 'hasStart', 'ready', 'blockedByDeps', 'waiting', 'q'];
 
 function listTasks(q) {
+  // The deleted tasks, newest first, to restore one from (revision 10).
+  if (q.get('deleted') === 'true') {
+    const deleted = deletedTodos();
+    return { deleted, total: deleted.length };
+  }
   const limit = wholeNumber(q, 'limit', 200, 500);
   const offset = wholeNumber(q, 'offset', 0, Number.MAX_SAFE_INTEGER);
   const filter = { status: q.get('status') || 'open', ...Object.fromEntries(FILTERS.map((name) => [name, q.get(name)])) };
   const db = load();
   const matching = selectTasks(withReadiness(db.todos, today()), { filter, sort: q.get('sort') }, today());
   // `version` is the list's version, the same number live updates announce.
-  return { tasks: matching.slice(offset, offset + limit).map(brief), total: matching.length, summary: summarize(db.todos), version: db.version };
+  const copies = copyCounts();
+  const withCopies = (t) => (copies[t.id] ? { ...t, copies: copies[t.id] } : t);
+  return { tasks: matching.slice(offset, offset + limit).map((t) => brief(withCopies(t))), total: matching.length, summary: summarize(db.todos), version: db.version };
 }
 
 // The folder a session was started in, as the command-line client reports it:
@@ -311,6 +329,25 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
       deleteTodo(params.id, { ifRev, by: author(req), via: (await write(req, ctx)).via });
       res.writeHead(204);
       return res.end();
+    }],
+
+    // A deleted task back, with what was done to it elsewhere after it was deleted.
+    ['POST', '/tasks/{id}/restore', async ({ req, res, ctx, params }) => sendTask(res, 200, restoreTodo(params.id, author(req), await write(req, ctx)))],
+    // Settling conflict copies (docs/SYNC.md, section 7): keep one copy as the
+    // field's value, drop one, or keep the current value and drop the field's copies.
+    ['POST', '/tasks/{id}/conflicts/{n}', async ({ req, res, ctx, params }) => {
+      const { keep, drop } = only(await readJson(req, ctx.bodyLimit), ['keep', 'drop']);
+      const how = keep === true ? { keep: Number(params.n) } : drop === true ? { drop: [Number(params.n)] } : null;
+      if (!how) throw new RequestError(400, 'invalid', 'Send { "keep": true } to make this copy the value, or { "drop": true } to drop it.');
+      settleConflict(params.id, how, author(req), await write(req, ctx));
+      return sendTask(res, 200, getTodo(params.id));
+    }],
+    ['POST', '/tasks/{id}/conflicts', async ({ req, res, ctx, params }) => {
+      const { field, keep } = only(await readJson(req, ctx.bodyLimit), ['field', 'keep']);
+      if (field !== 'title' && field !== 'notes') throw new RequestError(400, 'invalid', 'Say which field\'s copies to settle: "title" or "notes".');
+      if (keep !== 'current') throw new RequestError(400, 'invalid', `Send { "field": "${field}", "keep": "current" } to keep the value it has and drop its copies.`);
+      settleConflict(params.id, { field, keep }, author(req), await write(req, ctx));
+      return sendTask(res, 200, getTodo(params.id));
     }],
 
     // Additive changes below need no revision: they can't overwrite anyone else's work.

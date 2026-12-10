@@ -316,6 +316,71 @@ func taskPath(id int, rest ...string) string {
 	return v1 + "/tasks/" + strconv.Itoa(id) + strings.Join(rest, "")
 }
 
+// ---------- sync, conflict copies and deleted tasks (revision 10) ----------
+
+// Deleted lists the deleted tasks, newest first.
+func (c *Client) Deleted(ctx context.Context) ([]Deleted, error) {
+	var out struct {
+		Deleted []Deleted `json:"deleted"`
+	}
+	err := c.do(ctx, request{method: "GET", path: v1 + "/tasks", query: url.Values{"deleted": {"true"}}}, &out)
+	return out.Deleted, err
+}
+
+// Restore brings a deleted task back.
+func (c *Client) Restore(ctx context.Context, id int) (*TaskResult, error) {
+	return c.change(ctx, request{method: "POST", path: taskPath(id, "/restore"), key: newKey()})
+}
+
+// SettleCopy keeps one conflict copy as the field's value, or drops it.
+func (c *Client) SettleCopy(ctx context.Context, id, copy int, keep bool) (*TaskResult, error) {
+	body := map[string]bool{"drop": true}
+	if keep {
+		body = map[string]bool{"keep": true}
+	}
+	return c.change(ctx, request{method: "POST", path: taskPath(id, "/conflicts/", strconv.Itoa(copy)), body: body, key: newKey()})
+}
+
+// KeepCurrent keeps a field's value and drops its copies.
+func (c *Client) KeepCurrent(ctx context.Context, id int, field string) (*TaskResult, error) {
+	return c.change(ctx, request{method: "POST", path: taskPath(id, "/conflicts"), body: map[string]string{"field": field, "keep": "current"}, key: newKey()})
+}
+
+// SyncStatus is how this device's sync stands.
+func (c *Client) SyncStatus(ctx context.Context) (*SyncStatus, error) {
+	var out SyncStatus
+	return &out, c.do(ctx, request{method: "GET", path: v1 + "/sync/status"}, &out)
+}
+
+// SyncNow syncs now, and answers how it went.
+func (c *Client) SyncNow(ctx context.Context) (*SyncStatus, error) {
+	var out SyncStatus
+	return &out, c.once(ctx, request{method: "POST", path: v1 + "/sync"}, &out)
+}
+
+// SyncSetup sets sync up with the hub at address. The token goes in the body,
+// never in the URL.
+func (c *Client) SyncSetup(ctx context.Context, address, token string) (*SyncStatus, error) {
+	var out SyncStatus
+	return &out, c.once(ctx, request{method: "POST", path: v1 + "/sync/setup", body: map[string]string{"address": address, "token": token}}, &out)
+}
+
+// SyncRepair says what repair would do, or does it with yes.
+func (c *Client) SyncRepair(ctx context.Context, yes bool) (*Repair, error) {
+	var out Repair
+	r := request{method: "GET", path: v1 + "/sync/repair"}
+	if yes {
+		r = request{method: "POST", path: v1 + "/sync/repair", body: map[string]bool{"yes": true}}
+	}
+	return &out, c.once(ctx, r, &out)
+}
+
+// SyncOff stops syncing. The list stays.
+func (c *Client) SyncOff(ctx context.Context) (*SyncStatus, error) {
+	var out SyncStatus
+	return &out, c.once(ctx, request{method: "POST", path: v1 + "/sync/off"}, &out)
+}
+
 // ---------- health and versions ----------
 
 // Health asks GET /health: is the server there, and what does it speak. It

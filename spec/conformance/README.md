@@ -13,7 +13,8 @@ spec/conformance/
 
 Runners:
 - Node: `test/conformance.test.js`, part of `npm test`.
-- Go and Swift: to come with their folds (phases 5 to 7).
+- Go: `cli/internal/fold/conformance_test.go`, part of `go test ./...` in `cli/`. It folds every case with every delivery listed below and checks the hash. Until the Go fold has habits and aspirations (phase 6), a case holding their events, and each random scenario, is checked on its tasks part only: the runner folds the same logs with Node (`src/fold.js`) and compares that part, and skips the comparison where Node isn't installed.
+- Swift: to come with its fold (phase 7).
 
 ## A case
 

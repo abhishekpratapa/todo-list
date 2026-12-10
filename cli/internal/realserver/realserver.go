@@ -42,6 +42,7 @@ type Server struct {
 	Dir    string // everything it owns is in here
 	Socket string
 	URL    string // the port, reached directly on this machine: http://127.0.0.1:7442
+	Port   int
 
 	mu    sync.Mutex
 	token string
@@ -86,12 +87,17 @@ func ShortDir(tb testing.TB) string {
 
 // Start runs the server, or skips the test where it can't be run: no Node, the
 // app's sources not next to this module, or the port in use.
-func Start(tb testing.TB) *Server {
+func Start(tb testing.TB) *Server { return StartOn(tb, Port) }
+
+// StartOn is Start on another port, for tests in another package that may run
+// at the same time.
+func StartOn(tb testing.TB, port int) *Server {
 	tb.Helper()
 	s := Prepare(tb)
-	if conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", Port), 300*time.Millisecond); err == nil {
+	s.Port, s.URL = port, fmt.Sprintf("http://127.0.0.1:%d", port)
+	if conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.Port), 300*time.Millisecond); err == nil {
 		conn.Close()
-		tb.Skipf("port %d is in use, so the real server can't be started for this test", Port)
+		tb.Skipf("port %d is in use, so the real server can't be started for this test", s.Port)
 	}
 	if err := s.start(tb); err != nil {
 		tb.Fatal(err)
@@ -113,7 +119,7 @@ func (s *Server) start(tb testing.TB) error {
 	cmd.Env = append(os.Environ(),
 		"TODOS_REPO="+Repo(),
 		"TODO_DATA_FILE="+filepath.Join(s.Dir, "data", "todos.json"),
-		fmt.Sprintf("TODO_PORT=%d", Port),
+		fmt.Sprintf("TODO_PORT=%d", s.Port),
 		"TODOS_SOCKET="+s.Socket,
 		"TODOS_TOKEN_FILE="+filepath.Join(s.Dir, "token"),
 		"TODOS_TAILNET_HOST="+TailnetHost,
@@ -297,7 +303,7 @@ func Prepare(tb testing.TB) *Server {
 		tb.Skip("the real server's sources (src/server.js) are not next to this module")
 	}
 	dir := ShortDir(tb)
-	return &Server{Dir: dir, Socket: filepath.Join(dir, "t.sock"), URL: fmt.Sprintf("http://127.0.0.1:%d", Port)}
+	return &Server{Dir: dir, Socket: filepath.Join(dir, "t.sock"), URL: fmt.Sprintf("http://127.0.0.1:%d", Port), Port: Port}
 }
 
 // Run starts a server made by Prepare.

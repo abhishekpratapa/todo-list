@@ -666,6 +666,17 @@
               "type": "integer",
               "default": 0
             }
+          },
+          {
+            "name": "deleted",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "`true` lists the deleted tasks instead, newest first, as `{ deleted, total }`: each `{ id, title, deletedAt, by, via, edits }`, where `edits` counts changes made to it elsewhere after it was deleted. The other parameters are ignored. Added in revision 10."
           }
         ],
         "responses": {
@@ -1618,6 +1629,332 @@
             "$ref": "#/components/parameters/ClaudeSession"
           }
         ]
+      }
+    },
+    "/tasks/{id}/restore": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Task id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Restore a deleted task",
+        "description": "Brings a deleted task back with its number, and with the changes made to it elsewhere after it was deleted, in the order they were made. Tasks that depended on it don't depend on it again. Added in revision 10.",
+        "responses": {
+          "200": {
+            "description": "The restored task.",
+            "headers": {
+              "ETag": {
+                "description": "The task's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Task"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid. See error.code (invalid, invalid_json, unknown_field) and error.message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, subtask or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/conflicts": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Task id."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Keep the current value, dropping a field's copies",
+        "description": "Settles a field: the value it has stays, and its conflict copies are dropped. This is an event, so it syncs; if two devices settle the same field differently, the later wins. Added in revision 10.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "keep"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "enum": [
+                      "title",
+                      "notes"
+                    ]
+                  },
+                  "keep": {
+                    "type": "string",
+                    "enum": [
+                      "current"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The task, with the copies left.",
+            "headers": {
+              "ETag": {
+                "description": "The task's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Task"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid. See error.code (invalid, invalid_json, unknown_field) and error.message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, subtask or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{id}/conflicts/{n}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Task id."
+        },
+        {
+          "name": "n",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The copy's number."
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Keep or drop one conflict copy",
+        "description": "`{ \"keep\": true }` makes the copy the field's value and drops the field's other copies. `{ \"drop\": true }` drops this copy alone. Added in revision 10.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keep": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "drop": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The task, with the copies left.",
+            "headers": {
+              "ETag": {
+                "description": "The task's rev, quoted. Send it back as If-Match when editing.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "$ref": "#/components/schemas/Task"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid. See error.code (invalid, invalid_json, unknown_field) and error.message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the access token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused before authentication: wrong Host, cross-site Origin, a Tailscale account other than the owner's, or Tailscale Funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, subtask or endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/tasks/{id}/dependencies": {
@@ -7658,6 +7995,25 @@
             "type": "boolean",
             "readOnly": true,
             "description": "Open, not marked blocked, every task it depends on done, started, and not waiting. Worked out when read. Added in revision 8."
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConflictCopy"
+            },
+            "description": "The task's conflict copies, oldest first; left out when it has none. Added in revision 10."
+          },
+          "copies": {
+            "type": "integer",
+            "description": "How many conflict copies the task has; left out when none. Added in revision 10."
+          },
+          "ref": {
+            "type": "string",
+            "description": "On a device: how the task is named, \"23\", or \"~4\" while the hub hasn't numbered it (`id` is then -4). Added in revision 10."
+          },
+          "was": {
+            "type": "string",
+            "description": "On a device: the provisional number (\"~4\") the task had there before the hub numbered it. Added in revision 10."
           }
         }
       },
@@ -9343,6 +9699,56 @@
           "today": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "ConflictCopy": {
+        "type": "object",
+        "description": "A value another device set that a later edit replaced without knowing of it (docs/SYNC.md, section 7). Added in revision 10.",
+        "required": [
+          "id",
+          "field",
+          "value"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The copy's number on this task."
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "title",
+              "notes"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "The value that was replaced."
+          },
+          "by": {
+            "type": "string"
+          },
+          "via": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The device it was set on."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uid": {
+            "type": "string",
+            "description": "The event that set it."
           }
         }
       }

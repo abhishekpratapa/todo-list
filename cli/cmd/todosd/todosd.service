@@ -1,0 +1,23 @@
+# todosd as a systemd user service: this machine's copy of the Todos list,
+# synced with the Mac. Install it with:
+#
+#   install -m 0755 todosd ~/.local/bin/todosd
+#   install -m 0644 todosd.service ~/.config/systemd/user/todosd.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now todosd
+#
+# Reminders are shown with notify-send, which needs the desktop's session bus.
+# Most desktops pass it to user services already; if reminders don't appear, run
+# this once at login:
+#
+#   systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+[Unit]
+Description=Todos: this machine's copy of the list, synced with the Mac
+
+[Service]
+ExecStart=%h/.local/bin/todosd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -66,6 +66,38 @@ test('create, read, edit, complete and delete a task', async () => {
   assert.equal((await api('GET', `/tasks/${task.id}`)).status, 404);
 });
 
+test('a deleted task is listed, and restored with its number (revision 10)', async () => {
+  const { task } = (await api('POST', '/tasks', { body: { title: 'Return the library books' } })).body;
+  assert.equal(task.conflicts, undefined, 'a task without conflict copies reads as it always has');
+  assert.equal((await api('DELETE', `/tasks/${task.id}`, { headers: { 'if-match': '*' } })).status, 204);
+  const gone = await api('GET', '/tasks?deleted=true');
+  assert.equal(gone.status, 200);
+  const entry = gone.body.deleted.find((d) => d.id === task.id);
+  assert.equal(entry.title, 'Return the library books');
+  assert.equal(entry.edits, 0);
+  assert.equal(entry.via, 'Test client');
+  const back = await api('POST', `/tasks/${task.id}/restore`);
+  assert.equal(back.status, 200);
+  assert.equal(back.body.task.id, task.id);
+  assert.match(back.body.task.activity.at(-1).text, /restored this task/);
+  assert.equal((await api('POST', `/tasks/${task.id}/restore`)).status, 404, 'it is no longer deleted');
+  assert.equal((await api('GET', '/tasks?deleted=true')).body.deleted.some((d) => d.id === task.id), false);
+});
+
+test('conflict copies are settled one at a time or a field at once (revision 10)', async () => {
+  const { task } = (await api('POST', '/tasks', { body: { title: 'Fix the gate' } })).body;
+  // Copies come from two devices editing at once (test/sync.test.js); without any:
+  const none = await api('POST', `/tasks/${task.id}/conflicts/1`, { body: { keep: true } });
+  assert.equal(none.status, 404);
+  const neither = await api('POST', `/tasks/${task.id}/conflicts/1`, { body: {} });
+  assert.equal(neither.status, 400);
+  const current = await api('POST', `/tasks/${task.id}/conflicts`, { body: { field: 'title', keep: 'current' } });
+  assert.equal(current.status, 200);
+  assert.equal(current.body.task.conflicts, undefined);
+  assert.equal((await api('POST', `/tasks/${task.id}/conflicts`, { body: { field: 'due', keep: 'current' } })).status, 400);
+  assert.equal((await api('POST', `/tasks/${task.id}/conflicts`, { body: { field: 'title', keep: 'mine' } })).status, 400);
+});
+
 test('an edit or delete must name the revision it is based on', async () => {
   const { task } = (await api('POST', '/tasks', { body: { title: 'Contested', notes: 'v1' } })).body;
 

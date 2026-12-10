@@ -789,6 +789,26 @@ The CLI gains these commands:
 
 **The systemd user unit** is `~/.config/systemd/user/todosd.service`, with `ExecStart=%h/.local/bin/todosd`, `Restart=on-failure`, and `WantedBy=default.target`. `todosd --foreground --data <dir> --socket <path>` runs it in the terminal and in tests, on Linux and macOS alike.
 
+### As built in phase 5
+
+`todosd` in Go is `cli/cmd/todosd`, from these packages:
+- `cli/internal/fold`: events, the HLC, the fold of tasks and comments (with the `import.*` kinds of the migration, and `device.name`, `hub.number`), canonical JSON and the state hash. It is a port of `src/fold.js` and the task rules of `src/store.js`, checked by `conformance_test.go` against every case of `spec/conformance/`.
+- `cli/internal/store`: the logs on disk, the lock, `device.json`, and making a change (`Commit`) and taking in pulled lines (`Take`).
+- `cli/internal/hubsync`: the sync client, its backoff and schedule, the status and its line, setup, off and repair. It is a port of `src/sync-client.js` and `src/sync-status.js`.
+- `cli/internal/server`: API v1 on the socket, and the laptop's reminders.
+
+Where it differs from the above, or says more:
+- **Habits and aspirations wait for phase 6.** Their events are kept, synced and pushed like any others, but the Go fold leaves their parts as the migration made them, and passes their kinds by without an outcome. `/habits` and `/aspirations` answer `501 not_yet`, saying to use the Mac's profile meanwhile. The conformance runner compares only the tasks part for cases that hold such events, and for the random scenarios. For that it runs Node on the same logs, and it skips that comparison where Node isn't installed.
+- **No checkpoints on disk yet.** `todosd` folds every log when it starts, and keeps the fold in memory; a checkpoint every 2 000 events, as the Mac keeps, comes with phase 6. It writes no `todos.json` projection either: nothing on the laptop reads one.
+- **The address may be plain HTTP only to a Tailscale address** (100.64.0.0/10, fd7a:115c:a1e0::/48), where WireGuard already encrypts. Anything else must be HTTPS. The client takes no proxy from the environment, and follows no redirect. The token goes only in the `Authorization` header, and is never logged.
+- **`todos sync setup`** sends the address and token to `POST /api/v1/sync/setup` on the socket. `todosd` trades the shared token for a device token (`POST /sync/devices`), keeps only the device token in `sync/token` (mode 0600), and syncs. Then the CLI makes, through the socket, the changes waiting in the queue of any remote profile with the same address, and marks each one sent. One the service turns down is marked turned down there, as when sending to the Mac.
+- **A new task waits up to 1.5 s for the hub's number** when sync is set up. The answer then has the hub's number and `was: "~4"`; otherwise it has `id: -4`, `ref: "~4"`. Every task a device answers with has `ref`. A path may name a task by either number (`/tasks/~4`, `/tasks/-4`, or the hub's), and the old one keeps leading to it after numbering.
+- **`conflicts` is left out of a task that has none**, on the Mac and on a device, so a task reads exactly as it did before revision 10 (a test holds the Mac's answers to those of 1.6.1). `copies` (a count) is on tasks in lists that have any.
+- **The routes of revision 10 on the hub too:** `conflicts` and `copies`, `POST /tasks/{id}/conflicts` and `/conflicts/{n}`, `GET /tasks?deleted=true` and `POST /tasks/{id}/restore` are served by the Mac's API as well, so `todos copies`, `deleted` and `restore` work on a remote profile.
+- **`GET /api/v1/events`** sends `hello` and `change`, and `sync` with `{ state, line }` after each sync that reached the Mac. The board shows that line in its status bar; `todos status` shows it as `sync`.
+- **Linux, with todosd installed** (its unit in `~/.config/systemd/user/`, or `~/.local/bin/todosd`), makes the local socket the default profile even when a remote profile is saved, and the CLI starts the service with `systemctl --user start todosd` if it isn't running. `--profile <name>` still reaches the Mac directly.
+- **The ports of `quickadd.js`, `parseDue`, `parseRemind` and `nextDue`** are checked against `test/fixtures/capture-cases.json`: 288 lines read at four moments in four zones (a DST change, a year's end, a month's end, a half-hour zone). Node is held to the same cases by `test/capture-cases.test.js`.
+
 ## 18. Reminders, the summary and notifications
 
 | | Mac (hub) | Laptop | iPhone | Second Mac |
@@ -821,6 +841,8 @@ Dedupe state such as `aspirationNoticed`, `habitReminded` and `lastSummaryDate` 
 - **The routes are the app's own, on the socket only:** `GET /api/v1/local/notices`, `POST /api/v1/local/notices/{id}/shown`, and a `notice` event on `GET /api/v1/local/events`, rather than on API v1's `/events`. Only this Mac's app shows these notices, and every other client has reminders of its own. Putting them in API v1 would have sent the phone and the CLI events they must ignore, and promised a route other clients could come to depend on.
 - **A reminder is marked delivered when `todosd` decides it, not when the app acknowledges it.** This is what the app did before (mark first, so a crash can't deliver it twice). The notice itself is kept in `notices.json` in the settings folder until the app acknowledges it, and offered again each time the app connects. So none is lost while the app is closed or `todosd` restarts, and none is shown twice. `task.reminded` written at once also reaches the other devices at the next sync, before the app has even been opened. A notice the app never shows is dropped after a day.
 - **Claude's updates are decided by `todosd` too**, as `claude` notices that the app drops while its window is in front, so they no longer depend on the app having been running when the change came.
+
+*As built in phase 5*, on the laptop (`cli/internal/server/remind.go`): every minute, a task reminder that has been due for 2 minutes, isn't marked, and has seen a failed try to reach the Mac since it came due is shown with `notify-send` and marked with `task.reminded`. When sync isn't set up there is no Mac to remind, so the laptop reminds on its own. A failed `notify-send` still marks it; the board doesn't yet say so.
 
 The app is opened for a notice only when `todosd` was told which app to open: `--open-app <bundle>` in the launchd agent, or `TODOS_OPEN_APP`. A `todosd` run from source or by the tests opens nothing.
 
@@ -1034,6 +1056,8 @@ Each phase is one session, committed green before the next. The phases are those
    - the systemd unit;
    - the CLI's sync commands, `copies`, `deleted`, `restore` and the status line;
    - the queue's replay at setup.
+
+   *Done in phase 5*, as [§17](#as-built-in-phase-5) says. **For phase 6:** the Go fold's habit and aspiration kinds are registered as deferred (`deferred()` in `cli/internal/fold/fold.go`), and the conformance runner compares only the tasks part where they appear; folding them in Go means removing both. Checkpoints on disk come then too.
 6. **The Go service, habits and aspirations**, and the conformance suite finished:
    - the ports of `streaks.js`, `habits.js`, `trials.js`, `aspirations.js`, `tuning.js` and `feedback.js`. That is about 3 500 lines of JavaScript, which makes this the largest phase;
    - the remaining cases;

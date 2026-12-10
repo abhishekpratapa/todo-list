@@ -94,8 +94,11 @@ type Options struct {
 	Habits     bool // the app has habits (API revision 5)
 	// Aspirations: the app has pre-habits (API revision 9), shown in the habits panel.
 	Aspirations bool
-	Now         func() time.Time
-	Loc         *time.Location
+	// Device: the list is a todosd's, which syncs with the Mac; its sync
+	// status line goes in the board's.
+	Device bool
+	Now    func() time.Time
+	Loc    *time.Location
 }
 
 type liveState int
@@ -109,14 +112,15 @@ const (
 
 // Model is the board.
 type Model struct {
-	opts   Options
-	ctx    context.Context
-	keys   KeyMap
-	help   help.Model
-	styles Styles
-	dark   bool
-	width  int
-	height int
+	opts     Options
+	syncLine string // on a device, how its sync stands
+	ctx      context.Context
+	keys     KeyMap
+	help     help.Model
+	styles   Styles
+	dark     bool
+	width    int
+	height   int
 
 	// The list, as last read.
 	tasks   []api.Task
@@ -357,8 +361,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layoutDetail()
 		return m, nil
 
+	case syncMsg:
+		m.syncLine = string(msg)
+		return m, nil
+
 	case eventMsg:
-		var cmd, habits, prehabits tea.Cmd
+		if msg.Type == "sync" {
+			m.syncLine = msg.Line
+			return m, m.nextEvent()
+		}
+		var cmd, habits, prehabits, sync tea.Cmd
+		if msg.Type == "hello" {
+			sync = m.loadSync()
+		}
 		if msg.Version != m.version {
 			cmd = m.refresh()
 		}
@@ -369,7 +384,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Type == "aspirations" || msg.Type == "hello" {
 			prehabits = m.loadPrehabits()
 		}
-		return m, tea.Batch(cmd, habits, prehabits, m.nextEvent())
+		return m, tea.Batch(cmd, habits, prehabits, sync, m.nextEvent())
 
 	case habitsMsg:
 		return m.habitsLoaded(msg), nil
@@ -751,4 +766,22 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	m.clamp()
 	m.remember()
 	return m, nil
+}
+
+// syncMsg is a device's sync status line.
+type syncMsg string
+
+// loadSync reads how a device's sync stands, for the status line.
+func (m Model) loadSync() tea.Cmd {
+	if !m.opts.Device {
+		return nil
+	}
+	c, ctx := m.opts.Client, m.ctx
+	return func() tea.Msg {
+		st, err := c.SyncStatus(ctx)
+		if err != nil {
+			return nil
+		}
+		return syncMsg(st.Line)
+	}
 }

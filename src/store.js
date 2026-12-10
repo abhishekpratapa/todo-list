@@ -1010,6 +1010,11 @@ export function conflictsOf(id) {
   return structuredClone(state.meta.conflicts[todo.id] ?? []);
 }
 
+// How many conflict copies each todo that has any has: { id: n }.
+export function copyCounts() {
+  return Object.fromEntries(Object.entries(current().meta.conflicts).map(([id, list]) => [id, list.length]));
+}
+
 // Settles a field's copies: `keep` is a copy's id (that value becomes the field's)
 // or "current" (the value stays); `drop` lists copies to drop and leaves the rest.
 export function settleConflict(id, { field, keep, drop } = {}, by = 'me', { via, key } = {}) {

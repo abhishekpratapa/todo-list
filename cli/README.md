@@ -116,6 +116,38 @@ Without an SSH host, the command says the app isn't running and how to add one.
 
 `todos status` shows the profile in use and the versions on both sides, or the error above that applies.
 
+## Syncing this machine with the Mac
+
+A Linux machine can keep its own copy of the list in `todosd`, and sync it with the Mac, rather than reach the Mac for each command. Everything about tasks then works offline, `ls` and the board included: tasks made here are numbered `~1`, `~2`, … until the Mac numbers them, and can be named either way. Habits, wishes and pre-habits aren't kept here yet: use them with `--profile <the Mac's profile>` meanwhile. See [docs/SYNC.md](../docs/SYNC.md).
+
+Install it from the binaries `./build.sh all` makes:
+
+```bash
+scp cli/dist/todosd-linux-amd64 my-box:.local/bin/todosd
+scp cli/cmd/todosd/todosd.service my-box:.config/systemd/user/todosd.service
+# then, on that machine:
+systemctl --user daemon-reload
+systemctl --user enable --now todosd
+todos sync setup https://my-mac.my-tailnet.ts.net
+```
+
+`todos sync setup` asks for the token without showing it (`--token-stdin` reads it from a pipe): **Remote Access → Add a Device…** on the Mac makes one for this machine, or the access token can be traded for one. It is kept in `~/.todos/data/sync/token`, which only you can read. Changes waiting in the queue of a profile for the same Mac are then made here, and go to the Mac from here.
+
+With todosd installed, the commands use it by default, even when a profile for the Mac is saved, and start it (`systemctl --user start todosd`) if it isn't running.
+
+| Command | What it does |
+|---|---|
+| `todos sync` | Sync now, and print the status line: `⇅ synced 3m ago`, `⇅ Mac unreachable · 2 to send`, `⇅ stopped: …`. It also syncs by itself every five minutes and a second after each change, backing off up to 30 minutes while the Mac can't be reached. |
+| `todos sync status` | The status line, with this device's id, the Mac's address, and what is waiting. `todos status` and the board show the line too. |
+| `todos sync repair [--yes]` | When sync has stopped (this machine restored from a backup or copied, a log that differs, a clock that ran ahead): what repair would do, and with `--yes` (or on a terminal, once you say so) does it, after a backup in `~/.todos/data/backups/`. |
+| `todos sync off` | Stop syncing and forget the token. The list here stays. |
+| `todos copies [task [show n \| keep n \| keep current \| drop n]]` | Conflict copies: the value a later edit replaced, when two devices changed a title or notes without knowing of each other. |
+| `todos deleted`, `todos restore <task>` | Deleted tasks, newest first, and bringing one back with anything done to it elsewhere after. These two and `copies` work on a profile for the Mac too. |
+
+While the Mac can't be reached, todosd shows task reminders itself with `notify-send`, two minutes after they come due, and marks them so the Mac doesn't show them again. If they don't appear, run `systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY` once at login.
+
+`todosd --foreground --data <dir> --socket <path>` runs it in a terminal, on Linux or a Mac, with the list in `<dir>`.
+
 ## Working offline
 
 On a paired profile, when the Mac can't be reached (asleep, offline, off the tailnet, or Todos not running there), changes that only add something are saved on this machine and sent when it can be:
@@ -598,6 +630,8 @@ cd cli && go test ./...
 ```
 
 The tests never touch the installed app, its port (7420), its socket or its data.
+
+- **todosd** has tests of its own: the fold against the shared cases in `spec/conformance/` (`internal/fold`), the capture rules against `test/fixtures/capture-cases.json`, the status line against `test/fixtures/sync-status-lines.json` (`internal/hubsync`), the API on the socket (`internal/server`), and the commands against it (`internal/cli/sync_test.go`). `internal/syncint` runs it against the real Todos server as the hub, on port 7490, through a relay on 7491 that can refuse connections or lose answers: setup, tasks made offline and numbered, syncs broken off and repeated, edits both ways, conflict copies, deleted and restored tasks, reminders, and repair of a restored backup.
 
 - **Unit tests** cover the connection layer over a socket and over HTTPS, profiles, token storage, starting the app and waiting for it, building the SSH command, output formats, exit codes, the board (golden files of what it draws at several sizes, and each change and conflict), and habits: the commands, their output for a terminal, a pipe and `--json`, the order and wording of the day, and the board's panel. Wishes and pre-habits likewise (`internal/cli/aspirations_test.go`, `internal/prehabit`, and the board's panel in `internal/tui/prehabits_test.go`), against the fake's stand-in rules. The offline queue is tested through a gate (`fakeserver.Gate`) that takes the Mac away and brings it back at the same address: saving, sending in order with the saved keys, a dropped connection not making a change twice, changes turned down, and the sender in the background.
 - **Integration tests** (`internal/integration`) run the built binary, directly and inside a pseudo-terminal, against two servers, each reached through a Unix socket and over HTTPS: a fake one (`internal/fakeserver`), which can also misbehave on request, and the **real Todos server** from this repository (`src/server.js`), started on port 7442 with its own data file, token and socket in a temporary folder. A small relay stands in for `tailscale serve`. The real-server tests are skipped where Node or the app's sources aren't available. The habit commands and the board's habits panel run against both as well; the fake keeps no history and works no streaks out, so it is the real server that shows a check-in giving the streak it should. Wishes and pre-habits run against the real server only (`internal/integration/aspirations_test.go`), since their numbers are all the app's.

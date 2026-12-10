@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"todos/internal/query"
 )
@@ -79,6 +80,13 @@ type Task struct {
 	Dependents []int `json:"dependents"`
 	Scheduled  bool  `json:"scheduled"`
 	Ready      *bool `json:"ready"`
+
+	// Revision 10. Was is the provisional number ("~4") a task had on this
+	// device before the hub numbered it; Copies how many conflict copies it
+	// has (in lists), Conflicts the copies themselves (one task).
+	Was       string         `json:"was,omitempty"`
+	Copies    int            `json:"copies,omitempty"`
+	Conflicts []ConflictCopy `json:"conflicts,omitempty"`
 
 	Raw json.RawMessage `json:"-"`
 }
@@ -254,6 +262,80 @@ type Info struct {
 	AppVersion        string            `json:"appVersion"`
 	APIVersion        APIVersion        `json:"apiVersion"`
 	MinClientVersions map[string]string `json:"minClientVersions,omitempty"`
+	// Revision 10: "hub" for the Mac's app, "device" for a todosd elsewhere.
+	Role   string `json:"role,omitempty"`
+	Device string `json:"device,omitempty"`
+}
+
+// SyncRevision is the API revision that added sync: conflict copies, deleted
+// tasks and restoring them, and on a device the sync routes.
+const SyncRevision = 10
+
+// Ref is how a task is named: "23", or "~4" for one this device made that the
+// hub hasn't numbered yet (the API sends it as -4).
+func Ref(id int) string {
+	if id < 0 {
+		return "~" + strconv.Itoa(-id)
+	}
+	return strconv.Itoa(id)
+}
+
+// ConflictCopy is a value another device set that a later edit replaced
+// without knowing of it (docs/SYNC.md, section 7).
+type ConflictCopy struct {
+	ID     int    `json:"id"`
+	Field  string `json:"field"`
+	Value  string `json:"value"`
+	By     string `json:"by"`
+	Via    string `json:"via,omitempty"`
+	Device string `json:"device,omitempty"`
+	At     string `json:"at"`
+}
+
+// Deleted is a deleted task, as GET /tasks?deleted=true lists it.
+type Deleted struct {
+	ID        int    `json:"id"`
+	Title     string `json:"title"`
+	DeletedAt string `json:"deletedAt"`
+	By        string `json:"by"`
+	Via       string `json:"via,omitempty"`
+	Where     string `json:"where,omitempty"`
+	Edits     int    `json:"edits"`
+}
+
+// SyncProblem is why a device's sync stopped.
+type SyncProblem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Action  string `json:"action,omitempty"`
+}
+
+// SyncStatus is how a device's sync stands (GET /sync/status).
+type SyncStatus struct {
+	State              string       `json:"state"`
+	Role               string       `json:"role"`
+	Device             string       `json:"device"`
+	Hub                string       `json:"hub"`
+	LastSync           string       `json:"lastSync"`
+	LastTry            string       `json:"lastTry"`
+	NextTry            string       `json:"nextTry"`
+	ToSend             int          `json:"toSend"`
+	Conflicts          int          `json:"conflicts"`
+	DeletedWhileEdited int          `json:"deletedWhileEdited"`
+	Unnumbered         int          `json:"unnumbered"`
+	Problem            *SyncProblem `json:"problem"`
+	Line               string       `json:"line"`
+	Pushed             int          `json:"pushed,omitempty"`
+	Pulled             int          `json:"pulled,omitempty"`
+}
+
+// Repair is what `todos sync repair` found, and did when told to.
+type Repair struct {
+	Problem *SyncProblem `json:"problem"`
+	Plan    []string     `json:"plan"`
+	Done    bool         `json:"done"`
+	Backup  string       `json:"backup,omitempty"`
+	Status  *SyncStatus  `json:"status,omitempty"`
 }
 
 // ClaudeSession is what a Claude session on a task is started with: run

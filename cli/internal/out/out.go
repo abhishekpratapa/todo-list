@@ -115,13 +115,14 @@ func oneLine(s string) string {
 }
 
 // Row is a task as one plain line: id, status, priority, due and title,
-// separated by tabs. A task with no due date has "-" there.
+// separated by tabs. A task with no due date has "-" there. A task a device
+// made that the Mac hasn't numbered yet is ~4, which commands take back.
 func Row(t *api.Task) string {
 	due := t.Due
 	if due == "" {
 		due = "-"
 	}
-	return fmt.Sprintf("%d\t%s\t%s\t%s\t%s", t.ID, t.Status, t.Priority, due, oneLine(t.Title))
+	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s", api.Ref(t.ID), t.Status, t.Priority, due, oneLine(t.Title))
 }
 
 // DueLabel says when a task is due relative to today: "today", "tomorrow",
@@ -216,7 +217,7 @@ func (p *Printer) Held(t *api.Task) []string {
 	}
 	var parts []string
 	if n := len(t.BlockedBy); n == 1 {
-		parts = append(parts, p.style(red, fmt.Sprintf("blocked by #%d", t.BlockedBy[0])))
+		parts = append(parts, p.style(red, "blocked by #"+api.Ref(t.BlockedBy[0])))
 	} else if n > 1 {
 		parts = append(parts, p.style(red, fmt.Sprintf("blocked by %d", n)))
 	}
@@ -297,7 +298,7 @@ func (p *Printer) Tasks(tasks []api.Task) {
 		} else {
 			title = p.style(bold, title)
 		}
-		rows[i] = row{p.style(faint, fmt.Sprintf("#%d", t.ID)), p.statusCell(t), p.priorityCell(t), p.dueCell(t), title, p.extras(t)}
+		rows[i] = row{p.style(faint, "#"+api.Ref(t.ID)), p.statusCell(t), p.priorityCell(t), p.dueCell(t), title, p.extras(t)}
 		wID, wStatus = max(wID, lipgloss.Width(rows[i].id)), max(wStatus, lipgloss.Width(rows[i].status))
 		wPriority, wDue = max(wPriority, lipgloss.Width(rows[i].priority)), max(wDue, lipgloss.Width(rows[i].due))
 	}
@@ -338,7 +339,7 @@ func (p *Printer) Changed(verb string, t *api.Task) {
 		fmt.Fprintln(p.W, Row(t))
 		return
 	}
-	line := fmt.Sprintf("%s %s %s", p.style(green, "✓"), verb, p.style(faint, fmt.Sprintf("#%d", t.ID))+" "+p.style(bold, oneLine(t.Title)))
+	line := fmt.Sprintf("%s %s %s", p.style(green, "✓"), verb, p.style(faint, "#"+api.Ref(t.ID)+was(t))+" "+p.style(bold, oneLine(t.Title)))
 	var details []string
 	if label, _ := DueLabel(t.Due, p.Today); label != "" && t.Status != "done" {
 		details = append(details, "due "+label)
@@ -472,9 +473,9 @@ func Who(a api.Activity) string {
 // named is a task by number and, when Related has it, by title.
 func (p *Printer) named(id int) string {
 	if r := p.Related[id]; r != nil {
-		return fmt.Sprintf("#%d %s", id, oneLine(r.Title))
+		return "#" + api.Ref(id) + " " + oneLine(r.Title)
 	}
-	return fmt.Sprintf("#%d", id)
+	return "#" + api.Ref(id)
 }
 
 // readiness says, under the task's details, what it is waiting on and why it
@@ -546,10 +547,18 @@ func (p *Printer) related(t *api.Task) {
 	}
 }
 
+// was says what a task was called before the hub numbered it: " (was ~4)".
+func was(t *api.Task) string {
+	if t.Was == "" || t.ID < 0 {
+		return ""
+	}
+	return " (was " + t.Was + ")"
+}
+
 // Detail prints everything about one task.
 func (p *Printer) Detail(t *api.Task) {
 	w := p.W
-	fmt.Fprintf(w, "%s %s\n", p.style(faint, fmt.Sprintf("#%d", t.ID)), p.style(bold, oneLine(t.Title)))
+	fmt.Fprintf(w, "%s %s\n", p.style(faint, "#"+api.Ref(t.ID)+was(t)), p.style(bold, oneLine(t.Title)))
 
 	meta := []string{p.statusCell(t)}
 	if t.Priority != "" {

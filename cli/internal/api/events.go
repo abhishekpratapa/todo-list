@@ -16,11 +16,14 @@ import (
 // so what changed is found by fetching again. "habits" says the habits changed:
 // Version is still the task list's, unchanged, and Habits is the habits' own.
 // "aspirations" (API revision 9) is the same for wishes and pre-habits.
+// "sync" (a device's todosd, revision 10) says a sync ended: Line is the sync
+// status line, and Version is not set.
 type Event struct {
 	Type        string
 	Version     int
 	Habits      int
 	Aspirations int
+	Line        string
 }
 
 // How long the stream may be silent before it is taken for dead. The server
@@ -66,12 +69,13 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 		case line == "":
 			if name != "" {
 				var payload struct {
-					Version     int `json:"version"`
-					Habits      int `json:"habits"`
-					Aspirations int `json:"aspirations"`
+					Version     int    `json:"version"`
+					Habits      int    `json:"habits"`
+					Aspirations int    `json:"aspirations"`
+					Line        string `json:"line"`
 				}
 				_ = json.Unmarshal([]byte(data), &payload)
-				if err := fn(Event{Type: name, Version: payload.Version, Habits: payload.Habits, Aspirations: payload.Aspirations}); err != nil {
+				if err := fn(Event{Type: name, Version: payload.Version, Habits: payload.Habits, Aspirations: payload.Aspirations, Line: payload.Line}); err != nil {
 					return err
 				}
 			}

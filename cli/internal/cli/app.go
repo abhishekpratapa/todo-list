@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -241,6 +242,7 @@ func (a *App) resolve() (*config.File, *config.Resolved, error) {
 	socket := a.socketPath()
 	res, err := config.Resolve(cfg, asked, config.Where{
 		GOOS: a.GOOS, Socket: socket, SocketExists: socket != "" && isSocket(socket), InBundle: launch.BundleFor(a.Exe) != "",
+		Service: a.todosdInstalled(),
 	})
 	return cfg, res, err
 }
@@ -336,10 +338,38 @@ func (a *App) waiting(title string) func(func() error) error {
 	}
 }
 
-// startLocal starts the app on this Mac in the background and waits for its
-// socket to answer.
+// todosdInstalled says whether this machine, not a Mac, has todosd: its
+// systemd user unit, or the program where the unit runs it from.
+func (a *App) todosdInstalled() bool {
+	if a.GOOS == "darwin" || a.Home == "" {
+		return false
+	}
+	units := a.Getenv("XDG_CONFIG_HOME")
+	if units == "" {
+		units = filepath.Join(a.Home, ".config")
+	}
+	for _, p := range []string{filepath.Join(units, "systemd", "user", "todosd.service"), filepath.Join(a.Home, ".local", "bin", "todosd")} {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// startLocal starts the app on this Mac in the background, or todosd under
+// systemd elsewhere, and waits for its socket to answer.
 func (a *App) startLocal(ctx context.Context, c *api.Client) error {
 	custom := a.Getenv("TODOS_LAUNCH_CMD")
+	if custom == "" && a.todosdInstalled() {
+		w := launch.Waiter{
+			Start:    func(ctx context.Context) error { return a.Run(ctx, []string{"systemctl", "--user", "start", "todosd"}) },
+			Healthy:  func(ctx context.Context) error { _, err := c.Health(ctx); return err },
+			Timeout:  a.startTimeout(launch.LocalTimeout),
+			Interval: launch.LocalInterval,
+			Waiting:  a.waiting("Starting todosd…"),
+		}
+		return w.Wait(ctx)
+	}
 	if a.GOOS != "darwin" && custom == "" {
 		return &api.ConnError{Kind: api.NotRunning, Msg: "Todos is not running here, and only a Mac can start it: start the server, or use a profile for your Mac (`todos pair`)"}
 	}
@@ -474,6 +504,7 @@ func (a *App) Root() *cobra.Command {
 				Client: s.Client, Profile: s.Profile.Name, Local: s.Profile.Local, Mouse: mouse, Getenv: a.Getenv,
 				Habits:      s.Info.APIVersion.Revision >= api.HabitsRevision,
 				Aspirations: s.Info.APIVersion.Revision >= api.AspirationsRevision,
+				Device:      s.Info.Role == "device",
 				Dark:        theme != "light", FixedTheme: theme == "light" || theme == "dark",
 			}, a.In, a.Out)
 		},
@@ -496,6 +527,7 @@ func (a *App) Root() *cobra.Command {
 	root.AddGroup(
 		&cobra.Group{ID: "tasks", Title: "Tasks"},
 		&cobra.Group{ID: "habits", Title: "Habits"},
+		&cobra.Group{ID: "sync", Title: "Sync"},
 		&cobra.Group{ID: "connection", Title: "Connection"},
 	)
 	for _, c := range a.taskCommands() {
@@ -504,6 +536,10 @@ func (a *App) Root() *cobra.Command {
 	}
 	for _, c := range []*cobra.Command{a.habitCommand(), a.wishCmd(), a.prehabitCommand()} {
 		c.GroupID = "habits"
+		root.AddCommand(c)
+	}
+	for _, c := range a.syncCommands() {
+		c.GroupID = "sync"
 		root.AddCommand(c)
 	}
 	for _, c := range a.connectionCommands() {

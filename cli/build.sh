@@ -4,7 +4,9 @@
 #   ./build.sh        the macOS arm64 binary the Todos app carries inside it,
 #                     at dist/todos-darwin-arm64. This is what `npm run dist` runs.
 #   ./build.sh all    that, plus standalone binaries for Linux (amd64 and arm64),
-#                     for machines that reach the Mac over the tailnet.
+#                     for machines that reach the Mac over the tailnet, and
+#                     todosd for them (dist/todosd-linux-*), which keeps their
+#                     own copy of the list and syncs it with the Mac.
 #
 # Every binary is static (no cgo) and needs nothing installed to run. All of
 # them are cross-compiled here; only Go is needed.
@@ -29,4 +31,8 @@ for target in $targets; do
   arch=${target#*/}
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w" -o "dist/todos-$os-$arch" .
   echo "built dist/todos-$os-$arch"
+  if [ "$os" = linux ]; then
+    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$(cat VERSION)" -o "dist/todosd-$os-$arch" ./cmd/todosd
+    echo "built dist/todosd-$os-$arch"
+  fi
 done

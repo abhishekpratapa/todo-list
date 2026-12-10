@@ -167,6 +167,9 @@ type Where struct {
 	Socket       string // from SocketPath; may be empty
 	SocketExists bool
 	InBundle     bool // this command is the copy inside a Todos.app
+	// Service: todosd is installed here (not a Mac), so this machine keeps
+	// its own copy of the list and syncs it with the Mac (docs/SYNC.md).
+	Service bool
 }
 
 // NoProfileError means there is nothing to connect to yet.
@@ -175,7 +178,8 @@ type NoProfileError struct{ Msg string }
 func (e *NoProfileError) Error() string { return e.Msg }
 
 // Resolve picks the profile: the one asked for (--profile, then TODOS_PROFILE);
-// otherwise the local one when its socket is there; otherwise the saved default;
+// otherwise the local one when its socket is there, or when todosd is
+// installed (it will be started); otherwise the saved default;
 // otherwise, on a Mac, the local one (the app will be started).
 func Resolve(f *File, asked string, w Where) (*Resolved, error) {
 	local := func() (*Resolved, error) {
@@ -200,6 +204,8 @@ func Resolve(f *File, asked string, w Where) (*Resolved, error) {
 	case w.Socket != "" && w.SocketExists:
 		return local()
 	case w.GOOS == "darwin" && w.InBundle && w.Socket != "":
+		return local()
+	case w.Service && w.Socket != "":
 		return local()
 	case f.Default == Local:
 		return local()

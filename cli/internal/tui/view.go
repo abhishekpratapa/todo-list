@@ -253,7 +253,7 @@ func (m Model) meta(t *api.Task) string {
 		}
 		// What holds it up, as the app works it out.
 		if n := len(t.BlockedBy); n > 0 {
-			label := fmt.Sprintf("blocked by #%d", t.BlockedBy[0])
+			label := "blocked by #" + api.Ref(t.BlockedBy[0])
 			if n > 1 {
 				label = fmt.Sprintf("blocked by %d", n)
 			}
@@ -304,7 +304,7 @@ func (m Model) card(t *api.Task, width int, selected bool) (string, string) {
 	if selected {
 		bar = m.styles.Accent.Render("▌") + " "
 	}
-	first := m.styles.Faint.Render(fmt.Sprintf("#%d ", t.ID)) + m.title(t)
+	first := m.styles.Faint.Render("#"+api.Ref(t.ID)+" ") + m.title(t)
 	return bar + ansi.Truncate(first, width-2, "…"), bar + ansi.Truncate(m.meta(t), width-2, "…")
 }
 
@@ -328,7 +328,7 @@ func (m Model) listView(height int) string {
 				bar = m.styles.Accent.Render("▌") + " "
 				selectedLine = len(lines)
 			}
-			line := m.styles.Faint.Render(fmt.Sprintf("#%d ", t.ID)) + m.title(t)
+			line := m.styles.Faint.Render("#"+api.Ref(t.ID)+" ") + m.title(t)
 			if meta := m.meta(t); meta != "" {
 				line += "  " + meta
 			}
@@ -415,6 +415,9 @@ func (m Model) statusView() string {
 	parts := []string{live, s.StatusBar.Render(m.opts.Profile)}
 	if ago := m.ago(m.updated); ago != "" {
 		parts = append(parts, s.StatusBar.Render(ago))
+	}
+	if m.syncLine != "" {
+		parts = append(parts, s.StatusBar.Render(m.syncLine))
 	}
 	if habits := m.habitsStatus(); habits != "" {
 		parts = append(parts, s.StatusBar.Render(habits))
