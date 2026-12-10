@@ -41,10 +41,11 @@ before(async () => {
 });
 after(() => s.close());
 
-test('revision 9, and older clients are still welcome', async () => {
-  assert.equal(API_REVISION, 9);
-  assert.equal((await phone('GET', '/meta')).body.api.revision, 9);
-  assert.deepEqual((await phone('GET', '/info')).body.minClientVersions, { cli: '0.1.0', ios: '1.0' }, 'aspirations ask nothing new of the clients already out there');
+test('revision 9 or later, and older clients are still welcome', async () => {
+  assert.ok(API_REVISION >= 9, 'aspirations came in revision 9');
+  assert.equal((await phone('GET', '/meta')).body.api.revision, API_REVISION);
+  const { cli, ios } = (await phone('GET', '/info')).body.minClientVersions;
+  assert.deepEqual({ cli, ios }, { cli: '0.1.0', ios: '1.0' }, 'aspirations ask nothing new of the clients already out there');
 });
 
 test('saying a wish: new, matched, counted once a day, and kept out of the list', async () => {

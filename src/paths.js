@@ -31,3 +31,5 @@ export const DEVICE_FILE = path.join(SYNC_DIR, 'device.json');
 export const PROJECTION_FILE = path.join(SYNC_DIR, 'projection.json');
 export const SYNC_LOCK = path.join(SYNC_DIR, 'lock');
 export const BEFORE_SYNC_DIR = path.join(DATA_DIR, 'before-sync');
+// Copies made before a device's first sync, and before a repair (section 14). Never deleted.
+export const BACKUPS_DIR = path.join(DATA_DIR, 'backups');

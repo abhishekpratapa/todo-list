@@ -19,6 +19,9 @@
 //   DELETE /api/v1/local/host                use this Mac's own again
 //   POST   /api/v1/local/host/offer          how many of this Mac's tasks to offer to copy there (once)
 //   POST   /api/v1/local/host/copy           copy them
+//   GET    /api/v1/local/devices             the devices that sync with this Mac, and the hub's status line
+//   POST   /api/v1/local/devices             a token for a new device, shown once ("Add a Device…")
+//   DELETE /api/v1/local/devices/{key}       revoke one, at once
 //
 // Whoever can open the socket is the owner, who can read the token file anyway, so
 // these need no more than the socket does.
@@ -140,6 +143,22 @@ export function createLocalApi(service) {
         return json(res, 200, service.appState());
       }
     }
+    if (p === '/devices') {
+      if (m === 'GET') return json(res, 200, { devices: service.remote.devices.list(), sync: service.syncStatus?.() ?? null });
+      if (m === 'POST') {
+        const { name } = await body(req, ctx);
+        const { token, entry } = service.remote.devices.add(typeof name === 'string' ? name : null);
+        service.changed?.();
+        return json(res, 201, { token, key: entry.key });
+      }
+    }
+    const revoke = p.match(/^\/devices\/([\w-]+)$/);
+    if (revoke && m === 'DELETE') {
+      const revoked = service.remote.devices.revoke(revoke[1]);
+      service.changed?.();
+      return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: { code: 'not_found', message: 'No such device.' } });
+    }
+
     if (p === '/host/offer' && m === 'POST') return json(res, 200, { count: service.hostList.offer(), name: service.hostList.conn?.name ?? null });
     if (p === '/host/copy' && m === 'POST') return json(res, 200, await service.hostList.copyOwn());
 

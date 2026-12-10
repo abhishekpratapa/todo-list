@@ -32,6 +32,7 @@
       "electron/**/*",
       "src/**/*",
       "public/**/*",
+      "spec/conformance/kinds.json",
       "package.json"
     ],
     "asar": false,

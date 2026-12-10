@@ -101,7 +101,8 @@ export function sandbox({ settings = {}, env = {}, packaged = null } = {}) {
   const log = path.join(root, 'app.log');
   fs.mkdirSync(userData);
   const sources = packaged ? null : path.join(root, 'app');
-  if (sources) for (const part of ['electron', 'src', 'public', 'package.json']) fs.cpSync(path.join(REPO, part), path.join(sources, part), { recursive: true });
+  // What the packaged app holds (package.json, "files").
+  if (sources) for (const part of ['electron', 'src', 'public', 'spec/conformance/kinds.json', 'package.json']) fs.cpSync(path.join(REPO, part), path.join(sources, part), { recursive: true });
   // Quiet by default: no global shortcut to fight over, and nothing that pops up.
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ captureShortcut: null, dailySummary: false, reminderNotifications: false, claudeNotifications: false, ...settings }));
 

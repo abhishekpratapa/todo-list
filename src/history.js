@@ -18,10 +18,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  ASPIRATIONS_FILE, BEFORE_SYNC_DIR, DATA_DIR, DATA_FILE, DEVICE_FILE, FOLD_DIR, HABITS_FILE, LOGS_DIR,
+  ASPIRATIONS_FILE, BACKUPS_DIR, BEFORE_SYNC_DIR, DATA_DIR, DATA_FILE, DEVICE_FILE, FOLD_DIR, HABITS_FILE, LOGS_DIR,
   PROJECTION_FILE, SYNC_DIR, SYNC_LOCK, UNREAD_DIR,
 } from './paths.js';
-import { Log, listLogs } from './log.js';
+import { Log, acquire, listLogs, release } from './log.js';
 import { Folder, LAYOUT, applyEvent, canonical, cloneState, compare } from './fold.js';
 import { pinnedMs } from './clock.js';
 import { Unchanged } from './kinds.js';
@@ -82,7 +82,7 @@ function locked(fn) {
   const held = [];
   try {
     for (const lock of [SYNC_LOCK, ...FILE_LOCKS]) {
-      acquire(lock);
+      acquire(lock, { onTimeout: () => new TodoError('Timed out waiting for the todo store lock') });
       held.push(lock);
     }
     inside += 1;
@@ -92,32 +92,7 @@ function locked(fn) {
       inside -= 1;
     }
   } finally {
-    for (const lock of held.reverse()) fs.rmSync(lock, { recursive: true, force: true });
-  }
-}
-
-// A lock is a folder, as store.js has always made them: made to take it, removed
-// to give it back, and taken over when it is ten seconds old (a writer that died).
-const sleeper = new Int32Array(new SharedArrayBuffer(4));
-function acquire(lockDir) {
-  const deadline = Date.now() + 5_000;
-  for (;;) {
-    try {
-      fs.mkdirSync(lockDir);
-      return;
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-    }
-    try {
-      if (Date.now() - fs.statSync(lockDir).mtimeMs > 10_000) {
-        fs.rmdirSync(lockDir);
-        continue;
-      }
-    } catch {
-      continue;
-    }
-    if (Date.now() > deadline) throw new TodoError('Timed out waiting for the todo store lock');
-    Atomics.wait(sleeper, 0, 0, 15);
+    for (const lock of held.reverse()) release(lock);
   }
 }
 
@@ -298,6 +273,106 @@ function appendFor(deviceId, drafts) {
     }
   }
   return touched;
+}
+
+// ---------- sync: what the hub takes in from other devices ----------
+
+export class SyncRefusal extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    Object.assign(this, extra);
+  }
+}
+
+// Each log this history holds: { device: { n, hash } }.
+export function logs() {
+  ready();
+  return Object.fromEntries([...h.logs].map(([id, log]) => [id, { n: log.count, hash: log.hash }]));
+}
+
+// The hash of a log's first n events: '' for none, null if it has fewer.
+export function hashAt(device, n) {
+  ready();
+  const log = h.logs.get(device);
+  if (!log) return n ? null : '';
+  return log.hashAt(n);
+}
+
+// Lines from+1 to to of a log, exactly as they were written.
+export function linesOf(device, from, to) {
+  ready();
+  const log = h.logs.get(device);
+  return log ? log.lines(from, Math.min(to, log.count)) : [];
+}
+
+// Takes in another device's events, already checked one by one (sync-hub.js):
+// `lines` as that device wrote them, `events` parsed, the first being event
+// `from` of its log. What the hub already has must be exactly what it has (a
+// push repeated after its answer was lost); the rest is appended, folded, and
+// what it made is numbered in a hub.number of the hub's own, in the same hold of
+// the lock. Returns { n, numbered }: how much of that log the hub now has, and
+// the numbers given, by event uid.
+export function takeIn(device, from, lines, events) {
+  ready();
+  if (h.device.role !== 'hub') throw new SyncRefusal('not_hub', 'This Todos is not a hub.');
+  if (device === h.device.id || device === filesDevice()) throw new SyncRefusal('not_yours', `${device} is the hub's own log.`);
+  return locked(() => {
+    catchUp();
+    if (!h.logs.has(device)) h.logs.set(device, new Log(LOGS_DIR, device));
+    const log = h.logs.get(device);
+    if (from > log.count + 1) throw new SyncRefusal('gap', `The Mac has ${log.count} of ${device}'s events, and these start at ${from}.`, { n: log.count });
+    const have = log.lines(from - 1, Math.min(log.count, from - 1 + lines.length));
+    for (const [i, line] of have.entries()) {
+      if (line !== lines[i]) throw new SyncRefusal('diverged', `Event ${device}:${from + i} differs from the Mac's copy of it.`, { n: log.count, s: from + i });
+    }
+    const fresh = events.slice(have.length);
+    if (!fresh.length) return { n: log.count, numbered: {} };
+    log.appendLines(lines.slice(have.length), fresh);
+    const top = highest(fresh);
+    if (top.t > h.last.t || (top.t === h.last.t && top.c > h.last.c)) h.last = top;
+    const touched = h.folder.add(fresh);
+    const numbering = h.folder.numbering();
+    if (numbering) {
+      const ev = stamp('hub.number', numbering);
+      h.logs.get(h.device.id).append([ev]);
+      for (const name of h.folder.add([ev])) touched.add(name);
+    }
+    writeFiles(touched);
+    maybeCheckpoint();
+    return { n: log.count, numbered: numbering?.for ?? {} };
+  });
+}
+
+// What the fold says about where things stand, for the status.
+export function standing() {
+  const { meta } = current();
+  return {
+    conflicts: Object.values(meta.conflicts).filter((list) => list?.length).length,
+    deletedWhileEdited: Object.values(meta.deleted).filter((d) => d.after?.length).length,
+    unnumbered: Object.keys(meta.unnumbered).length,
+  };
+}
+
+// Copies the data folder to backups/<time>-<label>/: the files, the logs, the
+// device, before-sync/. Not the checkpoints (worked out again from the logs),
+// nor the locks. Returns the folder. Nothing ever deletes these.
+export function backup(label) {
+  ready();
+  return locked(() => {
+    const time = new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
+    let dir = path.join(BACKUPS_DIR, `${time}-${label}`);
+    for (let i = 2; fs.existsSync(dir); i += 1) dir = path.join(BACKUPS_DIR, `${time}-${label}-${i}`);
+    const skip = new Set([BACKUPS_DIR, FOLD_DIR, SYNC_LOCK, path.join(SYNC_DIR, 'todosd.pid')]);
+    fs.mkdirSync(dir, { recursive: true });
+    const filter = (src) => !skip.has(src) && !src.endsWith('.lock') && !src.endsWith('.tmp');
+    // Entry by entry, since the backups are inside the folder copied.
+    for (const name of fs.readdirSync(DATA_DIR)) {
+      const src = path.join(DATA_DIR, name);
+      if (filter(src)) fs.cpSync(src, path.join(dir, name), { recursive: true, filter });
+    }
+    return dir;
+  });
 }
 
 // ---------- the files ----------

@@ -3,7 +3,7 @@
   "seed": 17,
   "layout": 1,
   "events": 93,
-  "hash": "8029c00b2b1dd7d751e272bb58f23723de9934166da1d3981ed9e544b3f80020",
+  "hash": "b0b08605d396460e1992c4ff2d98593e6c06cef1a515bc789120a4379459bc5b",
   "logs": {
     "mac-hub1": [
       {"v":1,"d":"mac-hub1","s":1,"t":1796144400000,"c":0,"at":"2026-12-01T17:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
@@ -102,7 +102,7 @@
       {"v":1,"d":"iph-thr3","s":25,"t":1796931060000,"c":0,"at":"2026-12-10T19:31:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":5,"prov":15,"at":"2026-12-10T19:31:00.000Z","zone":"Europe/London","day":"2026-12-10","source":"manual","slot":"morning"}},
       {"v":1,"d":"iph-thr3","s":26,"t":1796942100000,"c":0,"at":"2026-12-10T22:35:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":2,"prov":16,"at":"2026-12-10T22:35:00.000Z","zone":"Europe/London","day":"2026-12-10","source":"manual","slot":"morning"}},
       {"v":1,"d":"iph-thr3","s":27,"t":1796943060000,"c":0,"at":"2026-12-10T22:51:00.000Z","z":"Europe/London","k":"task.set","key":"k1","p":{"task":4,"fields":{"title":"more paint"},"base":{"title":"mac-hub1:6"}}},
-      {"v":1,"d":"iph-thr3","s":28,"t":1796959740000,"c":0,"at":"2026-12-11T03:29:00.000Z","z":"Europe/London","k":"task.set","key":"k1","p":{"task":13,"fields":{},"ops":{"add":[14]},"comment":"early trip call","deps":{"add":[14],"remove":[],"list":[14]}}}
+      {"v":1,"d":"iph-thr3","s":28,"t":1796959740000,"c":0,"at":"2026-12-11T03:29:00.000Z","z":"Europe/London","k":"task.set","key":"k1","p":{"task":13,"fields":{},"ops":{"add":[14]},"comment":"early trip call","deps":{"add":[14],"remove":[],"list":[12,14]}}}
     ]
   }
 }

@@ -556,6 +556,8 @@ defineKind('task.create', {
     const repeated = key && db.todos.find((t) => alreadyDone(t, key));
     if (repeated) return new Unchanged(repeated);
     const fields = structuredClone(p.fields);
+    // A device names a task it made offline by its provisional number until the hub numbers it.
+    if (fields.dependsOn) fields.dependsOn = fields.dependsOn.map((d) => ref('task', d));
     const ts = now();
     const todo = {
       id: db.nextId++,
@@ -784,10 +786,13 @@ defineKind('task.set', {
     }
     const notes = [];
     if (p.deps) {
-      let list = todo.dependsOn.filter((d) => !p.deps.remove.includes(d));
-      const adding = p.deps.add.filter((d) => !list.includes(d));
+      // By the numbers they have now: a task the writer made offline was named provisionally.
+      const r = (d) => ref('task', d);
+      const deps = { add: p.deps.add.map(r), remove: p.deps.remove.map(r), list: p.deps.list.map(r) };
+      let list = todo.dependsOn.filter((d) => !deps.remove.includes(d));
+      const adding = deps.add.filter((d) => !list.includes(d));
       list = [...list, ...(ctx.live ? adding : dependenciesThatFit(db, todo, adding, notes))];
-      if (same([...list].sort(), [...p.deps.list].sort())) list = [...p.deps.list];
+      if (same([...list].sort(), [...deps.list].sort())) list = [...deps.list];
       changes.push(...describeDependencies(db, todo.dependsOn, list));
       todo.dependsOn = list;
     }

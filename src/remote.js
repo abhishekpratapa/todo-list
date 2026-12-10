@@ -3,9 +3,13 @@
 // server is running; the server reads it on every request.
 
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { createSigner, loadToken, rotateToken, safeEqual } from './auth.js';
+import { createDevices } from './devices.js';
 
-export function createRemote({ tokenFile, enabled = false, requireOwner = true } = {}) {
+// `devicesFile` keeps the devices that sync and their token hashes (devices.js);
+// it sits beside the token file unless said otherwise.
+export function createRemote({ tokenFile, devicesFile = path.join(path.dirname(tokenFile), 'devices.json'), enabled = false, requireOwner = true } = {}) {
   const appKey = crypto.randomBytes(32); // never leaves this process
   const listeners = new Set();
   let token = null;
@@ -31,6 +35,9 @@ export function createRemote({ tokenFile, enabled = false, requireOwner = true }
       return getToken();
     },
     checkToken: (candidate) => safeEqual(candidate, getToken()),
+    // The devices that sync, each with a token of its own. Rotating the shared
+    // token leaves them be; each is revoked on its own.
+    devices: createDevices({ file: devicesFile }),
     // Cookie value for the app's own windows.
     appCookie: () => signer.issue('a', 3650),
     // Cookie value for a browser that just signed in with the token.

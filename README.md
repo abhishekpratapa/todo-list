@@ -28,6 +28,11 @@ src/host-copy.js     copying this Mac's open tasks to the other Mac's list, when
 src/app-client.js    how the MCP server reaches the list through the app, when it is another Mac's
 src/auth.js          access token, session cookies, rate limits
 src/remote.js        remote-access state shared by todosd and the server
+src/history.js, src/log.js, src/fold.js  the list as a history of events: the logs, and the fold that works the list out (docs/SYNC.md)
+src/sync-hub.js      sync on this Mac, the hub: hello, push and pull for other devices (docs/SYNC.md, section 11)
+src/devices.js       the devices that sync with this Mac, each with a token of its own
+src/sync-client.js   the other side: a device syncing with the hub (used by the tests, and later by a second Mac)
+src/sync-status.js, src/event-check.js  the sync status line in its shared words; the check every pushed event passes
 src/tailscale.js     reads Tailscale's state; sets up and removes the `tailscale serve` mapping
 src/pairing.js       what the "Pair iPhone" QR code says, and the page that shows it
 src/qr.js            QR code generator (no dependencies)
@@ -170,7 +175,7 @@ curl -sS https://your-mac.your-tailnet.ts.net/api/v1/capture \
 
 `docs/openapi.json` documents every endpoint under `/api/v1`: tasks (list, filter, search, create, edit, complete, delete), subtasks, comments, history, quick capture, what's due, the daily summary, habits (see [Habits](#habits)), aspirations (see [Aspirations](#aspirations)), and live updates. Send the access token as `Authorization: Bearer …`.
 
-`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`); Todos 1.9 is revision 8: [dependencies, start dates, estimates, waiting and links](#dependencies-start-dates-and-waiting): the fields on every task, with `blockedBy`, `dependents`, `scheduled` and `ready` worked out from the whole list, `POST /tasks/{id}/dependencies` and `DELETE /tasks/{id}/dependencies/{dependencyId}`, the filters and sort keys below, `unblocked` when a task is completed, and the `waiting` and `held` groups of `/today`; Todos 1.10 is revision 9: [aspirations](#aspirations): everything under `/aspirations`, and an `aspirations` live update.
+`GET /api/v1/meta` says which API version and revision the app speaks. Within version 1 things are only added, and each addition raises the revision, so a client can check for "version 1, revision N or later" before relying on something newer. Todos 1.4 has no `/meta` (revision 1); 1.5 is revision 2; 1.6 is revision 3; the release with the `todos` command is revision 4 (`/info`, and the API on the local socket); habits are revision 5 (everything under `/habits`, and a `habits` live update); Todos 1.7 is revision 6 (`X-Todos-Claude-Session`); Todos 1.8 is revision 7 (sorting, filters with several values and `/today`); Todos 1.9 is revision 8: [dependencies, start dates, estimates, waiting and links](#dependencies-start-dates-and-waiting): the fields on every task, with `blockedBy`, `dependents`, `scheduled` and `ready` worked out from the whole list, `POST /tasks/{id}/dependencies` and `DELETE /tasks/{id}/dependencies/{dependencyId}`, the filters and sort keys below, `unblocked` when a task is completed, and the `waiting` and `held` groups of `/today`; Todos 1.10 is revision 9: [aspirations](#aspirations): everything under `/aspirations`, and an `aspirations` live update; revision 10 is [sync](#devices-that-sync): `/sync/hello`, `/sync/push`, `/sync/pull` and `/sync/devices` for devices with a token of their own, `GET /sync/status`, and `layout` and `role` in `/info`.
 
 Listing tasks (`GET /api/v1/tasks`) follows the same rules as the dashboard, the `todos` command and the iPhone app, written down once in `src/query.js`:
 
@@ -201,6 +206,16 @@ At the network address and on port 7420, the API only exists while remote access
 - **Only My Tailscale Account** (on by default) refuses devices signed in to Tailscale as anyone else, even with the token. Turn it off if you share the list with another account or use tagged devices.
 - Turning the setting off stops answering other devices immediately. The Tailscale Serve mapping stays until you choose **Remove Tailscale Serve Mapping…**, but it leads nowhere while the setting is off.
 - `docs/SECURITY.md` describes what is and isn't protected.
+
+### Devices that sync
+
+A device can keep a list of its own and sync it with this Mac, rather than reach this Mac's list each time: the laptop's `todosd`, and later the iPhone and a second Mac ([docs/SYNC.md](docs/SYNC.md)). This Mac is then the **hub**: each device sends it what it changed, and takes what the others changed, and every device works the same list out of the same history.
+
+- **Remote Access → Add a Device…** makes a token for one device and shows it once. On the laptop, `todos sync setup <address>` asks for it. Each device needs a token of its own: the first device that syncs with a token is the only one it syncs for. A device can also get one with the access token (`POST /api/v1/sync/devices`), which is how a phone already paired will get its own.
+- **Remote Access → Devices** shows `⇅ hub · laptop 3m ago · iPhone 2h ago`, and lists each device with when it last synced. **Revoke…** refuses its token from the next request on. What it already synced stays in the list, and its own list stays on it.
+- This Mac keeps only a hash of each device token, in `devices.json` beside the access token. **Rotate Access Token…** leaves device tokens alone; they are revoked one by one.
+- Before the first sync from a device, this Mac copies its data folder to `data/backups/<time>-sync-<device>/`, and the device copies its own. Nothing deletes these.
+- A device whose history and this Mac's disagree (its folder copied to another machine, or restored from an old backup) is stopped before anything is exchanged, and told to run `todos sync repair`, which says what it would do and does it with `--yes`.
 
 ### Keeping the Mac reachable
 
@@ -631,6 +646,8 @@ The list itself is a **history**, in `data/sync/`: every change is an event, app
 `todos.json`, `habits.json` and `aspirations.json` are still there, plain JSON files that are easy to back up or inspect, in the same shape as before. They are now written from the history after each change, rather than being the list itself. A Claude session still running an older copy of the MCP server reads and writes them directly, as it always did: what it changes is noticed and taken into the history, as changes from a device named "Claude session (older Todos)". If one of them can't be read (it isn't JSON, say), it is copied to `sync/unread/`, that part of the list answers with the same error as before until the file is put right, and the rest of the list goes on working. A file that is deleted is written again.
 
 The first time this version starts on a folder from an earlier one, the three files are copied to `data/before-sync/` and become the first events of the history, every task, number, revision and date as it was. The history is checked against the files before anything else happens, and nothing is changed if they differ. `before-sync/` is never written again; to start the history again from the files, move `sync/` and `before-sync/` away. A deleted task is kept in the history, with any change made to it afterwards, so it can be brought back.
+
+When other devices sync with this Mac (see [Devices that sync](#devices-that-sync)), their logs are in `sync/logs/` beside this Mac's own, and the list is worked out from all of them. `data/backups/` holds the copies made before each device's first sync, which nothing deletes.
 
 Habits and their check-ins are in `habits.json` in the same folder, under a lock of its own. Nothing about habits is ever written to `todos.json`, so a Claude session still running an older copy of the MCP server can neither see nor damage them. The first time a habit is saved, the todo list as it was is copied to `todos.json.before-habits`, once. Setting `TODO_DATA_FILE` moves both files, since `habits.json` goes wherever the todo file is.
 

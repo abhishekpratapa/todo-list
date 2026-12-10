@@ -6,7 +6,7 @@
 // socket open, since that is how the app runs it.
 //
 // Known, intended differences, each checked here rather than ignored:
-//   - GET /api/v1/meta reports API revision 9 instead of 3, and the app's own
+//   - GET /api/v1/meta reports API revision 10 instead of 3, and the app's own
 //     version from package.json instead of 1.6.1.
 //   - GET /api/v1/tasks refuses an unknown `due` just as before, but the message
 //     also names the values revision 7 added (tomorrow, before:, after:).
@@ -399,10 +399,10 @@ test('with remote access on, the API, the dashboard and every refusal are what 1
   const expected = await walk(was, ON, 'browser');
   const actual = await walk(now, ON, 'browser');
   same(actual, expected, {
-    // The API's revision went from 3 to 9.
+    // The API's revision went from 3 to 10.
     'phone: GET /api/v1/meta': (after, earlier) => {
       assert.equal(earlier.body.api.revision, 3);
-      assert.equal(after.body.api.revision, 9);
+      assert.equal(after.body.api.revision, 10);
       assert.equal(earlier.body.app.version, '1.6.1');
       assert.equal(after.body.app.version, JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version);
       assert.deepEqual({ ...after, body: { api: { ...after.body.api, revision: 3 }, app: { ...after.body.app, version: '1.6.1' } } }, earlier);

@@ -19,6 +19,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { COOKIE } from '../src/auth.js';
+import { ago } from '../src/sync-status.js';
 import { socketPath } from '../src/socket.js';
 import * as launchd from '../src/launchd.js';
 import { showPairing } from './pairing.js';
@@ -406,6 +407,53 @@ async function pairIphone() {
   });
 }
 
+// ---------- devices that sync (docs/SYNC.md, section 12) ----------
+
+// "Add a Device…": a token for one device of its own, shown once. The device is
+// named by what it calls itself when it first syncs.
+async function addDevice() {
+  const answer = await ask('POST', '/api/v1/local/devices', {});
+  if (answer?.status !== 201) return tell('No token was made', answer?.body?.error?.message || 'Todos couldn’t make a token for the device.');
+  await refreshState();
+  const { response } = await box({
+    type: 'info',
+    buttons: ['Copy Token', 'Done'],
+    defaultId: 0,
+    message: 'A token for one device',
+    detail: `${answer.body.token}\n\nOn the laptop, run: todos sync setup ${svc.remote.url || '<this Mac’s address>'}\nand paste the token when it asks. It is shown only this once, and syncs one device: make one for each.`,
+  });
+  if (response === 0) clipboard.writeText(answer.body.token);
+}
+
+async function revokeDevice(d) {
+  const { response } = await box({
+    type: 'warning',
+    buttons: ['Revoke', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Revoke ${d.name || 'this device'}’s token?`,
+    detail: 'It can no longer sync with or reach this Mac. What it already synced stays in the list, and its own list stays on it.',
+  });
+  if (response !== 0) return;
+  await ask('DELETE', `/api/v1/local/devices/${d.key}`);
+  await refreshState();
+}
+
+function devicesMenu() {
+  const list = svc.sync?.devices ?? [];
+  return {
+    label: 'Devices',
+    submenu: [
+      { label: svc.sync?.line || '⇅ hub', enabled: false },
+      { type: 'separator' },
+      ...(list.length ? list.map((d) => ({
+        label: `${d.name || 'A device not yet synced'} · ${d.lastSync ? `synced ${ago(d.lastSync)}` : 'never synced'}`,
+        submenu: [{ label: 'Revoke…', click: () => revokeDevice(d) }],
+      })) : [{ label: 'No devices yet', enabled: false }]),
+    ],
+  };
+}
+
 function remoteMenu() {
   if (svc.host) {
     // Other devices go to the Mac whose list this is, not through this one.
@@ -423,6 +471,8 @@ function remoteMenu() {
         : { label: 'Set Up Tailscale Serve…', enabled: on, click: setUpServe },
       { type: 'separator' },
       { label: 'Pair iPhone…', enabled: on && !!url, click: pairIphone },
+      { label: 'Add a Device…', enabled: on, click: addDevice },
+      devicesMenu(),
       { label: 'Copy Access Token', enabled: on, click: copyToken },
       { label: 'Show Access Token…', enabled: on, click: showToken },
       { label: 'Rotate Access Token…', enabled: on, click: rotateToken },

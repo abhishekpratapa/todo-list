@@ -3,7 +3,7 @@
   "seed": 19,
   "layout": 1,
   "events": 84,
-  "hash": "a54fa616cd210629e339f2e20bbf86a444f9a2a6973d825cce7fe15d71052ac8",
+  "hash": "b821936edd4efb04e1d7ba783cc4872fdc518f5037593d7fa5999226322288f0",
   "logs": {
     "mac-hub1": [
       {"v":1,"d":"mac-hub1","s":1,"t":1796130000000,"c":0,"at":"2026-12-01T13:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
@@ -80,7 +80,7 @@
       {"v":1,"d":"iph-thr3","s":6,"t":1796318760000,"c":0,"at":"2026-12-03T17:26:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"fence trip"},"prov":2}},
       {"v":1,"d":"iph-thr3","s":7,"t":1796335020000,"c":0,"at":"2026-12-03T21:57:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"water run plants","priority":"low","due":"2026-12-08","repeat":"daily","dependsOn":[-2]},"subtasks":["run pay","pay dentist"],"prov":3}},
       {"v":1,"d":"iph-thr3","s":8,"t":1796354820000,"c":0,"at":"2026-12-04T03:27:00.000Z","z":"Europe/London","k":"asp.express","p":{"text":"run in the morning","prov":4,"at":"2026-12-04T03:27:00.000Z","zone":"Europe/London"}},
-      {"v":1,"d":"iph-thr3","s":9,"t":1796402580000,"c":0,"at":"2026-12-04T16:43:00.000Z","z":"Europe/London","k":"task.set","p":{"task":5,"fields":{},"ops":{"add":[1]},"comment":"water fix early","deps":{"add":[1],"remove":[],"list":[1]}}},
+      {"v":1,"d":"iph-thr3","s":9,"t":1796402580000,"c":0,"at":"2026-12-04T16:43:00.000Z","z":"Europe/London","k":"task.set","p":{"task":5,"fields":{},"ops":{"add":[1]},"comment":"water fix early","deps":{"add":[1],"remove":[],"list":[4,1]}}},
       {"v":1,"d":"iph-thr3","s":10,"t":1796488560000,"c":0,"at":"2026-12-05T16:36:00.000Z","z":"Europe/London","k":"task.set","p":{"task":5,"fields":{"title":"trip rent"},"base":{"title":"iph-thr3:7"}}},
       {"v":1,"d":"iph-thr3","s":11,"t":1796502840000,"c":0,"at":"2026-12-05T20:34:00.000Z","z":"Europe/London","k":"task.set","p":{"task":3,"fields":{"priority":"medium"}}},
       {"v":1,"d":"iph-thr3","s":12,"t":1796622240000,"c":0,"at":"2026-12-07T05:44:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"due":null},"comment":"plants book pay"}},

@@ -593,6 +593,18 @@ The hub keeps everything it accepts. A device that sends something wrong is stop
 - Devices follow no redirect and use no proxy, as the CLI's remote client already does (`api/client.go`).
 - The hub refuses Funnel requests, as `server.js` does now, and "Only My Tailscale Account" applies to sync too.
 
+### As built in phase 4
+
+`src/sync-hub.js` is the hub's side, served by `src/api-v1.js`; `src/sync-client.js` is a device's side in Node, which the tests drive against a real hub (`test/sync.test.js`) and which the second Mac will run. Where it differs from the above, or says more:
+
+- **Events travel as the lines of the logs, byte for byte.** `push` sends `events: ["<line>", …]`, and `pull` answers the same. The hash of a log is of its lines, and implementations write JSON differently (key order, escapes), so a copy that re-encoded an event would no longer hash the same. Every implementation must store the lines it pulls exactly as they came, and the hub keeps a device's lines exactly as it sent them. A line holds no newline.
+- **Pull** gives every log the device lacks, the hub's own first and then the others by id, the hub's `-files` log included; never the device's own, except with `own=true` (repair). At most 2 000 events (`limit`, up to 5 000) and about 4 MB a pull, with `more: true` while there is more.
+- **Push checks**, in this order, each event: one line of at most 64 KB; JSON; the envelope and payload of `kinds.json` (the same check the conformance suite makes, `src/event-check.js`); not a kind only the hub writes (`hub.number`, `import.*`), and no `p.num`; this device's; the next sequence number; a layout no newer than the hub's; `t` not more than a day ahead of the hub's clock (`clock_ahead`); `(t, c)` after the event before it in the same log. The first that fails stops the push with `422`, naming `s`; what came before it is taken (`n` says how much). Lines the hub already has must be byte for byte the same (`409 diverged` otherwise); events that start after what it has are `409 gap`.
+- **Hello's problems** are `layout_hub_newer`, `layout_device_newer`, `wrong_device` (the token is bound to another device), `device_taken` (another token already syncs as this id), `clock_ahead`, `clock_behind`, `diverged` (with the log named) and `restored`. The hub words a message; each device words its own from the code, in the words of §15.
+- **One limit counted differently:** the 50 000 events a day are counted by the hub, per token, by the day they arrive.
+- **`/sync/status` on the hub** lists the devices (key, id, name, paired, last seen, last sync), the counts of tasks with conflict copies and deleted while edited, an unreadable projection file as its problem, and `line`.
+- **Numbers are given in the same hold of the lock** as the events are taken in: `takeIn` in `src/history.js` appends the device's lines, folds them, and appends the `hub.number` that numbers what they made to the hub's own log. The answer's `numbered` maps each event's uid to its numbers.
+
 ## 12. Pairing and tokens
 
 **Today** there is one shared access token (`remote-access-token`, plaintext, mode 0600), which the iPhone, Shortcuts and other machines all use.
@@ -613,6 +625,14 @@ The hub keeps everything it accepts. A device that sends something wrong is stop
 
 The existing `src/auth.js` (comparing hashes in constant time, rate limits on bad tokens) and `src/pairing.js` (the QR code) are reused, and `src/pairing.js` gains `v=2`. Cookies for browsers are unchanged.
 
+### As built in phase 4
+
+- **Device tokens** start with `tdv1_`, so a client can tell one from the shared token. They are kept in `devices.json` (`src/devices.js`): the key the Mac lists it by, the hash, the device it is bound to, its name (from its hello), when it was paired, last seen and last synced. Revoking takes the entry away; a revoke made by another process holds at once, since the file is read again whenever it changes.
+- **A device token can do what the shared token can, except sign a browser in** (`POST /session`). A cookie is signed with a key derived from the shared token, so it would outlive the device token's revocation.
+- **`POST /sync/devices`** takes the shared token or a device token. The second is for repair: an install that becomes a device of its own asks for its own token with the one it had.
+- **The app:** Remote Access → **Add a Device…** shows a token once, with the `todos sync setup` line to use it; **Devices** shows the hub's line and each device, with **Revoke…**. These go through socket-only routes (`/api/v1/local/devices`).
+- **Not yet:** the `v=2` pairing QR code. The phone that can read it comes in phase 7, and the app it would be shown to today refuses it; until then a phone pairs as before, and will trade its shared token for a device token itself.
+
 ## 13. Versions
 
 **The layout** is one number. It covers the envelope, the kinds, the payloads and the fold rules. It starts at `1`, and it goes up whenever any of these changes in a way an older fold would read differently: a new kind, a new field the fold uses, or a changed rule.
@@ -628,6 +648,8 @@ Sync refuses when the two differ and says which side to update:
 A refused device keeps working offline, and syncs once both speak the same layout.
 
 The layout is separate from **API v1's revision**, which only ever grows and which old clients use as today. `GET /health` and `/info` add `layout` and `role`. `minClientVersions` gains `todosd`.
+
+*As built in phase 4:* `GET /health` is unchanged. It is open to anyone who can reach the port, and promises to say only that the server is up and which API it speaks; `layout` and `role` are in `GET /api/v1/info` instead, and in every hello. `minClientVersions` has `todosd: "0.1.0"`, and `API_REVISION` is 10.
 
 ## 14. Backups, copies and repair
 
@@ -658,6 +680,17 @@ Sync then stops, and the status says `⇅ stopped: this laptop's history and the
 - **A clock that was ahead** ([§3](#3-clocks-and-order)): it re-stamps the events not yet sent as of now, keeping their order.
 
 Before changing anything, repair copies `data/` to `backups/<time>-repair/`, and it says so.
+
+### As built in phase 4
+
+- **The backups** are in the data folder: `data/backups/<time>-sync-<device>/` on the hub, made at the first hello from a device the hub has nothing from, once per token; `data/backups/<time>-first-sync/` on a device, before its first push; `<time>-repair/` before a repair. Each holds the three files, `sync/` (not the checkpoints, the locks or the device's token) and `before-sync/`.
+- **Repair is built in the Node client** (`repair()` in `src/sync-client.js`), as the reference for `todos sync repair` in Go (phase 5) and Settings → Sync → Repair on the iPhone (phase 7). It runs a hello, says what it would do, and does it given `yes`:
+  - **restored** (the hub has more of this device's own log): it pulls its own log back (`own=true`).
+  - **a copy** (`diverged` on its own log, or `device_taken`): it asks for a token of its own, finds where its log and the hub's copy went apart, takes the hub's copy as the old device's, and writes its own events since then to a new log under a new id, after a `device.name`, dated as of now. The old id is kept in `device.json` as `copiedFrom`.
+  - **another device's log differs**: it replaces its copy with the hub's.
+  - **a clock that was ahead** (events not yet sent dated more than a minute ahead): it dates them as of now, in the same order, cutting its own log back to what the hub has and writing them again. They never left the device.
+- **Provisional numbers in a copy's events.** Both installs went on from the same provisional counter, so a copy's `-1` made after the split is not the original's `-1`. Its own things keep their provisional numbers under the new id (an event's `p.prov` goes with it). A reference to something made *before* the split, which the hub has numbered, is rewritten to the hub's number: in the fields that name things (`task`, `habit`, `aspiration`, `id`, `change`, `dependsOn`, `add`, `remove`, `add_depends_on`, `remove_depends_on`, and `targets` of an undo). A feedback answer's question id ("promote:-3:1") is not rewritten; such an answer would be inert, and kept.
+- **Found by these tests, and fixed in the fold** (`src/store.js`): a dependency named by a provisional number (`dependsOn: [-1]`, or added by a later change) was not looked up through the device's aliases, so it was dropped with a note once the hub numbered the task it named. It now is, live and folding alike. `spec/conformance/cases/tasks/provisional-dependencies.json` shows it. The twenty random scenarios have the same events and new hashes: in ten of them a device had made such a dependency.
 
 ## 15. Status
 
@@ -690,6 +723,8 @@ Where it is shown:
 - the CLI shows it in `todos status`, in `todos sync status`, and in the board's status line, where the connection is shown today (`● live · local`);
 - the iPhone shows it in the footer that now says "Up to date · updates live";
 - the Mac shows it in the menu (**Sync**) and at the foot of the window.
+
+*As built in phase 4:* `src/sync-status.js` words the line, and `test/fixtures/sync-status-lines.json` holds the cases every implementation must word the same: how long ago (`just now`, `3m ago`, `5h ago`, `3d ago`), the extras (conflict copies, deleted while edited, a clock between two minutes and a day out), and each state. `clock.skewMs` is how far this device's clock is ahead of the hub's (negative: behind). The hub's own line names its devices: `⇅ hub · laptop 3m ago · iPhone 2h ago`, with `never` for one that hasn't synced.
 
 ## 16. API compatibility
 
@@ -988,6 +1023,8 @@ Each phase is one session, committed green before the next. The phases are those
    - backups, versions, limits, repair on the hub side.
 
    **Addition:** the Node sync client (`src/sync-client.js`), used by the tests for broken-off, repeated, concurrent and diverged syncs, and later by the second Mac.
+
+   *Done in phase 4*, with repair in the Node client too, and a stand-in for `tailscale serve` in the tests (`test/support/sync.js`) that loses answers on the way back. **For phase 5:** the Go service stores pulled lines verbatim, words its status line from `test/fixtures/sync-status-lines.json`, checks pushed events against nothing (the hub does), and ports `repair()` as `todos sync repair`; its own tests can run against a real Node hub the way `cli/internal/realserver` does today.
 5. **The Go service, tasks:**
    - log, HLC, fold for tasks and comments;
    - the API routes of [§17](#17-the-laptops-api) for tasks;

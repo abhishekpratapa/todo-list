@@ -21,6 +21,10 @@ import * as aspirations from './aspirations.js';
 import * as feedback from './feedback.js';
 import * as tuning from './tuning.js';
 import { RequestError, json, readJson, readJsonOrText } from './http.js';
+import { LAYOUT } from './fold.js';
+import { device as historyDevice } from './history.js';
+import { DeviceError } from './devices.js';
+import { SyncError, createSyncHub } from './sync-hub.js';
 import { QueryError, selectTasks, todayView, withReadiness } from './query.js';
 import { parseQuickAdd } from './quickadd.js';
 import {
@@ -48,14 +52,16 @@ import {
 //   9  Todos 1.10. Aspirations: everything under /aspirations (wishes, pre-habits, their rounds and attempts,
 //      graduating into a habit; the settings and the feedback questions), and an `aspirations`
 //      event in the live updates.
+//  10  Sync (docs/SYNC.md): /sync/hello, /sync/push and /sync/pull for devices with a token of their own,
+//      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info.
 export const API_VERSION = 1;
-export const API_REVISION = 9;
+export const API_REVISION = 10;
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 // The oldest version of each kind of client that still works with this app. A
 // client older than its entry should stop and ask to be updated; one that isn't
 // listed has no minimum.
-export const MIN_CLIENT_VERSIONS = { cli: '0.1.0', ios: '1.0' };
+export const MIN_CLIENT_VERSIONS = { cli: '0.1.0', ios: '1.0', todosd: '0.1.0' };
 
 // What GET /health answers, on the port and on the socket: that the server is
 // up, and what it speaks. Nothing about the list, so it needs no sign-in.
@@ -219,6 +225,12 @@ function subtaskOf(taskId, subtaskId) {
 
 // `sessions` is Start with Claude as src/claude-session.js makes it: { session, started }.
 export function createV1({ remote, openStream, viaLabel, sessions }) {
+  const sync = createSyncHub({ devices: remote?.devices ?? null });
+  // The device a request syncs for: only a device token may sync.
+  const deviceOf = (ctx) => {
+    if (ctx.session?.kind !== 'device') throw new RequestError(403, 'device_token_needed', 'Syncing needs a token of this device\'s own: on the Mac, Todos → Remote Access → Add a Device…');
+    return ctx.session.entry;
+  };
   // What every change records: who it came through, and its idempotency key if it has one.
   const write = async (req, ctx) => ({ key: idempotencyKey(req), via: await viaLabel(req, ctx) });
   // The body of a request that may come with none at all.
@@ -252,7 +264,29 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
 
     ['GET', '/meta', ({ res }) => json(res, 200, { api: { version: API_VERSION, revision: API_REVISION }, app: { name: 'Todos', version: APP_VERSION } })],
     // The health check's answer, plus how old a client may be and still work.
-    ['GET', '/info', ({ res }) => json(res, 200, { ...health(), minClientVersions: MIN_CLIENT_VERSIONS })],
+    // The layout is the history's (docs/SYNC.md, section 13); the role says whether this is the hub.
+    ['GET', '/info', ({ res }) => json(res, 200, { ...health(), layout: LAYOUT, role: historyDevice().role, minClientVersions: MIN_CLIENT_VERSIONS })],
+
+    // Sync (sync-hub.js). A device with a token of its own says hello, pushes
+    // what the hub lacks of its log, and pulls what it lacks of the others. Only
+    // over the port, which is to say through `tailscale serve`.
+    ['POST', '/sync/hello', async ({ req, res, ctx }) => json(res, 200, sync.hello(deviceOf(ctx), await readJson(req, ctx.bodyLimit))), 'port'],
+    ['POST', '/sync/push', async ({ req, res, ctx }) => {
+      const entry = deviceOf(ctx);
+      return json(res, 200, sync.push(entry, await readJson(req, ctx.syncLimit)));
+    }, 'port'],
+    ['GET', '/sync/pull', ({ res, ctx, url }) => json(res, 200, sync.pull(deviceOf(ctx), url.searchParams)), 'port'],
+    // A token for a device of its own: asked for with the shared token (the phone
+    // already paired with it, `todos sync setup` given it), or with a device token
+    // (repair, making a copy a device of its own). Shown once.
+    ['POST', '/sync/devices', async ({ req, res, ctx }) => {
+      if (ctx.session?.kind !== 'api' && ctx.session?.kind !== 'device') throw new RequestError(403, 'token_needed', 'Ask for a device token with the access token.');
+      const { name } = await optional(req, ctx, ['name']);
+      if (name !== undefined && name !== null && typeof name !== 'string') throw new RequestError(400, 'invalid', '"name" must be a string.');
+      const { token, entry } = remote.devices.add(name);
+      return json(res, 201, { token, key: entry.key });
+    }, 'port'],
+    ['GET', '/sync/status', ({ res }) => json(res, 200, sync.status())],
 
     ['GET', '/events', ({ req, res, ctx }) => openStream(req, res, ctx)],
 
@@ -592,6 +626,8 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
 
   // Turns a thrown error into a response.
   v1.fail = (res, e) => {
+    if (e instanceof SyncError) return error(res, e.status, e.code, e.message, e.extra);
+    if (e instanceof DeviceError) return error(res, e.code === 'too_many_devices' ? 409 : 403, e.code, e.message);
     if (e instanceof ConflictError) return error(res, 409, 'conflict', e.message, { current: e.current });
     if (e instanceof NotFoundError) return error(res, 404, 'not_found', e.message);
     if (e instanceof RequestError) return error(res, e.status, e.code, e.message);

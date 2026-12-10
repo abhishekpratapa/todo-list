@@ -1,0 +1,23 @@
+{
+  "about": "The sync status line (docs/SYNC.md, section 15), in the words every device uses: src/sync-status.js, and the Go and Swift ports, must give `line` for each `status` at `now`, calling the device `here`.",
+  "now": "2026-12-09T14:20:00Z",
+  "cases": [
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z" }, "line": "⇅ synced 3m ago" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:19:30Z" }, "line": "⇅ synced just now" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T09:20:00Z" }, "line": "⇅ synced 5h ago" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-06T14:20:00Z" }, "line": "⇅ synced 3d ago" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": null }, "line": "⇅ not synced yet" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z", "conflicts": 1 }, "line": "⇅ synced 3m ago · 1 task with a conflict copy" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z", "conflicts": 2, "deletedWhileEdited": 1 }, "line": "⇅ synced 3m ago · 2 tasks with a conflict copy · 1 task deleted while edited here" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z", "clock": { "skewMs": -300000 } }, "line": "⇅ synced 3m ago · this laptop's clock is 5m slow" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z", "clock": { "skewMs": 60000 } }, "line": "⇅ synced 3m ago" },
+    { "here": "this laptop", "status": { "state": "ok", "role": "device", "lastSync": "2026-12-09T14:17:00Z", "clock": { "skewMs": 7200000 } }, "line": "⇅ synced 3m ago · this laptop's clock is 2 hours fast" },
+    { "here": "this laptop", "status": { "state": "syncing", "role": "device" }, "line": "⇅ syncing…" },
+    { "here": "this laptop", "status": { "state": "offline", "role": "device", "toSend": 12 }, "line": "⇅ Mac unreachable · 12 to send" },
+    { "here": "this laptop", "status": { "state": "offline", "role": "device", "toSend": 0 }, "line": "⇅ Mac unreachable · nothing to send" },
+    { "here": "this laptop", "status": { "state": "stopped", "role": "device", "problem": { "code": "diverged", "message": "this laptop's history and the Mac's differ (a copy or a restored backup)", "action": "todos sync repair" } }, "line": "⇅ stopped: this laptop's history and the Mac's differ (a copy or a restored backup): todos sync repair" },
+    { "here": "this iPhone", "status": { "state": "off", "role": "device", "toSend": 4 }, "line": "⇅ sync off" },
+    { "here": "this Mac", "status": { "state": "ok", "role": "hub", "devices": [ { "device": "lap-k3x9", "name": "laptop", "lastSync": "2026-12-09T14:17:00Z" }, { "device": "iph-77ad", "name": "iPhone", "lastSync": "2026-12-09T12:20:00Z" }, { "device": null, "name": null, "lastSync": null } ] }, "line": "⇅ hub · laptop 3m ago · iPhone 2h ago" },
+    { "here": "this Mac", "status": { "state": "ok", "role": "hub", "devices": [ { "device": "lap-k3x9", "name": "laptop", "lastSync": null } ], "conflicts": 1 }, "line": "⇅ hub · laptop never · 1 task with a conflict copy" }
+  ]
+}

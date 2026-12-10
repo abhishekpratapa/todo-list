@@ -355,5 +355,9 @@ test('the document marks where each route is served, and matches the server', ()
     assert.equal(doc.paths[p][method.toLowerCase()]['x-todos-only-on'], where, `${method} ${p}`);
   }
   assert.deepEqual(routes.filter((r) => r.where === 'socket').map((r) => `${r.method} ${r.path}`), ['GET /tasks/{id}/claude-session', 'POST /tasks/{id}/claude-session']);
-  assert.deepEqual(routes.filter((r) => r.where === 'port').map((r) => `${r.method} ${r.path}`), ['POST /session', 'DELETE /session']);
+  assert.deepEqual(routes.filter((r) => r.where === 'port').map((r) => `${r.method} ${r.path}`), [
+    'POST /session', 'DELETE /session',
+    // Sync is only for devices reaching the hub through `tailscale serve` (docs/SYNC.md, section 11).
+    'POST /sync/hello', 'POST /sync/push', 'GET /sync/pull', 'POST /sync/devices',
+  ]);
 });

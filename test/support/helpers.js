@@ -75,16 +75,18 @@ export function send(to, method, pathname, { headers = {}, body } = {}) {
 // Starts a server on a free port. With `remote: false` it gets no remote-access
 // state at all, like plain `npm start`. With `socket: true` it also listens on a
 // local socket of its own; a string says exactly where.
-export async function boot({ enabled = true, requireOwner = true, handoff = null, remote: withRemote = true, socket = false } = {}) {
+// `port` asks for one (tests that start several servers keep to 7480-7499), and
+// `local` serves the app's own routes on the socket (local-api.js), given the remote.
+export async function boot({ enabled = true, requireOwner = true, handoff = null, remote: withRemote = true, socket = false, port: asked = 0, local: makeLocal = null } = {}) {
   const tokenFile = path.join(tmp, `token-${++counter}`);
   const socketPath = socket === true ? path.join(socketDir, `sock-${counter}.sock`) : socket || null;
-  const remote = withRemote ? createRemote({ tokenFile, enabled, requireOwner }) : null;
+  const remote = withRemote ? createRemote({ tokenFile, devicesFile: path.join(tmp, `devices-${counter}.json`), enabled, requireOwner }) : null;
   if (remote) {
     remote.hosts.add(TAILNET);
     remote.ownerLogin = OWNER;
     remote.deviceName = async (ip) => (ip === PHONE_IP ? 'Test iPhone' : null);
   }
-  const server = await startServer({ port: 0, handoff, remote, socketPath });
+  const server = await startServer({ port: asked, handoff, remote, socketPath, local: makeLocal ? makeLocal(remote) : null });
   const { port } = server;
   const localHost = `127.0.0.1:${port}`;
 

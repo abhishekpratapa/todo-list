@@ -3,7 +3,7 @@
   "seed": 18,
   "layout": 1,
   "events": 83,
-  "hash": "9ef7de087bc52d6e1428a5ccb5780831ad1a6cdbbd88015ed5e4febde704625b",
+  "hash": "2c03fa3dade81ce05701b0385527b417801580da2092173150f0fe736c2ad70a",
   "logs": {
     "mac-hub1": [
       {"v":1,"d":"mac-hub1","s":1,"t":1796144400000,"c":0,"at":"2026-12-01T17:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},

@@ -13,7 +13,7 @@ spec/conformance/
 
 Runners:
 - Node: `test/conformance.test.js`, part of `npm test`.
-- Go and Swift: to come with their folds (phases 4 and 6).
+- Go and Swift: to come with their folds (phases 5 to 7).
 
 ## A case
 

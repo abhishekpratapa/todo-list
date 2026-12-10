@@ -40,6 +40,7 @@ import * as tuning from './tuning.js';
 import { COOKIE, bearerToken, parseCookies, rateLimiter } from './auth.js';
 import { RequestError, json, readBody, readJson } from './http.js';
 import { createV1, health, idempotencyKey, only, startedIn } from './api-v1.js';
+import { LIMITS as SYNC_LIMITS } from './sync-hub.js';
 import { createSessions } from './claude-session.js';
 import { HostError, recordOnHost } from './host.js';
 import { listenOnSocket, socketPath as defaultSocketPath } from './socket.js';
@@ -273,10 +274,18 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     };
 
     // Who is asking? API clients send the token; browsers send the cookie they got at sign-in.
+    // A device that syncs has a token of its own (devices.js), which can do
+    // everything the shared one can, and also sync.
     const bearer = bearerToken(req);
     if (bearer !== null) {
-      if (!remote.checkToken(bearer)) return ctx.refuseBadToken();
-      ctx.session = { kind: 'api', id: `api:${ctx.ip}` };
+      if (remote.checkToken(bearer)) ctx.session = { kind: 'api', id: `api:${ctx.ip}` };
+      else {
+        const entry = remote.devices?.check(bearer);
+        if (!entry) return ctx.refuseBadToken();
+        ctx.session = { kind: 'device', id: `device:${entry.key}`, entry };
+        // A body as large as a push (sync-hub.js); every other route reads its own limit.
+        ctx.syncLimit = SYNC_LIMITS.bytes;
+      }
     } else {
       const session = remote.verify(parseCookies(req.headers.cookie)[COOKIE]);
       // The app's own cookie only counts for requests made directly on this Mac.
@@ -288,7 +297,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     if (!SAFE_METHODS.has(req.method)) {
       const { origin } = req.headers;
       const site = req.headers['sec-fetch-site'];
-      const mayOmitOrigin = ctx.session?.kind === 'api' || (!ctx.session && isPublic(req.method, p));
+      const mayOmitOrigin = ctx.session?.kind === 'api' || ctx.session?.kind === 'device' || (!ctx.session && isPublic(req.method, p));
       if ((origin ? origin !== ctx.origin : !mayOmitOrigin) || (site && site !== 'same-origin' && site !== 'none')) {
         return refuse(req, res, 403, 'forbidden_origin', 'Cross-site requests are not allowed.');
       }
@@ -333,6 +342,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     if (!ctx.remote || ctx.session.kind === 'app') return undefined;
     const named = cleanLabel(req.headers['x-todos-client']); // API clients may name themselves
     if (named) return named;
+    if (ctx.session.kind === 'device' && ctx.session.entry.name) return cleanLabel(ctx.session.entry.name);
     if (ctx.proxied) {
       const device = await Promise.resolve(remote.deviceName(ctx.ip)).catch(() => null);
       return cleanLabel(device) || cleanLabel(req.headers['tailscale-user-name']) || 'another device';

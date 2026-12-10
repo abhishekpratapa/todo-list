@@ -366,7 +366,8 @@ test('the health check keeps to the rules about who is answered at all', async (
 });
 
 test('info adds how old a client may be; on the port it needs the token like the rest of the API', async () => {
-  const expected = { ...HEALTH, minClientVersions: MIN_CLIENT_VERSIONS };
+  // And, from revision 10, the layout of the history and whether this is the hub (docs/SYNC.md, section 13).
+  const expected = { ...HEALTH, layout: 1, role: 'hub', minClientVersions: MIN_CLIENT_VERSIONS };
   assert.ok(MIN_CLIENT_VERSIONS.cli, 'the command-line client has an entry');
   for (const s of [on, off]) assert.deepEqual((await s.sock('GET', '/api/v1/info')).body, expected);
 

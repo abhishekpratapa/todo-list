@@ -1,0 +1,20 @@
+{
+  "hash": "b8b3467ca412a0f762a7674d5bd408a6163e4bda0c0da6ccbcb6b2f515458398",
+  "about": "Tasks made on the phone while apart depend on one another by their provisional numbers (~1, ~2). Once the hub numbers them #2 to #4, the dependencies are between those, as the phone made them, and none is lost.",
+  "expect": {"tasks":[{"id":1,"title":"Book dentist","dependsOn":[]},{"id":2,"title":"Buy paint","dependsOn":[]},{"id":3,"title":"Paint the fence","dependsOn":[2]},{"id":4,"title":"Clean the brushes","dependsOn":[3,2]}],"state":{"meta.aliases":{"iph-thr3:task:-1":2,"iph-thr3:task:-2":3,"iph-thr3:task:-3":4},"meta.unnumbered":{}},"outcomes":{"iph-thr3:2":"applied","iph-thr3:3":"applied","iph-thr3:4":"applied","iph-thr3:5":"applied","iph-thr3:6":"applied"}},
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796130000000,"c":0,"at":"2026-12-01T13:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Book dentist"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796130840000,"c":0,"at":"2026-12-01T13:14:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"task":2},"iph-thr3:3":{"task":3},"iph-thr3:4":{"task":4}}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796130060000,"c":0,"at":"2026-12-01T13:01:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"Buy paint"},"prov":1}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796130120000,"c":0,"at":"2026-12-01T13:02:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"Paint the fence","dependsOn":[-1]},"prov":2}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796130180000,"c":0,"at":"2026-12-01T13:03:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"Clean the brushes"},"prov":3}},
+      {"v":1,"d":"iph-thr3","s":5,"t":1796130240000,"c":0,"at":"2026-12-01T13:04:00.000Z","z":"Europe/London","k":"task.set","p":{"task":-3,"fields":{},"ops":{"add":[-2]},"deps":{"add":[-2],"remove":[],"list":[-2]}}},
+      {"v":1,"d":"iph-thr3","s":6,"t":1796130900000,"c":0,"at":"2026-12-01T13:15:00.000Z","z":"Europe/London","k":"task.set","p":{"task":4,"fields":{},"ops":{"add":[2]},"deps":{"add":[2],"remove":[],"list":[3,2]}}}
+    ]
+  }
+}

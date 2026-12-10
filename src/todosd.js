@@ -40,6 +40,7 @@ import { glance } from './glance.js';
 import { SYNC_DIR, USER_DATA } from './paths.js';
 import { health } from './api-v1.js';
 import { unread } from './history.js';
+import { createSyncHub } from './sync-hub.js';
 
 const CHECK_EVERY = 20_000;
 const FIRST_CHECK = 3_000;
@@ -220,10 +221,21 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
     },
   });
 
+  // The hub's sync status, for the app's menu: its devices and when each last synced.
+  const syncHub = createSyncHub({ devices: remote.devices, now });
+  const syncStatus = () => {
+    try {
+      return syncHub.status();
+    } catch {
+      return null;
+    }
+  };
+
   const service = {
     settings,
     save,
     remote,
+    syncStatus,
     hostList,
     notices,
     changed,
@@ -249,6 +261,7 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
       settings: Object.fromEntries(SWITCHES.map((k) => [k, settings[k]])),
       remote: access.state(),
       host: hostList.state(),
+      sync: syncStatus(),
     }),
   };
   local = createLocalApi(service);
