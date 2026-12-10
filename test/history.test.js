@@ -1,8 +1,8 @@
 // The history on disk (src/history.js): made from a data folder of the last
 // release, with every number kept; the files written from it; what an older
 // Claude session writes to them, taken in; files that can't be read; and
-// checkpoints. The older code is the main branch's, run in its own process
-// against the same folder, as an older MCP server would be.
+// checkpoints. The older code is the last release before sync (Todos 1.10.1),
+// run in its own process against the same folder, as an older MCP server would be.
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -31,13 +31,16 @@ const SYNC = path.join(DATA, 'sync');
 const BEFORE = path.join(DATA, 'before-sync');
 const read = (f) => fs.readFileSync(f, 'utf8');
 
-// The last release's code, from the main branch.
+// The last release's code before sync: Todos 1.10.1. Pinned to its commit, not
+// to the main branch, because once sync is merged main is this code itself, and
+// there would be nothing older to migrate from. TODOS_OLD_RELEASE names another.
 const OLD = path.join(tmp, 'old');
+const OLD_RELEASE = process.env.TODOS_OLD_RELEASE || 'b38f1d1';
 const hasMain = (() => {
   try {
-    execFileSync('git', ['rev-parse', '-q', '--verify', 'refs/heads/main'], { cwd: REPO, stdio: 'ignore' });
+    execFileSync('git', ['rev-parse', '-q', '--verify', `${OLD_RELEASE}^{commit}`], { cwd: REPO, stdio: 'ignore' });
     fs.mkdirSync(OLD, { recursive: true });
-    execFileSync('sh', ['-c', `git archive main src package.json | tar -x -C "${OLD}"`], { cwd: REPO });
+    execFileSync('sh', ['-c', `git archive ${OLD_RELEASE} src package.json | tar -x -C "${OLD}"`], { cwd: REPO });
     return true;
   } catch {
     return false;
@@ -109,7 +112,7 @@ const logEvents = () => fs.readdirSync(path.join(SYNC, 'logs'))
   .filter((f) => f.endsWith('.jsonl'))
   .flatMap((f) => read(path.join(SYNC, 'logs', f)).split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 
-test('a data folder from the last release becomes the history, every number kept, the files untouched', { skip: !hasMain && 'no main branch' }, () => {
+test('a data folder from the last release becomes the history, every number kept, the files untouched', { skip: !hasMain && 'the last release (Todos 1.10.1) is not in this clone' }, () => {
   fresh();
   older(RELEASE_DAYS);
   const before = Object.fromEntries(Object.entries(FILES).map(([n, f]) => [n, { text: read(f), mtime: fs.statSync(f).mtimeMs }]));
@@ -181,7 +184,7 @@ test('the check: files the history would not write back the same are refused, an
   assert.ok(!fs.existsSync(path.join(SYNC, 'logs')), 'no logs');
 });
 
-test('what an older Claude session writes to the files is taken in, from a device of its own', { skip: !hasMain && 'no main branch' }, () => {
+test('what an older Claude session writes to the files is taken in, from a device of its own', { skip: !hasMain && 'the last release (Todos 1.10.1) is not in this clone' }, () => {
   fresh();
   store.createTodo({ title: 'Paint the fence' }, 'me');
   store.createTodo({ title: 'Buy paint' }, 'me');
@@ -243,7 +246,7 @@ function phonePush(title) {
   return history.takeIn(d, 1, [JSON.stringify(ev)], [ev]);
 }
 
-test('an older session renaming a task makes no conflict copy of its own', { skip: !hasMain && 'no main branch' }, () => {
+test('an older session renaming a task makes no conflict copy of its own', { skip: !hasMain && 'the last release (Todos 1.10.1) is not in this clone' }, () => {
   fresh();
   const t = store.createTodo({ title: 'First' }, 'me');
   store.updateTodo(t.id, { title: 'Second' }, 'me');
@@ -254,7 +257,7 @@ test('an older session renaming a task makes no conflict copy of its own', { ski
   assert.equal(typeof set.p.base.title, 'string', 'based on the change that set it, by its uid');
 });
 
-test('a push the hub takes in while an older session writes doesn\'t write over it, or give its number away', { skip: !hasMain && 'no main branch' }, async () => {
+test('a push the hub takes in while an older session writes doesn\'t write over it, or give its number away', { skip: !hasMain && 'the last release (Todos 1.10.1) is not in this clone' }, async () => {
   fresh();
   store.createTodo({ title: 'Hub task' }, 'me');
   const lock = `${store.DATA_FILE}.lock`;
@@ -293,7 +296,7 @@ test('the next occurrence a device\'s completion makes only on the hub is number
   assert.equal(store.getTodo(next.id).status, 'todo');
 });
 
-test('a file put right after the history went on without it is written again, so an older session doesn\'t undo what it lacked', { skip: !hasMain && 'no main branch' }, () => {
+test('a file put right after the history went on without it is written again, so an older session doesn\'t undo what it lacked', { skip: !hasMain && 'the last release (Todos 1.10.1) is not in this clone' }, () => {
   fresh();
   store.createTodo({ title: 'Hub task' }, 'me');
   const good = read(store.DATA_FILE);

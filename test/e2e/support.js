@@ -32,16 +32,21 @@ export function buildHere() {
   return { todos: goBuild(cli, path.join(BIN, 'todos'), '.'), todosd: goBuild(cli, path.join(BIN, 'todosd'), './cmd/todosd') };
 }
 
-// A folder of `main`'s files, as git has them.
+// The last release before sync, the "old" clients and app these tests run: Todos
+// 1.10.1. Pinned to its commit rather than the main branch, since once sync is
+// merged main is this code itself. TODOS_OLD_RELEASE names another.
+export const OLD_RELEASE = process.env.TODOS_OLD_RELEASE || 'b38f1d1';
+
+// A folder of the last release's files, as git has them.
 export function fromMain(name, parts) {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir, { recursive: true });
-  const tar = execFileSync('git', ['archive', 'main', ...parts], { cwd: REPO, maxBuffer: 256 * 1024 * 1024 });
+  const tar = execFileSync('git', ['archive', OLD_RELEASE, ...parts], { cwd: REPO, maxBuffer: 256 * 1024 * 1024 });
   execFileSync('tar', ['-x', '-C', dir], { input: tar });
   return dir;
 }
 
-// The `todos` command as it is on main.
+// The `todos` command as it was in the last release.
 export function buildOldCli() {
   const dir = fromMain('main-cli', ['cli']);
   return goBuild(path.join(dir, 'cli'), path.join(BIN, 'todos-main'), '.');
