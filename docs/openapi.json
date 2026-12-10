@@ -3,7 +3,7 @@
   "info": {
     "title": "Todos API",
     "version": "1",
-    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos \u2192 Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos \u2192 Remote Access \u2192 Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own (Todos \u2192 Use Another Mac's List\u2026). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Dependencies, start dates and waiting** (revision 8). A task can depend on other tasks (`dependsOn`), start on a later day (`startDate`), and wait on something outside the list (`waitingOn`). Whether it is ready is never stored: every task comes with `blockedBy`, `dependents`, `scheduled` and `ready`, worked out from the whole list when it is read. A task is ready when it is open and not marked blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting. A dependency must name a task and can't make a loop (400, naming the chain). Deleting a task takes it out of the others' dependencies. The Today view lists only what is ready.\n\n**Aspirations** (revision 9). Everything under `/aspirations`: wishes, kept out of sight and listed only when asked for; pre-habits, trials with rounds, attempts and a graduation bar; and the habits they graduate into, made through `POST /habits`'s rules. Attempts, like check-ins, are only ever added. Changes are announced on `/events` as `aspirations`, separately from `change` and `habits`. The settings the rules read, and the questions and proposals that tune them, are under `/aspirations/tuning` and `/aspirations/feedback`.\n\n**Sync** (revision 10). Devices that keep a list of their own (the laptop's `todosd`, and later the iPhone and a second Mac) sync with this Mac, the hub, under `/sync`: `hello` says how much of every log the device has, `push` sends what the hub lacks of the device's own log, and `pull` takes what the device lacks of the others. Events travel as the lines of the logs, byte for byte. Only a **device token** may sync: one per device, made with Todos \u2192 Remote Access \u2192 Add a Device\u2026 or with `POST /sync/devices`, kept on the Mac only as its hash, bound to its device at the first hello, and revoked one by one. A device token can also do everything the access token can, except sign a browser in. See docs/SYNC.md.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
+    "description": "Read and change the todo list kept by the Todos app on your Mac, from your other devices on your tailnet.\n\nThe API exists only while **Remote Access** is turned on in the app (Todos \u2192 Remote Access). Requests reach the Mac through `tailscale serve`, over HTTPS, at the address shown in that menu.\n\n**On the Mac itself.** While the app runs, the same API is also served on a Unix domain socket that only your user can open: `~/Library/Application Support/Todos/todos.sock` (or `TODOS_SOCKET`). There it needs no token, and it is there whether Remote Access is on or off. This is how the `todos` command reaches the app. A few operations exist only on the socket, and a few only at the network address; each says so, and is marked `x-todos-only-on` (`socket` or `port`). Where an operation is not served, its path is answered exactly like one that does not exist.\n\n**Authentication.** Send the access token as `Authorization: Bearer <token>` (Todos \u2192 Remote Access \u2192 Copy Access Token). Browsers sign in once at /login and use a session cookie instead. Only `GET /health` and `POST /session` work without it.\n\n**Conflicts.** Every task has a `rev` that goes up by one with each change, whoever makes it (this API, the app, or a Claude session). Edits and deletes must name the rev they are based on in `If-Match`. If the task has moved on, you get 409 with the current task and nothing is changed. Adding a comment, adding or checking a subtask, and completing a task need no rev.\n\n**Attribution.** Changes appear in the task's activity as made by you, labelled with the device (from Tailscale). API clients can name themselves with an `X-Todos-Client` header, e.g. `X-Todos-Client: iOS Shortcut`.\n\n**Not available here.** Starting a Claude session on a task is only possible on the Mac itself: in the app, or from the `todos` command through the local socket (`/tasks/{id}/claude-session`).\n\n**Claude sessions on another Mac.** A Mac can use another Mac's list instead of its own, while that Mac's Todos is too old to sync (Todos \u2192 Sync with Another Mac\u2026). Its Claude sessions then change this list through the API, and say so with `X-Todos-Claude-Session`, so their changes are credited to them.\n\n**Retries.** Any change can carry an `Idempotency-Key` header. Sending it again with the same key does nothing the second time, so a client can retry safely after a timeout.\n\n**Compatibility.** `GET /meta` reports the API version and revision, and `GET /info` adds how old a client may be. Nothing is removed or changed within version 1; additions raise the revision.\n\n**Habits.** Everything under `/habits` (revision 5). Check-ins are only ever added: a slot checked in twice, by two devices that did not know about each other, keeps both check-ins and counts once, and undoing names the check-ins it removes. Changes to habits are announced on `/events` as `habits`, separately from `change`.\n\n**Dependencies, start dates and waiting** (revision 8). A task can depend on other tasks (`dependsOn`), start on a later day (`startDate`), and wait on something outside the list (`waitingOn`). Whether it is ready is never stored: every task comes with `blockedBy`, `dependents`, `scheduled` and `ready`, worked out from the whole list when it is read. A task is ready when it is open and not marked blocked, every task it depends on is done, its start date isn't after today, and it isn't waiting. A dependency must name a task and can't make a loop (400, naming the chain). Deleting a task takes it out of the others' dependencies. The Today view lists only what is ready.\n\n**Aspirations** (revision 9). Everything under `/aspirations`: wishes, kept out of sight and listed only when asked for; pre-habits, trials with rounds, attempts and a graduation bar; and the habits they graduate into, made through `POST /habits`'s rules. Attempts, like check-ins, are only ever added. Changes are announced on `/events` as `aspirations`, separately from `change` and `habits`. The settings the rules read, and the questions and proposals that tune them, are under `/aspirations/tuning` and `/aspirations/feedback`.\n\n**Sync** (revision 10). Devices that keep a list of their own (the laptop's `todosd`, the iPhone and a second Mac) sync with this Mac, the hub, under `/sync`: `hello` says how much of every log the device has, `push` sends what the hub lacks of the device's own log, and `pull` takes what the device lacks of the others. Events travel as the lines of the logs, byte for byte. Only a **device token** may sync: one per device, made with Todos \u2192 Remote Access \u2192 Add a Device\u2026 or with `POST /sync/devices`, kept on the Mac only as its hash, bound to its device at the first hello, and revoked one by one. A device token can also do everything the access token can, except sign a browser in. A device's own service also answers `POST /sync`, `/sync/setup`, `/sync/repair` and `/sync/off` on its socket, and gives every task `ref` (`\"~4\"` while the hub hasn't numbered it) and `was`; paths take `~4` there. See docs/SYNC.md.\n\n**Errors** always look like `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`."
   },
   "servers": [
     {
@@ -7780,6 +7780,225 @@
             }
           }
         }
+      }
+    },
+    "/sync": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "Sync this device now",
+        "description": "On a device (the second Mac, or the laptop's `todosd`): one sync with the hub, at once. Answers the status after it. On the hub, its status. Socket only: it drives this machine.",
+        "responses": {
+          "200": {
+            "description": "Where this device's sync stands, as GET /sync/status answers it on a device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a device (`not_device`), or sync isn't set up (`not_set_up`)."
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-todos-only-on": "socket"
+      }
+    },
+    "/sync/setup": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "Set up sync with the hub",
+        "description": "On a Mac that isn't a hub: makes it a device of the hub at `address`. The first time, its own list is copied to backups/<time>-own-list/ and its history starts again as a device; its open tasks are offered to be copied (`offer`). The token is the hub's access token, traded here for a device token of this Mac's own, or a device token. A Mac other devices sync with is refused (409 `is_hub`). The hub unreachable is 502; a token it refuses is 403.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address",
+                  "token"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where this device's sync stands, as GET /sync/status answers it on a device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a device (`not_device`), or sync isn't set up (`not_set_up`)."
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The hub doesn't accept the token (`token_refused`)."
+          },
+          "409": {
+            "description": "This Mac is a hub (`is_hub`)."
+          },
+          "502": {
+            "description": "The hub can't be reached (`unreachable`)."
+          }
+        },
+        "x-todos-only-on": "socket"
+      }
+    },
+    "/sync/repair": {
+      "get": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "What repair would do",
+        "description": "The problem sync stopped on, and the plan to put it right (`plan`), without doing anything.",
+        "responses": {
+          "200": {
+            "description": "Where this device's sync stands, as GET /sync/status answers it on a device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a device (`not_device`), or sync isn't set up (`not_set_up`)."
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-todos-only-on": "socket"
+      },
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "Repair",
+        "description": "With `{ \"yes\": true }`, does what GET says, after copying the data folder to backups/<time>-repair/; otherwise says what it would do.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "yes": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where this device's sync stands, as GET /sync/status answers it on a device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a device (`not_device`), or sync isn't set up (`not_set_up`)."
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-todos-only-on": "socket"
+      }
+    },
+    "/sync/off": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "Stop syncing",
+        "description": "Forgets the token. The list stays as it is, a device's own; `/sync/setup` starts again.",
+        "responses": {
+          "200": {
+            "description": "Where this device's sync stands, as GET /sync/status answers it on a device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a device (`not_device`), or sync isn't set up (`not_set_up`)."
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-todos-only-on": "socket"
       }
     }
   },

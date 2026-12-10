@@ -41,6 +41,7 @@ import { SYNC_DIR, USER_DATA } from './paths.js';
 import { health } from './api-v1.js';
 import { unread } from './history.js';
 import { createSyncHub } from './sync-hub.js';
+import { createDeviceSync } from './device-sync.js';
 
 const CHECK_EVERY = 20_000;
 const FIRST_CHECK = 3_000;
@@ -112,7 +113,8 @@ export function appOpener(bundle) {
 //   socketPath where the socket goes (null for none)
 //   openApp    () => opens the app in the background, when a notice comes while it isn't connected
 //   now        the clock, for the tests
-export async function startService({ userData = USER_DATA, port = PORT, socketPath = defaultSocketPath(), openApp = null, now = Date.now } = {}) {
+//   reach      for the tests: { request, headers } the second Mac's sync reaches its hub with
+export async function startService({ userData = USER_DATA, port = PORT, socketPath = defaultSocketPath(), openApp = null, now = Date.now, reach = {} } = {}) {
   const release = claimFolder();
   const { settings, save } = loadServiceSettings(userData);
   const timers = [];
@@ -123,6 +125,16 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
   let notices = null;
   let access = null;
   const changed = () => local?.send('state', {});
+
+  // The second Mac as a device of its own (device-sync.js): its sync with the hub.
+  const deviceSync = createDeviceSync({
+    userData,
+    ...reach,
+    onSync(status) {
+      server?.synced(status);
+      changed();
+    },
+  });
 
   const remote = createRemote({ tokenFile: path.join(userData, 'remote-access-token'), enabled: false, requireOwner: settings.remoteOwnerOnly });
   remote.deviceName = tailscale.deviceName;
@@ -225,7 +237,7 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
   const syncHub = createSyncHub({ devices: remote.devices, now });
   const syncStatus = () => {
     try {
-      return syncHub.status();
+      return deviceSync.isDevice() ? { ...deviceSync.status(), offer: deviceSync.offer() } : syncHub.status();
     } catch {
       return null;
     }
@@ -237,6 +249,7 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
     remote,
     syncStatus,
     hostList,
+    deviceSync,
     notices,
     changed,
     check: () => notices.check(),
@@ -268,7 +281,7 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
 
   let onDefaultPort = true;
   access = createAccess({ remote, settings, save, port, onDefaultPort: () => onDefaultPort, onChange: changed });
-  const options = { handoff, remote, socketPath, host: hostList.conn, local: local.route };
+  const options = { handoff, remote, socketPath, host: hostList.conn, local: local.route, deviceSync };
   try {
     server = await startServer({ port, ...options });
   } catch (e) {
@@ -302,6 +315,11 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
   let lastUnread = '[]';
   function listChanged() {
     local.send('change', {});
+    try {
+      deviceSync.changed();
+    } catch {
+      // the history unreadable right now; the next change will try again
+    }
     const now = JSON.stringify(unreadNow());
     if (now !== lastUnread) {
       lastUnread = now;
@@ -326,6 +344,27 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
   timers.push(setInterval(() => notices.check(), CHECK_EVERY));
   // Another Mac's list is fetched again now and then, in case a change went unannounced.
   timers.push(setInterval(() => hostList.conn && hostList.refresh(), 60_000));
+  // A Mac that was using another Mac's list becomes a device of that Mac, keeping
+  // its own log, once that Mac's Todos can sync (revision 10). Until then it goes
+  // on using that list as before, and tries again each hour, and at each start.
+  async function leaveHostMode() {
+    const conn = hostList.conn;
+    const token = hostList.token();
+    if (!conn || !token || deviceSync.isDevice()) return false;
+    try {
+      await deviceSync.fromHost(settings.host.url, token);
+    } catch (e) {
+      if (process.env.TODOS_DEBUG) console.log(`todosd: still using ${conn.name}'s list: ${e.message}`);
+      return false;
+    }
+    await hostList.disconnect();
+    console.log(`todosd: this Mac is now a device of ${conn.name}, with its own copy of the list`);
+    return true;
+  }
+  service.leaveHostMode = leaveHostMode;
+  if (hostList.conn) leaveHostMode();
+  timers.push(setInterval(() => hostList.conn && leaveHostMode(), 60 * 60_000));
+  deviceSync.start();
   for (const t of timers) t.unref?.();
 
   let closed = false;
@@ -343,6 +382,7 @@ export async function startService({ userData = USER_DATA, port = PORT, socketPa
       for (const t of timers) clearInterval(t);
       for (const stop of stops) stop();
       access.stop();
+      deviceSync.stop();
       local.close();
       hostList.stop();
       server.close(); // also removes the socket's file

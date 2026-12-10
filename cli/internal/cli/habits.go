@@ -34,14 +34,14 @@ func (a *App) habits(ctx context.Context) (*Session, error) {
 // error (listing them) anywhere else.
 func (a *App) pickHabit(habits []api.Habit, ref string) (*api.Habit, error) {
 	ref = strings.TrimSpace(ref)
-	if m := idRE.FindStringSubmatch(ref); m != nil {
-		id, _ := strconv.Atoi(m[1])
+	if m := numberRE.FindStringSubmatch(ref); m != nil {
+		id := numberOf(m)
 		for i := range habits {
 			if habits[i].ID == id {
 				return &habits[i], nil
 			}
 		}
-		return nil, &notFoundError{fmt.Sprintf("there is no habit #%d", id)}
+		return nil, &notFoundError{fmt.Sprintf("there is no habit #%s", num(id))}
 	}
 	if ref == "" {
 		return nil, usagef("which habit? Give its number or some words from its name")
@@ -56,13 +56,13 @@ func (a *App) pickHabit(habits []api.Habit, ref string) (*api.Habit, error) {
 	if !a.interactive() {
 		lines := make([]string, len(found))
 		for i, h := range found {
-			lines[i] = fmt.Sprintf("  #%d  %s", h.ID, h.Name)
+			lines[i] = fmt.Sprintf("  #%s  %s", num(h.ID), h.Name)
 		}
 		return nil, usagef("%q matches %d habits; use a number:\n%s", ref, len(found), strings.Join(lines, "\n"))
 	}
 	options := make([]string, len(found))
 	for i, h := range found {
-		options[i] = fmt.Sprintf("#%d  %s", h.ID, h.Name)
+		options[i] = fmt.Sprintf("#%s  %s", num(h.ID), h.Name)
 	}
 	choice, err := a.prompter().Choose(fmt.Sprintf("Which habit did you mean by %q?", ref), options)
 	if err != nil {
@@ -79,7 +79,7 @@ func (a *App) habitArgs(cmd *cobra.Command, _ []string, _ string) ([]string, cob
 	if s, err := a.connect(ctx, connectOptions{noStart: true}); err == nil && s.Info.APIVersion.Revision >= api.HabitsRevision {
 		if list, _, err := s.Client.Habits(ctx, false); err == nil {
 			for _, h := range habit.ForToday(list.Habits).All() {
-				out = append(out, fmt.Sprintf("%d\t%s", h.ID, h.Name))
+				out = append(out, fmt.Sprintf("%s\t%s", num(h.ID), h.Name))
 			}
 		}
 	}

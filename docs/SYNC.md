@@ -497,6 +497,7 @@ A Claude session started before the update keeps running the old `src/mcp.js` un
 - **The raw edits still in the code** (`mutate()` in `store.js`, `mutateAspirations()`, used by a few older paths and tests) go the same way: the change is made to a copy of the file's contents and taken in as events from the files device.
 - **When can it stop?** Once no old session is left. That is not knowable for certain, so the projection stays. It also keeps **File → Show Data File in Finder** and the "plain JSON file that's easy to back up" promise true. On devices, the projection is written too, so a Claude session on the second Mac works the same way.
 - **Old sessions on "another Mac's list"** already talk to the app's socket, not the files. The new service answers them through API v1.
+- *As built in phase 8, on a device* (the second Mac): only the device's own log is sent to the hub, and only the hub may write `import.*`. So what an older session writes there goes into the device's own log, labelled "Claude session (older Todos)": a new task becomes a `task.create`, numbered provisionally (its fields and its checklist's titles; ticks and comments it wrote are not carried); changes and deletions go as `task.set` and `task.delete`, as on the hub; a raised `nextId` alone is let go. What can't be written by a device (a habit or an aspiration put whole, a zone, tuning) is refused safely: the file as written is kept in `sync/unread/`, listed in `sync/unread/set-aside.json` and named in the Todos menu for a week, and the file is written again from the list. The part keeps working. On the second Mac this is rare: a Mac that was using another Mac's list had its old sessions talking to the socket, not the files.
 
 The new `src/mcp.js` no longer writes files. It talks to the local `todosd` over the socket, as it already does for another Mac's list (`src/app-client.js`). If the service isn't answering, it asks launchd to start it (`launchctl kickstart gui/<uid>/com.abhishekpratapa.todosd`) rather than opening the app.
 
@@ -937,6 +938,18 @@ This keeps today's behaviour, and it avoids merging two numberings.
 
 **Amount of work.** It needs a sync client in Node. Go and Swift need one anyway. I propose writing the Node client in phase 4, because the hub's tests need a real client to cover broken-off and repeated syncs. Phase 8 is then mostly the setup window, retiring `src/host.js`'s proxying, and end-to-end checks. That is not far more than the rest, so the plan builds it in phase 8. If phases 2–7 run long, phase 8 may still leave it designed and not built, and say so.
 
+### As built in phase 8
+
+- **`src/device-sync.js`** is the second Mac's side, which `todosd` owns. `setup(address, token)` checks the hub (`GET /info`: revision 10 or later, `role: hub`), trades a shared token for a device token (`deviceToken` in `src/sync-client.js`), sets this Mac's own list aside, and runs the first sync. `fromHost` does the same for a Mac that was using another Mac's list, without the offer. A Mac whose history holds other devices' logs (a hub) refuses (`409 is_hub`).
+- **Setting the list aside** is `becomeDevice()` in `src/history.js`: the whole data folder is copied to `backups/<time>-own-list/` (rather than `before-sync/`, which the migration already uses and never overwrites), the logs, checkpoints, `device.json` and projection record are removed, and the history starts again with `role: device` and a `device.name` event. The HLC carries on from the old history's. The files are written from the empty fold, then from the hub's history at the first sync.
+- **The offer** is kept in `sync-offer.json` in the settings folder (the open tasks as they were), asked once by the app, and copied as `task.create` events with the keys `host-copy.js` gave them before, so copying twice adds nothing; ticked checklist items are ticked again.
+- **A device's history in Node**: `commit()` numbers what a change makes provisionally (`p.prov`), as `generate.js`'s `Device.make` and the Go store do; `cleanIds` reads `~4` and `-4`.
+- **Pulled events and the files.** The sync client takes a `hold` option; on the second Mac it is `history.holding`, which appends what was pulled, folds it and writes the projection in one hold of every lock an older copy of the app takes. Without it, an older session could read a file that lacks what was just pulled and write it back, undoing it.
+- **API v1 on a device** (`src/api-v1.js`): every task carries `ref` and, once numbered, `was`; paths take `~4` (or `-4`) for tasks, habits and aspirations, and lead to the hub's number once there is one; a new task waits up to 1.5 s for that number while the hub can be reached; and the device's own `POST /sync`, `GET /sync/status`, `POST /sync/setup`, `GET`/`POST /sync/repair` and `POST /sync/off` are served on the socket, as the Go service serves them, so `todos sync …` works on the second Mac. The hub's answers are unchanged. `API_REVISION` stays 10: these are the routes and fields revision 10 already describes for devices.
+- **The app**: **Todos → Sync with Another Mac…** (the window that was "Use Another Mac's List") goes through `POST /local/host`, which sets up sync, and falls back to using the other Mac's list only when that Mac's Todos is too old to sync (`hub_too_old`). The menu then shows the status line, **Sync Now**, **Repair…** (what it would do, then doing it) and **Stop Syncing…**; Remote Access hides **Add a Device…** and **Devices**. The offer to copy keeps its dialog. `todosd` tells the app after each sync (`state`), and the command's board (`sync` on `/events`).
+- **Retiring the proxying.** `src/host.js` and `src/host-list.js` stay, only for a main Mac whose Todos can't sync yet. A Mac using another Mac's list tries to become a device of it at each start of `todosd` and every hour, and switches by itself once it can (the old token file is removed then).
+- **Not done:** the second Mac's reminders are still decided by its own switches, as before, with no `task.reminded` coordination with the main Mac beyond what syncs (each device marks what it showed, and the mark syncs). A second Mac that is a device of one hub is refused when set up with another (`409 other_hub`, from the hub's id in `GET /sync/status`): its history is the first hub's list. Changing hubs means a fresh data folder; nothing does that for the owner yet.
+
 ## 21. The iPhone
 
 `TodosKit` gains the log, the fold, the views and the sync client in Swift. It replaces:
@@ -1111,6 +1124,12 @@ Each phase is one session, committed green before the next. The phases are those
    - **Offline laptop:** a hub, a laptop `todosd` and a simulated iPhone (the Swift sync client in a test, or the Node client with an `iph-` device id) on ports 7480–7499, in temporary folders.
    - **Upgrade:** fixture data in today's shape, the new hub started on it, every task, habit and aspiration checked, with its number.
    - **Old clients:** a CLI built from `main`, and `src/mcp.js` from `main` writing the files, against the new hub.
+
+   *Done in phase 8*, as [§20](#as-built-in-phase-8) says, with the checks in `test/e2e/` (`npm run test:e2e`, which needs Go):
+   - `offline.test.js`: the hub, the laptop's Go `todosd` driven by this branch's `todos`, an iPhone (the Node client with an `iph-` id) and the second Mac's Node `todosd`; an outage during which all four change things, some the same; then one state on every device, folded by Node from each one's disk and as each one's own API answers, each conflict once, and settled once;
+   - `upgrade.test.js`: a list made by `main`'s own code, then `main`'s server and the new hub on copies of it answering every read the same;
+   - `old-clients.test.js`: `main`'s `todos`, built from git, and `main`'s MCP server writing the files, against the new hub.
+   The second Mac's own tests are `test/second-mac.test.js`, in `npm test`.
 
 The review comes after phase 8, in a session of its own.
 

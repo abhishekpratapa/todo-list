@@ -118,7 +118,9 @@ Without an SSH host, the command says the app isn't running and how to add one.
 
 ## Syncing this machine with the Mac
 
-A Linux machine can keep its own copy of the list in `todosd`, and sync it with the Mac, rather than reach the Mac for each command. Everything about tasks then works offline, `ls` and the board included: tasks made here are numbered `~1`, `~2`, … until the Mac numbers them, and can be named either way. Habits, wishes and pre-habits are kept here too, with the same streaks, rounds and checklists the Mac works out, since `todosd` uses the same rules. See [docs/SYNC.md](../docs/SYNC.md).
+A Linux machine can keep its own copy of the list in `todosd`, and sync it with the Mac, rather than reach the Mac for each command. Everything about tasks then works offline, `ls` and the board included: tasks made here are numbered `~1`, `~2`, … until the Mac numbers them, and can be named either way. Habits, wishes and pre-habits are kept here too, with the same streaks, rounds and checklists the Mac works out, since `todosd` uses the same rules; one made here is `~3` too until the Mac numbers it. See [docs/SYNC.md](../docs/SYNC.md).
+
+On a second Mac that syncs with the main one (Todos → Sync with Another Mac…), the same commands work against that Mac's own `todosd`: `todos sync`, `sync status`, `sync repair`, `sync off`, `copies`, `deleted` and `restore`. Set it up from the app's menu rather than `todos sync setup`, so the app can offer to copy that Mac's own tasks.
 
 Install it from the binaries `./build.sh all` makes:
 

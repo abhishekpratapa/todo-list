@@ -14,7 +14,7 @@ electron/capture-preload.cjs   bridge for the quick-capture panel
 src/handoff.js       "Start with Claude": chooses the folder and opens a Claude session on a task
 electron/pairing.js  the "Pair iPhone" window
 electron/cli-install.js  "Install Command Line Tool": the link to the `todos` command inside the app
-electron/connect.js  the "Use Another Mac's List" window (public/connect.html)
+electron/connect.js  the "Sync with Another Mac" window (public/connect.html)
 src/quickadd.js      one-line entry parser ("Renew passport fri !high #personal")
 src/query.js         which tasks a list shows and in what order, and whether a task is ready (also the dashboard's /query.js)
 public/              dashboard UI (vanilla HTML/CSS/JS); markdown.js renders notes safely
@@ -23,7 +23,7 @@ src/server.js        dashboard server (REST API + live updates); run by todosd, 
 src/api-v1.js        /api/v1, the API for your other devices and the `todos` command (see docs/openapi.json)
 src/socket.js        the local socket the `todos` command uses on this Mac
 src/claude-session.js  what a "Start with Claude" session is started with, for the app's button and the command
-src/host.js          using another Mac's list: the connection to that Mac, which the server passes requests on through
+src/host.js          using another Mac's list, when that Mac's Todos is too old to sync: the connection, which the server passes requests on through
 src/host-copy.js     copying this Mac's open tasks to the other Mac's list, when it is first used
 src/app-client.js    how the MCP server reaches the list through the app, when it is another Mac's
 src/auth.js          access token, session cookies, rate limits
@@ -31,7 +31,8 @@ src/remote.js        remote-access state shared by todosd and the server
 src/history.js, src/log.js, src/fold.js  the list as a history of events: the logs, and the fold that works the list out (docs/SYNC.md)
 src/sync-hub.js      sync on this Mac, the hub: hello, push and pull for other devices (docs/SYNC.md, section 11)
 src/devices.js       the devices that sync with this Mac, each with a token of its own
-src/sync-client.js   the other side: a device syncing with the hub (used by the tests, and later by a second Mac)
+src/sync-client.js   the other side: a device syncing with the hub (the second Mac, and the tests)
+src/device-sync.js   a second Mac as a device of its own: setting it up, and its sync, which todosd runs
 src/sync-status.js, src/event-check.js  the sync status line in its shared words; the check every pushed event passes
 src/tailscale.js     reads Tailscale's state; sets up and removes the `tailscale serve` mapping
 src/pairing.js       what the "Pair iPhone" QR code says, and the page that shows it
@@ -209,7 +210,7 @@ At the network address and on port 7420, the API only exists while remote access
 
 ### Devices that sync
 
-A device can keep a list of its own and sync it with this Mac, rather than reach this Mac's list each time: the laptop's `todosd`, and later the iPhone and a second Mac ([docs/SYNC.md](docs/SYNC.md)). This Mac is then the **hub**: each device sends it what it changed, and takes what the others changed, and every device works the same list out of the same history.
+A device can keep a list of its own and sync it with this Mac, rather than reach this Mac's list each time: the laptop's `todosd`, the iPhone and a second Mac ([docs/SYNC.md](docs/SYNC.md)). This Mac is then the **hub**: each device sends it what it changed, and takes what the others changed, and every device works the same list out of the same history.
 
 - **Remote Access → Add a Device…** makes a token for one device and shows it once. On the laptop, `todos sync setup <address>` asks for it. Each device needs a token of its own: the first device that syncs with a token is the only one it syncs for. A device can also get one with the access token (`POST /api/v1/sync/devices`), which is how a phone already paired gets its own, by itself, the first time it syncs. For a new iPhone, **Show Code for iPhone** shows the token as a pairing code (`todos-pair:?v=2&…`) to scan in the app; **Pair iPhone…** still shows the shared token (`v=1`), which every version of the app reads.
 - **Remote Access → Devices** shows `⇅ hub · laptop 3m ago · iPhone 2h ago`, and lists each device with when it last synced. **Revoke…** refuses its token from the next request on. What it already synced stays in the list, and its own list stays on it.
@@ -221,25 +222,24 @@ A device can keep a list of its own and sync it with this Mac, rather than reach
 
 Other devices can only reach Todos while todosd is running (see [The service](#the-service-todosd)) and the Mac is awake and on Tailscale. Choose **Todos → Keep Todos Running in the Background**, let Tailscale start at login, and keep the Mac from sleeping (System Settings → Energy; a display that sleeps is fine). When the Mac can't be reached, the page shows "Offline" and reconnects by itself; scripts and Shortcuts should treat a timeout as "try again later".
 
-## Using another Mac's list
+## Syncing with another Mac
 
-A second Mac can show and change the list kept on your main Mac, instead of keeping its own. Everything on it then works on that list: the window, the menu bar item and Dock badge, quick capture, reminders and notifications, Start with Claude, the `todos` command and Claude sessions.
+A second Mac can keep its own copy of the list kept on your main Mac, work on it offline, and sync with it, as the laptop and the iPhone do ([docs/SYNC.md](docs/SYNC.md), section 20). Everything on it works on that copy, with the Mac unreachable too: the window, the menu bar item and Dock badge, quick capture, reminders and notifications (under its own switches), Start with Claude, the `todos` command and Claude sessions.
 
 1. On the main Mac, turn on **Todos → Remote Access → Allow Access from My Other Devices** and set up Tailscale Serve if the app offers.
-2. On the second Mac, choose **Todos → Use Another Mac's List…**. Paste the main Mac's address (**Remote Access → Copy Address** there, including any port at the end, such as `:10000`) and its access token (**Copy Access Token**). Both Macs need Tailscale, signed in to the same account.
-3. The first time, the second Mac offers to copy its own open tasks to the main Mac's list. They are copied, not moved: the second Mac's own list is kept as it was.
+2. On the second Mac, choose **Todos → Sync with Another Mac…**. Paste the main Mac's address (**Remote Access → Copy Address** there, including any port at the end, such as `:10000`) and its access token (**Copy Access Token**), or a token from **Add a Device…**. Both Macs need Tailscale, signed in to the same account.
+3. The list the second Mac kept until now is a different list, so it isn't merged: the whole data folder is copied to `data/backups/<time>-own-list/` first, and the second Mac starts again as a device of the main Mac, whose list arrives with the first sync. It then offers, once, to copy its own open tasks there as new tasks. The main Mac numbers them at the next sync.
 
-Both Macs need Todos 1.7 or later; the second Mac checks, and says so if the main Mac is older.
+The access token is traded at once for a device token of the second Mac's own, which is all it keeps (`data/sync/token`, readable by you alone). The second Mac then:
 
-While it uses the main Mac's list, the second Mac:
+- shows where sync stands in the Todos menu (`⇅ synced 3m ago`, `⇅ hub unreachable · 12 to send`), with **Sync Now**, **Repair…** when something is wrong, and **Stop Syncing…**;
+- labels its changes with its own name, as the iPhone's are;
+- gives a task added while the main Mac can't be reached a number like `~4` until the next sync, then the main Mac's (`#23 (was ~4)`). When the main Mac can be reached, the number comes at once;
+- keeps conflict copies, Recently Deleted and repair as the laptop does: `todos copies`, `todos deleted`, `todos restore`, `todos sync status`, `todos sync repair` work on it.
 
-- shows the main Mac's name on its board ("Live · my-mac") and in its menu bar menu;
-- labels its changes there with its own name, as the iPhone's are ("You · MacBook Air");
-- shows reminders and the daily summary under its own switches in the Todos menu, without taking them away from the main Mac;
-- starts Claude sessions in its own folders, and records them on the main Mac's list. Claude sessions on it change the main Mac's list and are credited there ("Claude Code · my-repo");
-- has Remote Access off: your other devices connect to the main Mac directly.
+**A Mac already using another Mac's list** (as earlier versions did, "Use Another Mac's List") becomes a device of it by itself, the first time todosd starts after the update and the main Mac can sync: it trades the token it was given then for a device token, and switches over. Nothing is offered again.
 
-If the main Mac can't be reached, the board says "Offline", changes are refused with a message, and nothing is kept on the second Mac; it picks up again by itself. If the main Mac's access token is rotated, the second Mac says so; choose **Todos → Reconnect to …** and enter the new one. **Todos → Use This Mac's Own List** switches back.
+**If the main Mac's Todos is too old to sync** (before revision 10 of the API), the second Mac uses its list over the network as before: every request is passed on, and nothing works offline. It tries again each hour, and switches by itself once the main Mac is updated. While it does, the menu says **Using the List on …**, with **Reconnect to …** and **Use This Mac's Own List**, as before.
 
 ## The `todos` command
 
@@ -665,6 +665,8 @@ npm run todosd     # run todosd, the service, in the foreground (see The service
 npm test           # the test suite (uses its own temporary data folder), with the sync conformance suite (spec/conformance/)
 node scripts/measure-fold.js  # how long working out the list from 100 000 events takes
 npm run test:app   # tests that run the real app, in the background, as a separate copy on port 7441
+npm run test:e2e   # end to end, on ports 7492-7497: the hub, the laptop's Go todosd, an iPhone and a second Mac
+                   # syncing through an outage; the upgrade from main's files; main's command and MCP server (needs Go)
 ios/scripts/test.sh     # the iPhone app's tests (see ios/README.md)
 ios/scripts/install.sh  # build the iPhone app and install it on a connected iPhone
 npm run dist       # build the todos command (needs Go), then dist/Todos-<version>-arm64.dmg

@@ -23,12 +23,36 @@ const hostData = path.join(hostDir, 'data', 'todos.json');
 fs.mkdirSync(path.dirname(hostData), { recursive: true });
 const runner = path.join(hostDir, 'runner.mjs');
 fs.writeFileSync(runner, `
-const [root, tokenFile] = process.argv.slice(2);
+const [root, tokenFile, kind] = process.argv.slice(2);
 const { startServer } = await import(root + '/src/server.js');
 const { createRemote } = await import(root + '/src/remote.js');
 const remote = createRemote({ tokenFile, enabled: true, requireOwner: true });
 const server = await startServer({ port: 0, remote });
-console.log(JSON.stringify({ port: server.port, token: remote.token }));
+// The host is a Mac whose Todos is older than revision 10, which can't sync, so
+// this Mac uses its list over the network: what "Use Another Mac's List" is kept
+// for. A front answers GET /api/v1/info as such a Todos did, and passes the rest on.
+const http = await import('node:http');
+const front = http.createServer((req, res) => {
+  const up = http.request({ host: '127.0.0.1', port: server.port, method: req.method, path: req.url, headers: { ...req.headers, host: '127.0.0.1:' + server.port }, agent: false }, (answer) => {
+    if (!req.url.startsWith('/api/v1/info') || answer.statusCode !== 200) {
+      res.writeHead(answer.statusCode, answer.headers);
+      return answer.pipe(res);
+    }
+    const chunks = [];
+    answer.on('data', (c) => chunks.push(c));
+    answer.on('end', () => {
+      const { layout, role, ...info } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const body = JSON.stringify({ ...info, apiVersion: { ...info.apiVersion, revision: 9 } });
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+      res.end(body);
+    });
+  });
+  up.on('error', () => res.destroy());
+  req.pipe(up);
+});
+await new Promise((resolve) => front.listen(0, '127.0.0.1', resolve));
+// A Mac on this version, which can sync, is reached directly.
+console.log(JSON.stringify({ port: kind === 'syncs' ? server.port : front.address().port, token: remote.token }));
 for await (const line of (await import('node:readline')).createInterface({ input: process.stdin })) {
   if (line === 'rotate') console.log(JSON.stringify({ token: remote.rotate() }));
 }
@@ -60,6 +84,17 @@ function atHost(method, p, body) {
 const hostTodos = () => JSON.parse(fs.readFileSync(hostData, 'utf8')).todos;
 const address = () => `http://127.0.0.1:${hostPort}`;
 
+// A Mac whose Todos can sync: this Mac becomes a device of it.
+const hubDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todos-hub-')));
+let hubProc = null;
+async function startHub() {
+  const data = path.join(hubDir, 'data', 'todos.json');
+  fs.mkdirSync(path.dirname(data), { recursive: true });
+  hubProc = spawn(process.execPath, [runner, REPO, path.join(hubDir, 'token'), 'syncs'], { env: { ...process.env, TODO_DATA_FILE: data }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = readline.createInterface({ input: hubProc.stdout });
+  return new Promise((resolve) => lines.once('line', (l) => resolve({ ...JSON.parse(l), data })));
+}
+
 // ---------- this Mac ----------
 
 let app;
@@ -80,6 +115,7 @@ const settingsNow = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'se
 after(async () => {
   await app?.cleanup();
   hostProc?.kill();
+  hubProc?.kill();
   fs.rmSync(hostDir, { recursive: true, force: true });
 });
 
@@ -193,6 +229,35 @@ test('switching back to this Mac\'s own list', { skip }, async () => {
 
 test('Use Another Mac\u2019s List opens its window, whose page can hand the app an address and a token', { skip }, async () => {
   await app.click('use-host'); // this brings the copy to the front, as opening a window does
-  assert.equal(await logged('connect window: '), 'connect window: function Use Another Mac’s List');
+  assert.equal(await logged('connect window: '), 'connect window: function Sync with Another Mac');
   assert.equal((await app.state()).connect, 'visible');
+});
+
+test('with a Mac whose Todos can sync, this Mac becomes a device of it, with its own copy of the list', { skip }, async () => {
+  const hub = await startHub();
+  const hubTodos = () => (fs.existsSync(hub.data) ? JSON.parse(fs.readFileSync(hub.data, 'utf8')).todos : []);
+  const offers = dialogs().filter((d) => /^Copy this Mac/.test(d.message)).length;
+  assert.equal(await connect(`http://127.0.0.1:${hub.port}`, hub.token), 'connect: ok');
+  const state = await until(async () => {
+    const s = await app.state();
+    return s.sync?.role === 'device' && s.sync.state === 'ok' && s;
+  });
+  assert.equal(state.host, null, 'it doesn\'t pass requests on');
+  assert.equal(state.listMenu.stopSync, true);
+  assert.match(state.sync.line, /synced/);
+  // Its own open tasks are offered again: this is another list, set up for the first time.
+  await until(() => dialogs().filter((d) => /^Copy this Mac/.test(d.message)).length > offers);
+  assert.ok(await logged('copied: 2, failed: 0'));
+  // The window and the todos command answer from this Mac's own copy, which the hub's numbers reach.
+  const titles = await until(() => {
+    const t = hubTodos().map((x) => x.title);
+    return t.includes('Mine, open') && t.includes('Mine, in progress') && t;
+  });
+  assert.ok(titles);
+  const here = await until(async () => {
+    const list = (await ask(app.socketPath, 'GET', '/api/v1/tasks')).body.tasks;
+    return list.every((t) => t.id > 0) && list.length === hubTodos().filter((t) => t.status !== 'done').length && list;
+  });
+  assert.ok(here, 'numbered by the hub');
+  assert.deepEqual(here.map((t) => t.ref), here.map((t) => String(t.id)));
 });

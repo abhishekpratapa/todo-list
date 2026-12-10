@@ -15,8 +15,10 @@
 //   GET    /api/v1/local/remote/serve        what Set Up Tailscale Serve would do, to ask about first
 //   POST   /api/v1/local/remote/serve        do it
 //   DELETE /api/v1/local/remote/serve        remove the mapping
-//   POST   /api/v1/local/host                { address, token }: use another Mac's list
-//   DELETE /api/v1/local/host                use this Mac's own again
+//   POST   /api/v1/local/host                { address, token }: sync with another Mac, as a device of
+//                                            its own (device-sync.js); with a Mac whose Todos can't
+//                                            sync yet, use its list as before (host-list.js)
+//   DELETE /api/v1/local/host                stop: syncing (the list stays), or using the other Mac's list
 //   POST   /api/v1/local/host/offer          how many of this Mac's tasks to offer to copy there (once)
 //   POST   /api/v1/local/host/copy           copy them
 //   GET    /api/v1/local/devices             the devices that sync with this Mac, and the hub's status line
@@ -135,11 +137,23 @@ export function createLocalApi(service) {
     if (p === '/host') {
       if (m === 'POST') {
         const { address, token } = await body(req, ctx);
+        if (service.deviceSync) {
+          try {
+            await service.deviceSync.setup(String(address ?? ''), String(token ?? ''));
+            service.changed();
+            return json(res, 200, service.appState());
+          } catch (e) {
+            // A Mac whose Todos is too old to sync: its list is used as before.
+            if (e.code !== 'hub_too_old') return json(res, 400, { error: { code: e.code || 'not_connected', message: e.message } });
+          }
+        }
         const refused = await service.hostList.connect(address, token);
         return json(res, refused ? 400 : 200, refused ? { error: { code: 'not_connected', message: refused.error } } : service.appState());
       }
       if (m === 'DELETE') {
-        await service.hostList.disconnect();
+        if (service.deviceSync?.isDevice()) service.deviceSync.off();
+        else await service.hostList.disconnect();
+        service.changed();
         return json(res, 200, service.appState());
       }
     }
@@ -159,8 +173,9 @@ export function createLocalApi(service) {
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: { code: 'not_found', message: 'No such device.' } });
     }
 
-    if (p === '/host/offer' && m === 'POST') return json(res, 200, { count: service.hostList.offer(), name: service.hostList.conn?.name ?? null });
-    if (p === '/host/copy' && m === 'POST') return json(res, 200, await service.hostList.copyOwn());
+    const device = service.deviceSync?.isDevice();
+    if (p === '/host/offer' && m === 'POST') return json(res, 200, device ? { count: service.deviceSync.offerOnce(), name: 'the other Mac' } : { count: service.hostList.offer(), name: service.hostList.conn?.name ?? null });
+    if (p === '/host/copy' && m === 'POST') return json(res, 200, device ? service.deviceSync.copyOwn() : await service.hostList.copyOwn());
 
     return notFound(res);
   }

@@ -106,13 +106,18 @@ function httpRequest(base, { method, path: p, token, headers = {}, body }) {
 // headers   sent with every request (tests: what `tailscale serve` adds)
 // here      what this device is called in a sentence, for the status line
 // standing  () => { conflicts, deletedWhileEdited }, from the device's fold
-export function createSyncClient({ dataDir, address = null, token = null, headers = {}, here = 'this device', standing = () => ({}), now = Date.now, request = httpRequest } = {}) {
+// hold      (fn) => runs fn holding the history's locks; by default sync/lock alone.
+//           The second Mac's todosd passes history.holding, which also folds what
+//           was appended and writes the files, in the same hold.
+// onSync    (status) => called after each sync, as todosd tells its clients
+export function createSyncClient({ dataDir, address = null, token = null, headers = {}, here = 'this device', standing = () => ({}), now = Date.now, request = httpRequest, hold = null, onSync = () => {} } = {}) {
   const syncDir = path.join(dataDir, 'sync');
   const logsDir = path.join(syncDir, 'logs');
   const deviceFile = path.join(syncDir, 'device.json');
   const hubFile = path.join(syncDir, 'hub.json');
   const tokenFile = path.join(syncDir, 'token');
   const lock = path.join(syncDir, 'lock');
+  const locked = hold ?? ((fn) => withLock(lock, fn));
   const logs = new Map();
 
   const readJson = (file, fallback) => {
@@ -228,7 +233,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
     const backups = path.join(dataDir, 'backups');
     let dir = path.join(backups, `${time}-${label}`);
     for (let i = 2; fs.existsSync(dir); i += 1) dir = path.join(backups, `${time}-${label}-${i}`);
-    return withLock(lock, () => {
+    return locked(() => {
       fs.mkdirSync(dir, { recursive: true });
       const skip = new Set([backups, path.join(syncDir, 'fold'), lock, tokenFile]);
       const filter = (src) => !skip.has(src) && !src.endsWith('.lock') && !src.endsWith('.tmp');
@@ -280,7 +285,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
     }
     let taken = 0;
     let ahead = null;
-    withLock(lock, () => {
+    locked(() => {
       readLogs();
       for (const [id, batch] of byLog) {
         let log = logs.get(id);
@@ -324,7 +329,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
   // Repair of a restored backup: this device's own log, back from the hub.
   function takeOwn(lines) {
     let taken = 0;
-    withLock(lock, () => {
+    locked(() => {
       const log = readLogs().get(device().id);
       const events = lines.map((l) => JSON.parse(l));
       const start = events.findIndex((e) => e.s === log.count + 1);
@@ -370,6 +375,11 @@ export function createSyncClient({ dataDir, address = null, token = null, header
         return status();
       } finally {
         running = null;
+        try {
+          onSync(status());
+        } catch {
+          // a listener's trouble isn't sync's
+        }
       }
     })();
     return running;
@@ -482,7 +492,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
   // The events from `from` on, dated as of now, in the same order. They never
   // left this device, so nobody has them under their old stamps.
   function restamp(from) {
-    withLock(lock, () => {
+    locked(() => {
       readLogs();
       const own = logs.get(device().id);
       const others = [...logs].filter(([id]) => id !== own.device).flatMap(([, l]) => l.events);
@@ -500,7 +510,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
   }
 
   async function replaceLog(id) {
-    withLock(lock, () => {
+    locked(() => {
       fs.rmSync(path.join(logsDir, `${id}.jsonl`), { force: true });
       logs.delete(id);
     });
@@ -534,7 +544,7 @@ export function createSyncClient({ dataDir, address = null, token = null, header
       if (!got.body.more) break;
       if ((!mine.length && !taken) || rounds > 10_000) throw new SyncClientError('refused', 'The Mac\'s copy of this device\'s history couldn\'t be read.');
     }
-    withLock(lock, () => {
+    locked(() => {
       readLogs();
       const old = logs.get(d.id);
       const ownLines = old.lines(0, old.count);
@@ -572,6 +582,22 @@ export function createSyncClient({ dataDir, address = null, token = null, header
     });
   }
 
+  // Starts syncing with the hub at `address` with a device token (see
+  // deviceToken), forgetting any earlier hub. The token is kept in sync/token,
+  // readable by the owner alone.
+  function setup(addr, deviceTok) {
+    checkAddress(addr);
+    hub = { address: addr };
+    fs.mkdirSync(syncDir, { recursive: true });
+    fs.writeFileSync(tokenFile, `${deviceTok}\n`, { mode: 0o600 });
+    fs.chmodSync(tokenFile, 0o600);
+    token = null;
+    state = 'ok';
+    stopped = false;
+    save();
+    return status();
+  }
+
   function off() {
     clearTimeout(timer);
     stopped = true;
@@ -589,8 +615,12 @@ export function createSyncClient({ dataDir, address = null, token = null, header
     status,
     repair,
     poke,
+    setup,
     off,
     hello,
+    get on() {
+      return !!hub.address && !!tokenNow();
+    },
     start() {
       stopped = false;
       schedule(0);
@@ -601,6 +631,39 @@ export function createSyncClient({ dataDir, address = null, token = null, header
       clearTimeout(soon);
     },
   };
+}
+
+// Checks that `address` is a hub this device can sync with, and gets a device
+// token for it: a device token (tdv1_) is checked and kept; the shared access
+// token is traded for one of this device's own, and not kept (docs/SYNC.md,
+// section 12). Resolves to { token, name, revision }. Throws a SyncClientError:
+// unreachable, token_refused, hub_too_old (a Todos older than revision 10, which
+// can't sync), not_hub. `hub` in the answer is the hub's device id.
+export async function deviceToken({ address, token, name = 'Mac', headers = {}, request = httpRequest }) {
+  const base = checkAddress(address);
+  const given = String(token ?? '').trim();
+  if (!given) throw new SyncClientError('token_refused', 'Paste the access token from the other Mac.');
+  const ask = async (method, p, body, t = given) => {
+    try {
+      return await request(base, { method, path: p, token: t, headers, body });
+    } catch (e) {
+      throw new SyncClientError('unreachable', e.message || 'The Mac can\'t be reached.');
+    }
+  };
+  const info = await ask('GET', '/api/v1/info');
+  const mac = ['127.0.0.1', 'localhost', '::1'].includes(base.hostname.replace(/^\[|\]$/g, '')) ? `localhost:${base.port}` : base.hostname.split('.')[0];
+  if (info.status === 401 || info.status === 403) throw new SyncClientError('token_refused', `${mac} didn't accept that access token. Copy it again on that Mac (Remote Access → Copy Access Token).`);
+  if (info.status !== 200 || !info.body?.apiVersion) throw new SyncClientError('unreachable', `Something at ${address} answered that isn't Todos (${info.status}).`);
+  const revision = info.body.apiVersion.revision ?? 0;
+  if (revision < 10 || !info.body.role) throw new SyncClientError('hub_too_old', 'The other Mac\'s Todos is too old to sync. Update it there.', { revision });
+  if (info.body.role !== 'hub') throw new SyncClientError('not_hub', 'That Mac syncs with another one itself. Sync with the Mac that keeps the list.');
+  // Which hub this is, so a device that already follows another can refuse it.
+  const st = await ask('GET', '/api/v1/sync/status');
+  const hub = st.status === 200 ? st.body?.device ?? null : null;
+  if (given.startsWith('tdv1_')) return { token: given, revision, hub };
+  const made = await ask('POST', '/api/v1/sync/devices', { name });
+  if (made.status !== 201 || !made.body?.token) throw new SyncClientError(made.body?.error?.code || 'refused', made.body?.error?.message || `The Mac answered ${made.status}.`);
+  return { token: made.body.token, revision, hub };
 }
 
 // How long to wait after the nth failure in a row: 30 s, then twice as long each

@@ -485,8 +485,8 @@ function remoteMenu() {
         : { label: 'Set Up Tailscale Serve…', enabled: on, click: setUpServe },
       { type: 'separator' },
       { label: 'Pair iPhone…', enabled: on && !!url, click: pairIphone },
-      { label: 'Add a Device…', enabled: on, click: addDevice },
-      devicesMenu(),
+      // A device of another Mac syncs with that one; other devices sync with that one too.
+      ...(svc.sync?.role === 'device' ? [] : [{ label: 'Add a Device…', enabled: on, click: addDevice }, devicesMenu()]),
       { label: 'Copy Access Token', enabled: on, click: copyToken },
       { label: 'Show Access Token…', enabled: on, click: showToken },
       { label: 'Rotate Access Token…', enabled: on, click: rotateToken },
@@ -667,7 +667,9 @@ async function offerToCopy() {
     defaultId: 0,
     cancelId: 1,
     message: `Copy this Mac’s ${tasks} to ${name}?`,
-    detail: `They are added to the list on ${name} as new tasks, with their notes, checklists, dates, tags and projects. Their comments and history stay here, and so does this Mac’s own list, which comes back if you switch to it again. You are only asked once.`,
+    detail: svc.sync?.role === 'device'
+      ? 'They are added to the list this Mac now shares with the other Mac, as new tasks, with their notes, checklists, dates, tags and projects. Their comments and history stay in the backup of this Mac’s own list. You are only asked once.'
+      : `They are added to the list on ${name} as new tasks, with their notes, checklists, dates, tags and projects. Their comments and history stay here, and so does this Mac’s own list, which comes back if you switch to it again. You are only asked once.`,
   });
   if (response !== 0) return;
   const done = (await ask('POST', '/api/v1/local/host/copy'))?.body;
@@ -678,7 +680,7 @@ async function offerToCopy() {
   if (failed.length) {
     await tell(`Copied ${copied} of ${total} tasks to ${name}`, `These weren’t copied:\n\n${failed.map((f) => `• ${f.title}: ${f.reason}`).join('\n')}`);
   } else {
-    await tell(`Copied ${copied === 1 ? '1 task' : `${copied} tasks`} to ${name}`, 'They are in its list now. This Mac’s own list still has them too.');
+    await tell(`Copied ${copied === 1 ? '1 task' : `${copied} tasks`} to ${name}`, svc.sync?.role === 'device' ? 'They are in the list now, and reach the other Mac at the next sync.' : 'They are in its list now. This Mac’s own list still has them too.');
   }
 }
 
@@ -701,7 +703,20 @@ async function useOwnList() {
 }
 
 function listMenu() {
-  if (!svc.host) return [{ id: 'use-host', label: 'Use Another Mac’s List…', click: () => openConnect() }];
+  // A device of another Mac, with its own copy of the list (docs/SYNC.md, section 20).
+  if (svc.sync?.role === 'device') {
+    const { line, problem, state } = svc.sync;
+    return [
+      { id: 'sync-status', label: line || '⇅ syncing with another Mac', enabled: false },
+      ...(problem ? [{ label: `${problem.message} — ${problem.action}`, enabled: false }] : []),
+      { id: 'sync-now', label: 'Sync Now', enabled: state !== 'off', click: syncNow },
+      ...(problem ? [{ id: 'sync-repair', label: 'Repair…', click: repairSync }] : []),
+      state === 'off'
+        ? { id: 'use-host', label: 'Sync with Another Mac…', click: () => openConnect() }
+        : { id: 'stop-sync', label: 'Stop Syncing…', click: stopSyncing },
+    ];
+  }
+  if (!svc.host) return [{ id: 'use-host', label: 'Sync with Another Mac…', click: () => openConnect() }];
   const { name, state, url } = svc.host;
   const status = { unreachable: `Can’t Reach ${name} Right Now`, unauthorized: `${name} Needs Its New Access Token` }[state];
   return [
@@ -710,6 +725,52 @@ function listMenu() {
     { id: 'reconnect-host', label: `Reconnect to ${name}…`, click: () => openConnect(url) },
     { id: 'use-own-list', label: 'Use This Mac’s Own List', click: useOwnList },
   ];
+}
+
+async function syncNow() {
+  await ask('POST', '/api/v1/sync');
+  await refreshState();
+  refreshIndicators();
+}
+
+// What repair would do, asked about first, then done (docs/SYNC.md, section 14).
+async function repairSync() {
+  const plan = (await ask('GET', '/api/v1/sync/repair'))?.body;
+  if (!plan) return;
+  if (!plan.problem && plan.plan?.[0] === 'Nothing to repair.') {
+    await tell('Nothing to repair', 'Sync with the other Mac is working.');
+    return;
+  }
+  const { response } = await box({
+    type: 'question',
+    buttons: ['Repair', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    message: 'Repair sync with the other Mac?',
+    detail: `${(plan.plan || []).join('\n')}\n\nThis Mac’s data folder is copied to a backup first.`,
+  });
+  if (response !== 0) return;
+  const done = (await ask('POST', '/api/v1/sync/repair', { yes: true }))?.body;
+  await refreshState();
+  reloadWindows();
+  refreshIndicators();
+  if (done?.status?.problem) await tell('Sync still has a problem', `${done.status.problem.message}: ${done.status.problem.action}`);
+}
+
+async function stopSyncing() {
+  const { response } = await box({
+    type: 'question',
+    buttons: ['Stop Syncing', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    message: 'Stop syncing with the other Mac?',
+    detail: 'This Mac keeps the list as it is now and goes on working with it, but no longer sends or receives changes. Its token for the other Mac is forgotten: to sync again, you’ll need a new one (Remote Access → Add a Device… on that Mac).',
+  });
+  if (response !== 0) return;
+  const answer = await ask('DELETE', '/api/v1/local/host');
+  if (answer?.status === 200) svc = answer.body;
+  await refreshState();
+  refreshIndicators();
 }
 
 // A file an older Claude session left unreadable: that part of the list answers
@@ -1096,7 +1157,8 @@ if (process.env.TODOS_DEBUG) {
     console.log(`state: ${JSON.stringify({
       active: app.isActive(), window: windowState(win), capture: windowState(captureWin), tray: !!tray, socket: svc.socket || null,
       menu: { install: enabled('install-cli'), uninstall: enabled('uninstall-cli') },
-      listMenu: { useHost: enabled('use-host'), useOwn: enabled('use-own-list') },
+      listMenu: { useHost: enabled('use-host'), useOwn: enabled('use-own-list'), stopSync: enabled('stop-sync') },
+      sync: svc.sync ? { role: svc.sync.role, state: svc.sync.state, line: svc.sync.line } : null,
       host: host ? { name: host.name, state: host.state, todos: host.todos, reached: host.reached } : null,
       service: { pid: svc.pid, ours: service.ours },
       connect: connectWindowState(),

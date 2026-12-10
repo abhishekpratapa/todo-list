@@ -340,13 +340,14 @@ function cleanSubtaskTitles(list) {
 
 // Todo ids: a list (12, "12" or "#12"), or text with commas. Nothing is no ids.
 // Whether they name todos is checked against the list (see checkDependencies).
+// On a device, a task it made offline is named "~4" (or -4), as in the Go port.
 function cleanIds(v, field) {
   if (v === null || v === undefined) return [];
   const list = Array.isArray(v) ? v : String(v).split(',').filter((s) => s.trim());
   return [...new Set(list.map((x) => {
-    const s = String(x).trim().replace(/^#/, '');
-    if (!/^\d+$/.test(s)) throw new TodoError(`Invalid ${field} "${x}". Expected todo ids, like 12 or #12.`);
-    return Number(s);
+    const m = String(x).trim().replace(/^#/, '').match(/^(~|-)?(\d+)$/);
+    if (!m) throw new TodoError(`Invalid ${field} "${x}". Expected todo ids, like 12 or #12.`);
+    return m[1] ? -Number(m[2]) : Number(m[2]);
   }))];
 }
 
@@ -382,7 +383,7 @@ function cleanLinks(v) {
 const either = (input, a, b) => (a in input ? input[a] : input[b]);
 
 // Normalizes the user-editable fields of a todo. Unknown keys are ignored.
-function cleanFields(input) {
+export function cleanFields(input) {
   const out = {};
   if ('title' in input) {
     const title = cleanText(input.title);

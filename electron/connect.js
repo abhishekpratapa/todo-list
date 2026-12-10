@@ -1,4 +1,4 @@
-// The "Use Another Mac's List" window (public/connect.html). It asks for the
+// The "Sync with Another Mac" window (once "Use Another Mac's List") (public/connect.html). It asks for the
 // other Mac's address and access token and passes them to `onConnect`, which
 // checks them and resolves to { error } to show in the window, or to nothing,
 // once this Mac uses that list. The window then closes.
@@ -40,7 +40,7 @@ export function showConnect({ url, address, root, dark, parent, onConnect }) {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    title: 'Use Another Mac’s List',
+    title: 'Sync with Another Mac',
     parent: parent && !parent.isDestroyed() ? parent : undefined,
     backgroundColor: dark ? '#131312' : '#f5f5f2',
     webPreferences: {

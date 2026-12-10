@@ -22,7 +22,7 @@ import * as feedback from './feedback.js';
 import * as tuning from './tuning.js';
 import { RequestError, json, readJson, readJsonOrText } from './http.js';
 import { LAYOUT } from './fold.js';
-import { device as historyDevice } from './history.js';
+import { current as historyState, device as historyDevice } from './history.js';
 import { DeviceError } from './devices.js';
 import { SyncError, createSyncHub } from './sync-hub.js';
 import { QueryError, selectTasks, todayView, withReadiness } from './query.js';
@@ -87,10 +87,37 @@ function describing(todos = load().todos) {
   const worked = new Map(withReadiness(todos, today()).map((t) => [t.id, t]));
   // How many conflict copies a task has, when it has any (revision 10).
   const copies = copyCounts();
+  const named = naming();
   return (t) => {
-    const out = worked.get(t.id) ?? t;
+    const out = named(worked.get(t.id) ?? t);
     return copies[t.id] ? { ...out, copies: copies[t.id] } : out;
   };
+}
+
+// On a device (the second Mac), a task carries `ref`, how it is named: "23", or
+// "~4" while the hub hasn't numbered it; and `was`, the "~4" it had here before
+// it was numbered, as the Go service and the iPhone give them (revision 10). The
+// hub's answers stay as they always were.
+const refOf = (n) => (n < 0 ? `~${-n}` : String(n));
+function naming() {
+  const me = historyDevice();
+  if (me.role !== 'device') return (t) => t;
+  const was = {};
+  const prefix = `${me.id}:task:`;
+  for (const [k, n] of Object.entries(historyState().meta.aliases)) if (k.startsWith(prefix)) was[n] = Number(k.slice(prefix.length));
+  return (t) => ({ ...t, ref: refOf(t.id), ...(was[t.id] !== undefined ? { was: refOf(was[t.id]) } : {}) });
+}
+
+// A number from a path: 23, #23, or on a device ~4 (or -4) for one it made
+// offline. Once the hub has numbered it, ~4 leads to its number.
+const PATH_TYPES = { tasks: 'task', habits: 'habit', aspirations: 'asp' };
+function pathNumber(raw, type) {
+  const m = decodeURIComponent(String(raw)).match(/^(~|-)?(\d+)$/);
+  if (!m) return raw;
+  const n = m[1] ? -Number(m[2]) : Number(m[2]);
+  if (n >= 0) return String(n);
+  const me = historyDevice();
+  return String(historyState().meta.aliases[`${me.id}:${type}:${n}`] ?? n);
 }
 
 // `next` is a repeating task's next occurrence; `unblocked` the tasks that completing
@@ -203,7 +230,8 @@ function listTasks(q) {
   const matching = selectTasks(withReadiness(db.todos, today()), { filter, sort: q.get('sort') }, today());
   // `version` is the list's version, the same number live updates announce.
   const copies = copyCounts();
-  const withCopies = (t) => (copies[t.id] ? { ...t, copies: copies[t.id] } : t);
+  const named = naming();
+  const withCopies = (t) => (copies[t.id] ? { ...named(t), copies: copies[t.id] } : named(t));
   return { tasks: matching.slice(offset, offset + limit).map((t) => brief(withCopies(t))), total: matching.length, summary: summarize(db.todos), version: db.version };
 }
 
@@ -242,12 +270,19 @@ function subtaskOf(taskId, subtaskId) {
 // ---------- routes ----------
 
 // `sessions` is Start with Claude as src/claude-session.js makes it: { session, started }.
-export function createV1({ remote, openStream, viaLabel, sessions }) {
+// `deviceSync` is the sync client of a device's todosd (the second Mac; see
+// todosd.js): what the device's own /sync routes drive. Null on the hub.
+export function createV1({ remote, openStream, viaLabel, sessions, deviceSync = null }) {
   const sync = createSyncHub({ devices: remote?.devices ?? null });
   // The device a request syncs for: only a device token may sync.
   const deviceOf = (ctx) => {
     if (ctx.session?.kind !== 'device') throw new RequestError(403, 'device_token_needed', 'Syncing needs a token of this device\'s own: on the Mac, Todos → Remote Access → Add a Device…');
     return ctx.session.entry;
+  };
+  const onDevice = () => !!deviceSync && historyDevice().role === 'device';
+  const mustBeDevice = () => {
+    if (!onDevice()) throw new RequestError(400, 'not_device', 'This Mac keeps the list: other devices sync with it.');
+    return deviceSync;
   };
   // What every change records: who it came through, and its idempotency key if it has one.
   const write = async (req, ctx) => ({ key: idempotencyKey(req), via: await viaLabel(req, ctx) });
@@ -304,7 +339,23 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
       const { token, entry } = remote.devices.add(name);
       return json(res, 201, { token, key: entry.key });
     }, 'port'],
-    ['GET', '/sync/status', ({ res }) => json(res, 200, sync.status())],
+    // On the hub, its devices; on a device, where this one stands.
+    ['GET', '/sync/status', ({ res }) => json(res, 200, onDevice() ? deviceSync.status() : sync.status())],
+    // A device's own sync, as the Go service serves it, for `todos sync` and the
+    // app's menu. Only on the socket: they drive this Mac, not the hub.
+    ['POST', '/sync', async ({ res }) => json(res, 200, onDevice() && deviceSync.on ? await deviceSync.sync() : onDevice() ? deviceSync.status() : sync.status()), 'socket'],
+    ['POST', '/sync/setup', async ({ req, res, ctx }) => {
+      if (!deviceSync) throw new RequestError(404, 'not_found', 'Sync isn\'t available here.');
+      const { address, token } = only(await readJson(req, ctx.bodyLimit), ['address', 'token']);
+      if (typeof address !== 'string' || typeof token !== 'string') throw new RequestError(400, 'invalid', 'Send "address" and "token".');
+      return json(res, 200, await deviceSync.setup(address, token));
+    }, 'socket'],
+    ['GET', '/sync/repair', async ({ res }) => json(res, 200, await mustBeDevice().repair({ yes: false })), 'socket'],
+    ['POST', '/sync/repair', async ({ req, res, ctx }) => {
+      const { yes } = await optional(req, ctx, ['yes']);
+      return json(res, 200, await mustBeDevice().repair({ yes: yes === true }));
+    }, 'socket'],
+    ['POST', '/sync/off', ({ res }) => json(res, 200, mustBeDevice().off()), 'socket'],
 
     ['GET', '/events', ({ req, res, ctx }) => openStream(req, res, ctx)],
 
@@ -312,8 +363,14 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     ['POST', '/tasks', async ({ req, res, ctx }) => {
       const body = only(await readJson(req, ctx.bodyLimit), [...EDITABLE, 'subtasks']);
       if (!('title' in body)) throw new RequestError(400, 'invalid', 'A task needs a title.');
-      const task = createTodo(body, author(req), await write(req, ctx));
-      res.setHeader('Location', `/api/v1/tasks/${task.id}`);
+      let task = createTodo(body, author(req), await write(req, ctx));
+      // On a device, a moment for the hub's number while the hub can be reached,
+      // so that a task added here looks as it does on the hub (docs/SYNC.md, section 4).
+      if (task.id < 0 && onDevice()) {
+        await deviceSync.numberSoon?.(1500);
+        task = getTodo(pathNumber(`~${-task.id}`, 'task'));
+      }
+      res.setHeader('Location', `/api/v1/tasks/${refOf(task.id)}`);
       return sendTask(res, 201, task);
     }],
 
@@ -641,7 +698,7 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     handler,
     where,
     names: [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]),
-    pattern: new RegExp(`^${template.replace(/\{\w+\}/g, '(\\d+)')}$`),
+    pattern: new RegExp(`^${template.replace(/\{\w+\}/g, '((?:~|-|%7[eE])?\\d+)')}$`),
   }));
 
   async function v1(req, res, ctx, url) {
@@ -658,6 +715,9 @@ export function createV1({ remote, openStream, viaLabel, sessions }) {
     }
     const values = path.match(route.pattern).slice(1);
     const params = Object.fromEntries(route.names.map((name, i) => [name, values[i]]));
+    const type = PATH_TYPES[route.template.split('/')[1]];
+    if (type && params.id !== undefined) params.id = pathNumber(params.id, type);
+    if (params.dependencyId !== undefined) params.dependencyId = pathNumber(params.dependencyId, 'task');
     return route.handler({ req, res, ctx, url, params });
   }
 

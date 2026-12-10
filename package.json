@@ -15,6 +15,7 @@
     "mcp": "node src/mcp.js",
     "test": "node --test \"test/*.test.js\"",
     "test:app": "node --test --test-concurrency=1 \"test/app/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"test/e2e/*.test.js\"",
     "app": "electron .",
     "icon": "python3 scripts/make-icon.py",
     "dist": "node scripts/build-cli.js && electron-builder --mac",

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 
 // What is copied of a task: everything the API lets a client set when adding one.
 // A reminder already in the past is left out, so the host doesn't fire it at once.
-function fieldsOf(todo, now) {
+export function fieldsOf(todo, now) {
   const fields = {
     title: todo.title,
     notes: todo.notes,
@@ -26,7 +26,7 @@ function fieldsOf(todo, now) {
 
 // The same task always gets the same key, so copying again (after a dropped
 // connection, say) adds nothing twice.
-const keyFor = (todo) => `copy-${crypto.createHash('sha256').update(`${todo.createdAt}|${todo.id}|${todo.title}`).digest('hex').slice(0, 40)}`;
+export const keyFor = (todo) => `copy-${crypto.createHash('sha256').update(`${todo.createdAt}|${todo.id}|${todo.title}`).digest('hex').slice(0, 40)}`;
 
 // The tasks that would be offered: everything not done.
 export const copyable = (todos) => todos.filter((t) => t.status !== 'done');

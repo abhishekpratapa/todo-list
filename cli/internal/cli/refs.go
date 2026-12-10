@@ -15,6 +15,28 @@ var idRE = regexp.MustCompile(`^#?(\d+)$`)
 // provRE is a task this device made that the hub hasn't numbered yet: ~4.
 var provRE = regexp.MustCompile(`^#?~(\d+)$`)
 
+// numberRE reads a habit's or an aspiration's number: 3, #3, or ~3 (or -3) for
+// one this device made that the hub hasn't numbered yet, as for tasks.
+var numberRE = regexp.MustCompile(`^#?(~|-)?(\d+)$`)
+
+// numberOf is what numberRE read, as the id the service uses (-3 for ~3).
+func numberOf(m []string) int {
+	n, _ := strconv.Atoi(m[2])
+	if m[1] != "" {
+		return -n
+	}
+	return n
+}
+
+// num is how a habit or an aspiration is named: "3", or "~3" while the hub
+// hasn't numbered it, as a task is.
+func num(id int) string {
+	if id < 0 {
+		return "~" + strconv.Itoa(-id)
+	}
+	return strconv.Itoa(id)
+}
+
 // taskID turns what the user typed into a task's id. A number (12 or #12) is
 // the id. Anything else is matched against titles: every word must appear in
 // the title, open tasks are preferred over finished ones, and an exact title

@@ -27,7 +27,7 @@ import { pinnedMs } from './clock.js';
 import { Unchanged } from './kinds.js';
 import { TodoError } from './errors.js';
 import * as projection from './projection.js';
-import './store.js';
+import { cleanFields } from './store.js';
 // Every kind of event has to be known before anything is folded.
 import './habits.js';
 import './aspirations.js';
@@ -118,12 +118,15 @@ function readAll() {
   const folder = new Folder({ every: CHECKPOINT_EVERY });
   const cp = findCheckpoint(logs, events);
   folder.load(events, cp);
-  h = { device, logs, folder, deviceSig: deviceSig(), last: highest(events), checkpointed: cp?.pos ?? 0 };
+  h = { device, logs, folder, deviceSig: deviceSig(), last: highest(events), checkpointed: cp?.pos ?? 0, prov: lastProv(device.id, events) };
   for (const name of DOMAINS) delete fileSigs[name];
   if (folder.order.length - h.checkpointed >= CHECKPOINT_EVERY) writeCheckpoint();
 }
 
 const highest = (events) => events.reduce((m, e) => (!m || e.t > m.t || (e.t === m.t && e.c > m.c) ? { t: e.t, c: e.c } : m), null) ?? { t: 0, c: 0 };
+// The last provisional number this device gave (docs/SYNC.md, section 4).
+const lastProv = (id, events, from = 0) => events.reduce((m, e) => (e.d === id && e.p?.prov > m ? e.p.prov : m), from);
+const isDevice = () => h.device.role === 'device';
 
 // Catches up with whatever other processes appended. Returns the parts of the
 // list that may have changed.
@@ -149,6 +152,7 @@ function catchUp() {
   if (!fresh.length) return new Set();
   const top = highest(fresh);
   if (top.t > h.last.t || (top.t === h.last.t && top.c > h.last.c)) h.last = top;
+  h.prov = lastProv(h.device.id, fresh, h.prov);
   const touched = h.folder.add(fresh);
   maybeCheckpoint();
   return touched;
@@ -236,17 +240,48 @@ export function commit(kind, payload, options = {}) {
     catchUp();
     checkFiles();
     const { by, via, key, ...extra } = options;
-    const trial = cloneState(h.folder.state);
-    const ev = stamp(kind, payload, { by, via, key });
-    const out = applyEvent(trial, ev, { live: true, numbers: h.folder.numbers, extra });
+    const { ev, trial, out } = attempt(kind, payload, { by, via, key }, h.device.id, extra);
     if (out.outcome !== 'applied') return structuredClone(out.result);
     for (const name of out.touched) if (problems[name]) throw new TodoError(problems[name].message);
     h.logs.get(h.device.id).append([ev]);
+    if (ev.p.prov) h.prov = ev.p.prov;
     h.folder.adopt(ev, trial);
     writeFiles(out.touched);
     maybeCheckpoint();
     return structuredClone(out.result);
   });
+}
+
+// A change tried on a copy of the list: { ev, trial, out }. On the hub it takes
+// the next numbers. On a device, what it makes is numbered provisionally until the
+// hub numbers it (docs/SYNC.md, section 4): p.prov j makes -j, -j+1, …, so the next
+// j is the last plus the most things of one type it made, as generate.js's
+// Device.make and the Go store do. Throws if the rules refuse it.
+function attempt(kind, payload, meta, deviceId, extra = {}) {
+  const saved = h.last;
+  const once = (prov) => {
+    h.last = saved;
+    const p = structuredClone(payload);
+    if (prov) p.prov = prov;
+    const trial = cloneState(h.folder.state);
+    const ev = stamp(kind, p, meta, deviceId);
+    try {
+      return { ev, trial, out: applyEvent(trial, ev, { live: true, numbers: h.folder.numbers, extra }) };
+    } catch (e) {
+      h.last = saved;
+      throw e;
+    }
+  };
+  if (!isDevice()) return once(0);
+  let tried = once(h.prov + 1);
+  const made = tried.trial.meta.unnumbered[`${tried.ev.d}:${tried.ev.s}`];
+  if (!made) {
+    delete tried.ev.p.prov;
+    return tried;
+  }
+  const most = Math.max(...Object.values(made).map((n) => (n > 1 ? n : 1)));
+  if (most > 1) tried = once(h.prov + most);
+  return tried;
 }
 
 // Changes a part of the list the way an older copy of the app did: fn(db) edits
@@ -262,7 +297,7 @@ export function edit(name, fn) {
     const result = fn(db);
     if (result instanceof Unchanged) return result.value;
     const drafts = projection.diff(name, base, projection.normalize(name, db), h.folder.state);
-    const touched = appendFor(filesDevice(), drafts);
+    const touched = appendFor(filesDevice(), drafts, () => ({ file: FILES[name], kept: keepUnread(name, `${JSON.stringify(db, null, 2)}\n`) }));
     writeFiles(new Set([...touched, name]));
     return result;
   });
@@ -270,7 +305,8 @@ export function edit(name, fn) {
 
 // Appends events this device writes for someone else (the files device), already
 // stamped, and folds them.
-function appendFor(deviceId, drafts) {
+function appendFor(deviceId, drafts, aside = () => null) {
+  if (isDevice()) return appendOnDevice(drafts, aside);
   if (!h.logs.has(deviceId)) h.logs.set(deviceId, new Log(LOGS_DIR, deviceId));
   const log = h.logs.get(deviceId);
   if (!log.count) drafts = [{ k: 'device.name', p: { name: FILES_DEVICE_NAME, role: 'files' } }, ...drafts];
@@ -289,6 +325,73 @@ function appendFor(deviceId, drafts) {
     }
   }
   return touched;
+}
+
+// On a device, what an older session wrote to a file goes into this device's own
+// log, since only that log is sent to the hub, and only as kinds a device may
+// write. A task it added becomes a task.create, numbered provisionally; edits and
+// deletions go as they are. What a device can't write (a habit or an aspiration
+// put whole, which only the hub may import) is refused safely: the file as it was
+// written is kept in sync/unread/ and named (setAside), and the file is written
+// again from the list. A raised nextId alone is bookkeeping, and is let go.
+const TASK_COPY = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt', 'startDate', 'estimateMinutes', 'waitingOn', 'links', 'dependsOn'];
+
+function onDevice(d) {
+  if (d.k === 'import.task') {
+    const t = d.p.task;
+    const fields = cleanFields(Object.fromEntries(TASK_COPY.filter((k) => t[k] !== undefined && t[k] !== null && !(Array.isArray(t[k]) && !t[k].length)).map((k) => [k, t[k]])));
+    const subtasks = (t.subtasks ?? []).map((s) => s.title).filter((x) => typeof x === 'string' && x.trim());
+    return { ...d, k: 'task.create', p: { fields, ...(subtasks.length ? { subtasks } : {}) } };
+  }
+  if (d.k === 'import.meta' && Object.values(d.p).every((f) => Object.keys(f).every((k) => k === 'nextId' || k === 'nextEventId'))) return null;
+  if (d.k.startsWith('import.')) throw new TodoError(`an older Claude session changed ${d.k.slice(7)} in a way only the Mac that keeps the list can take in`);
+  return d;
+}
+
+function appendOnDevice(drafts, aside) {
+  const touched = new Set();
+  const refused = [];
+  for (const draft of drafts) {
+    try {
+      const d = onDevice(draft);
+      if (!d) continue;
+      const { ev, trial, out } = attempt(d.k, d.p, { by: d.by, via: d.via ?? FILES_DEVICE_NAME }, h.device.id);
+      if (out.outcome !== 'applied') continue;
+      h.logs.get(h.device.id).append([ev]);
+      if (ev.p.prov) h.prov = ev.p.prov;
+      h.folder.adopt(ev, trial);
+      for (const name of out.touched) touched.add(name);
+    } catch (e) {
+      refused.push(e.message);
+    }
+  }
+  if (refused.length) setAside(aside(), [...new Set(refused)].join('; '));
+  return touched;
+}
+
+const ASIDE_FILE = path.join(UNREAD_DIR, 'set-aside.json');
+const ASIDE_SHOWN = 7 * 86_400_000; // named in the menu this long; the copy is kept for good
+
+function setAside(kept, why) {
+  if (!kept) return;
+  const list = readJsonFile(ASIDE_FILE, []);
+  list.push({ file: kept.file, kept: kept.kept, message: `A change an older Claude session wrote to ${path.basename(kept.file)} couldn't be taken in on this device (${why}). The file as it wrote it is kept.`, at: new Date().toISOString() });
+  writeAtomic(ASIDE_FILE, `${JSON.stringify(list.slice(-50), null, 2)}\n`);
+}
+
+// ---------- sync: what a device takes in from the hub ----------
+
+// Runs fn() (the sync client appending what it pulled) holding every lock an
+// older copy of the app takes, then folds what was appended and writes the files.
+// So an older session never reads a file that lacks what was just pulled, and
+// can't write back a copy that would undo it.
+export function holding(fn) {
+  ready();
+  return locked(() => {
+    const result = fn();
+    writeFiles(catchUp());
+    return result;
+  });
 }
 
 // ---------- sync: what the hub takes in from other devices ----------
@@ -467,7 +570,7 @@ function checkFiles() {
       }
       delete problems[name];
       const drafts = projection.diff(name, projection.view(name, h.folder.state), read.db, h.folder.state);
-      for (const touched of appendFor(filesDevice(), drafts)) rewrite.add(touched);
+      for (const touched of appendFor(filesDevice(), drafts, () => ({ file, kept: keepUnread(name, text) }))) rewrite.add(touched);
       // Written again even when nothing could be taken from it, so the file and
       // the history agree; an unchanged file is just the same bytes.
       rewrite.add(name);
@@ -485,9 +588,12 @@ function keepUnread(name, text) {
 }
 
 // Files that couldn't be taken in, for the status line: [{ file, message, kept }].
+// On a device, also what was set aside in the last week (appendOnDevice).
 export function unread() {
   current();
-  return DOMAINS.filter((n) => problems[n]).map((n) => ({ file: FILES[n], message: problems[n].message, kept: problems[n].kept }));
+  const since = Date.now() - ASIDE_SHOWN;
+  const aside = readJsonFile(ASIDE_FILE, []).filter((a) => Date.parse(a.at) > since).map(({ file, message, kept }) => ({ file, message, kept }));
+  return [...DOMAINS.filter((n) => problems[n]).map((n) => ({ file: FILES[n], message: problems[n].message, kept: problems[n].kept })), ...aside];
 }
 
 // ---------- setting up: a new history, or one made from today's files ----------
@@ -549,6 +655,37 @@ function setUp() {
     throw e;
   }
   h.deviceSig = deviceSig();
+}
+
+// Makes this folder's history a device's, to sync with a hub (docs/SYNC.md,
+// section 20: the second Mac). The list this Mac kept until now is a different
+// list, numbered its own way, so it isn't merged: the whole folder is copied to
+// backups/<time>-own-list/ first, then the history starts again as a device whose
+// only event is its name. Its first sync brings the hub's list. The files are
+// written again from it, empty until then. Returns { device, kept }.
+export function becomeDevice({ name } = {}) {
+  ready();
+  return locked(() => {
+    catchUp();
+    if (isDevice()) return { device: h.device, kept: null };
+    const kept = backup('own-list');
+    for (const p of [LOGS_DIR, FOLD_DIR, UNREAD_DIR, DEVICE_FILE, PROJECTION_FILE, path.join(SYNC_DIR, 'hub.json'), path.join(SYNC_DIR, 'token')]) {
+      fs.rmSync(p, { recursive: true, force: true });
+    }
+    const id = `${shortName()}-${randomId()}`;
+    const device = { id, name: name || os.hostname().split('.')[0] || 'Mac', role: 'device', layout: LAYOUT, created: new Date().toISOString() };
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+    // The clock carries on from the old history's, so nothing made here sorts before it.
+    h = { device, logs: new Map([[id, new Log(LOGS_DIR, id)]]), folder: new Folder({ every: CHECKPOINT_EVERY }), deviceSig: null, last: h.last, checkpointed: 0, prov: 0 };
+    const ev = stamp('device.name', { name: device.name });
+    h.logs.get(id).append([ev]);
+    h.folder.add([ev]);
+    writeAtomic(DEVICE_FILE, `${JSON.stringify(device, null, 2)}\n`);
+    h.deviceSig = deviceSig();
+    for (const n of DOMAINS) delete problems[n];
+    writeFiles(new Set(DOMAINS));
+    return { device, kept };
+  });
 }
 
 const shortName = () => (process.platform === 'darwin' ? 'mac' : process.platform === 'linux' ? 'lin' : 'dev');

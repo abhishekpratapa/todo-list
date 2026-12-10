@@ -55,14 +55,14 @@ func (a *App) everything(ctx context.Context, s *Session) (*api.AspirationList, 
 // as a choice on a terminal, and are an error (listing them) anywhere else.
 func (a *App) pickAspiration(list []api.Aspiration, ref, what string, prefer ...string) (*api.Aspiration, error) {
 	ref = strings.TrimSpace(ref)
-	if m := idRE.FindStringSubmatch(ref); m != nil {
-		id, _ := strconv.Atoi(m[1])
+	if m := numberRE.FindStringSubmatch(ref); m != nil {
+		id := numberOf(m)
 		for i := range list {
 			if list[i].ID == id {
 				return &list[i], nil
 			}
 		}
-		return nil, &notFoundError{fmt.Sprintf("there is no %s #%d", what, id)}
+		return nil, &notFoundError{fmt.Sprintf("there is no %s #%s", what, num(id))}
 	}
 	if ref == "" {
 		return nil, usagef("which %s? Give its number or some words from it", what)
@@ -86,7 +86,7 @@ func (a *App) pickAspiration(list []api.Aspiration, ref, what string, prefer ...
 		return &found[0], nil
 	}
 	label := func(x api.Aspiration) string {
-		return fmt.Sprintf("#%d  %s  (%s)", x.ID, x.Title, prehabit.StageName(x.Stage))
+		return fmt.Sprintf("#%s  %s  (%s)", num(x.ID), x.Title, prehabit.StageName(x.Stage))
 	}
 	if !a.interactive() {
 		lines := make([]string, len(found))
@@ -123,7 +123,7 @@ func (a *App) completeStage(cmd *cobra.Command, stage string) ([]string, cobra.S
 	if s, err := a.connect(ctx, connectOptions{noStart: true}); err == nil && s.Info.APIVersion.Revision >= api.AspirationsRevision {
 		if list, _, err := s.Client.Aspirations(ctx, stage, false); err == nil {
 			for _, x := range prehabit.Order(list.Aspirations) {
-				out = append(out, fmt.Sprintf("%d\t%s", x.ID, x.Title))
+				out = append(out, fmt.Sprintf("%s\t%s", num(x.ID), x.Title))
 			}
 		}
 	}
@@ -891,7 +891,7 @@ func (a *App) prehabitGraduateCmd() *cobra.Command {
 			}
 			what := ""
 			if res.Habit != nil {
-				what = fmt.Sprintf("now habit #%d “%s”", res.Habit.ID, res.Habit.Name)
+				what = fmt.Sprintf("now habit #%s “%s”", num(res.Habit.ID), res.Habit.Name)
 			}
 			if err := a.changed(res, "Graduated", what, true); err != nil {
 				return err
@@ -940,7 +940,7 @@ func (a *App) prehabitDropCmd() *cobra.Command {
 				return err
 			}
 			if x.Stage == "prehabit" && !yes && a.interactive() {
-				ok, err := a.prompter().Confirm(fmt.Sprintf("Drop the pre-habit #%d “%s”? Its rounds are kept.", x.ID, x.Title))
+				ok, err := a.prompter().Confirm(fmt.Sprintf("Drop the pre-habit #%s “%s”? Its rounds are kept.", num(x.ID), x.Title))
 				if err != nil {
 					return err
 				}
@@ -993,7 +993,7 @@ func (a *App) prehabitRmCmd() *cobra.Command {
 				return err
 			}
 			if !yes {
-				ok, err := a.prompter().Confirm(fmt.Sprintf("Delete the %s #%d “%s” and all its history?", prehabit.StageName(x.Stage), x.ID, x.Title))
+				ok, err := a.prompter().Confirm(fmt.Sprintf("Delete the %s #%s “%s” and all its history?", prehabit.StageName(x.Stage), num(x.ID), x.Title))
 				if err != nil {
 					return err
 				}
@@ -1011,9 +1011,9 @@ func (a *App) prehabitRmCmd() *cobra.Command {
 			case a.json:
 				return p.Value(map[string]any{"deleted": map[string]any{"id": x.ID, "title": x.Title}})
 			case p.Styled:
-				fmt.Fprintf(p.W, "Deleted #%d %s\n", x.ID, x.Title)
+				fmt.Fprintf(p.W, "Deleted #%s %s\n", num(x.ID), x.Title)
 			default:
-				fmt.Fprintln(p.W, x.ID)
+				fmt.Fprintln(p.W, num(x.ID))
 			}
 			return nil
 		},
@@ -1469,7 +1469,7 @@ func (a *App) answer(ctx context.Context, s *Session, question, choice string, q
 	fmt.Fprintf(w, "Noted: “%s”.\n", label)
 	if e := res.Effect; e != nil {
 		if e.Split != nil {
-			fmt.Fprintf(w, "Split: “%s” is a wish of its own now (#%d).\n", e.Split.Title, e.Split.ID)
+			fmt.Fprintf(w, "Split: “%s” is a wish of its own now (#%s).\n", e.Split.Title, num(e.Split.ID))
 		}
 		if e.Attempt != nil {
 			fmt.Fprintf(w, "Logged %s as %s.\n", e.Attempt.Day, e.Attempt.Outcome)

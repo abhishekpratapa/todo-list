@@ -146,7 +146,7 @@ const cleanLabel = (v) => String(v || '').replace(/[^\w .,()'’-]/g, '').trim()
 // todosd keeps remote access off meanwhile.
 //
 // `local` answers /api/v1/local/* on the socket, and only there: (req, res, ctx, url).
-export function startServer({ port = PORT, handoff = null, remote = null, socketPath = null, host: startingHost = null, local: localRoutes = null } = {}) {
+export function startServer({ port = PORT, handoff = null, remote = null, socketPath = null, host: startingHost = null, local: localRoutes = null, deviceSync = null } = {}) {
   let host = startingHost;
   let localHosts = new Set();
   let lastVersion = load().version;
@@ -350,7 +350,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     return ctx.session.kind === 'api' ? 'API on this Mac' : 'browser on this Mac';
   }
 
-  const v1 = createV1({ remote, openStream, viaLabel, sessions: handoff?.session && handoff?.started ? handoff : createSessions() });
+  const v1 = createV1({ remote, openStream, viaLabel, sessions: handoff?.session && handoff?.started ? handoff : createSessions(), deviceSync });
 
   // ---------- using another Mac's list ----------
 
@@ -706,7 +706,12 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
         for (const res of streams.keys()) res.end();
         streams.clear();
       };
-      resolve({ url: `http://127.0.0.1:${actual}`, port: actual, socket: local && !socketProblem ? socketPath : null, socketProblem, close, setHost });
+      // A device's sync ended: the `sync` event the Go service sends, which the
+      // command's board shows as its status line.
+      const synced = (status) => {
+        for (const res of streams.keys()) res.write(`event: sync\ndata: ${JSON.stringify({ state: status.state, line: status.line })}\n\n`);
+      };
+      resolve({ url: `http://127.0.0.1:${actual}`, port: actual, socket: local && !socketProblem ? socketPath : null, socketProblem, close, setHost, synced });
     });
   });
 }

@@ -108,6 +108,9 @@ export function createHostList({ dir, settings, save, remote, ownTodos, onSwitch
       return copy;
     },
     refresh,
+    // The token for the other Mac, while its list is in use: todosd trades it for a
+    // device token of this Mac's own when it becomes a device of that Mac.
+    token: () => (conn ? readToken() : null),
 
     // Picks up where the last run left off. Without its token, back to this Mac's own list.
     start() {
