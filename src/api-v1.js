@@ -53,7 +53,7 @@ import {
 //   9  Todos 1.10. Aspirations: everything under /aspirations (wishes, pre-habits, their rounds and attempts,
 //      graduating into a habit; the settings and the feedback questions), and an `aspirations`
 //      event in the live updates.
-//  10  Sync (docs/SYNC.md): /sync/hello, /sync/push and /sync/pull for devices with a token of their own,
+//  10  Todos 1.11. Sync (docs/SYNC.md): /sync/hello, /sync/push and /sync/pull for devices with a token of their own,
 //      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info. Conflict copies:
 //      `conflicts` on a task, POST /tasks/{id}/conflicts and /tasks/{id}/conflicts/{n}. Deleted tasks:
 //      GET /tasks?deleted=true, POST /tasks/{id}/restore.

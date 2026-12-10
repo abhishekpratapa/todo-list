@@ -1,7 +1,7 @@
 {
   "name": "todolist",
   "productName": "Todos",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "description": "A todo list shared between you and your Claude Code / Cowork sessions (via MCP).",
   "type": "module",
   "main": "electron/main.js",
