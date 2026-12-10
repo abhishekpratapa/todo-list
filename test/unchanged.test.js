@@ -399,10 +399,10 @@ test('with remote access on, the API, the dashboard and every refusal are what 1
   const expected = await walk(was, ON, 'browser');
   const actual = await walk(now, ON, 'browser');
   same(actual, expected, {
-    // The API's revision went from 3 to 10.
+    // The API's revision went from 3 to 11.
     'phone: GET /api/v1/meta': (after, earlier) => {
       assert.equal(earlier.body.api.revision, 3);
-      assert.equal(after.body.api.revision, 10);
+      assert.equal(after.body.api.revision, 11);
       assert.equal(earlier.body.app.version, '1.6.1');
       assert.equal(after.body.app.version, JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version);
       assert.deepEqual({ ...after, body: { api: { ...after.body.api, revision: 3 }, app: { ...after.body.app, version: '1.6.1' } } }, earlier);

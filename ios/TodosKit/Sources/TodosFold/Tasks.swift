@@ -237,6 +237,20 @@ func checkDependencies(_ state: Obj?, _ todo: Obj?, _ ids: [Int]) throws {
     }
 }
 
+/// checkKey checks that no other task (done or not) has key: a key names one
+/// task. Only where the change is made (live): two devices that each gave a key
+/// offline both keep it, and a list filtered by the key shows both.
+func checkKey(_ state: Obj?, _ todo: Obj?, _ key: Any?) throws {
+    guard let k = key as? String, k != "" else {
+        return
+    }
+    for x in taskList(state) {
+        if let t = x as? Obj, t !== todo, t.Get("key") as? String == k {
+            throw TodoError("#\(t.Int("id")) \"\(jsString(t.Get("title")))\" already has the key \"\(k)\". A key names one task.")
+        }
+    }
+}
+
 /// dependenciesThatFit is, while folding, the ids that still fit; each that
 /// doesn't (its todo was deleted elsewhere, or two devices made a loop) is left
 /// out with a note saying why.
@@ -352,6 +366,12 @@ func describeChange(_ key: String, _ from: Any?, _ to: Any?, _ loc: TimeZone) ->
             return "set the start date to " + s
         }
         return "cleared the start date"
+    case "key":
+        let (s, ok) = stringOrNull(to)
+        if ok && s != "" {
+            return "set the key to " + s
+        }
+        return "cleared the key"
     case "estimateMinutes":
         let (n, ok) = intOf(to)
         if ok && n != 0 {
@@ -534,6 +554,7 @@ func applyCreate(_ state: Obj, _ p: Obj, _ c: Ctx) throws -> Any? {
     if c.Live {
         try checkDependencies(state, todo, ints(todo.Get("dependsOn")))
         try checkDates(todo)
+        try checkKey(state, todo, todo.Get("key"))
     } else {
         var notes: [String] = []
         todo.Set("dependsOn", intList(dependenciesThatFit(state, todo, ints(todo.Get("dependsOn")), &notes)))
@@ -690,9 +711,13 @@ func applySet(_ state: Obj, _ p: Obj, _ c: Ctx) throws -> Any? {
             }
         }
     }
+    if c.Live && fields.Has("key") && !(todo.Has("key") && Same(todo.Get("key"), fields.Get("key"))) {
+        try checkKey(state, todo, fields.Get("key"))
+    }
     for field in fields.Keys() {
         let value = fields.Get(field)
-        if Same(todo.Get(field), value) {
+        // A field the task doesn't have yet (a key) isn't the same as null, as in JavaScript.
+        if todo.Has(field) && Same(todo.Get(field), value) {
             continue
         }
         if field == "title" || field == "notes" {
@@ -1047,6 +1072,8 @@ func spawnNext(_ state: Obj?, _ todo: Obj?, _ ts: String, _ c: Ctx) throws -> Ob
     next.Set("updatedAt", ts)
     next.Set("completedAt", nil)
     next.Set("activity", [entry(ts, c.By, "event", "created this task (repeats \(RepeatLabels[repeat_] ?? ""), follows #\(todo.Int("id")))", c.Via, "")] as [Any?])
+    // A key names one task: the one completed keeps it.
+    next.Delete("key")
     push(db, "todos", next)
     let meta = state.Obj("meta")
     meta.Obj("nextOf").Set(String(todo.Int("id")), Double(id))

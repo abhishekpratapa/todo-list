@@ -68,7 +68,7 @@
     "task.create": {
       "domains": ["todos"],
       "payload": {
-        "fields": { "type": "object", "required": true, "about": "cleaned, as cleanFields in src/store.js: title, notes, status, priority, due, project, tags, assignee, repeat, remindAt, dependsOn, startDate, estimateMinutes, waitingOn, links" },
+        "fields": { "type": "object", "required": true, "about": "cleaned, as cleanFields in src/store.js: title, notes, status, priority, due, project, tags, assignee, repeat, remindAt, dependsOn, startDate, estimateMinutes, waitingOn, links, key" },
         "subtasks": { "type": "array", "about": "titles" },
         "comment": { "type": "string" }
       }

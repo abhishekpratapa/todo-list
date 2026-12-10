@@ -85,7 +85,7 @@ struct LocalAPIServerTests {
         #expect(info.body.Str("device") == d.store.Device.ID)
         // Byte for byte, as Go's writeJSON writes it.
         let meta = await call(d, "GET", "/api/v1/meta")
-        #expect(String(decoding: meta.raw, as: UTF8.self) == #"{"api":{"version":1,"revision":10},"app":{"name":"todosd","version":"test"}}"# + "\n")
+        #expect(String(decoding: meta.raw, as: UTF8.self) == #"{"api":{"version":1,"revision":11},"app":{"name":"todosd","version":"test"}}"# + "\n")
         #expect(meta.header("Content-Type") == "application/json; charset=utf-8" && meta.header("Cache-Control") == "no-store")
         let none = await call(d, "GET", "/api/v1/nothing")
         #expect(String(decoding: none.raw, as: UTF8.self) == #"{"error":{"code":"not_found","message":"No such route: GET /api/v1/nothing"}}"# + "\n")
@@ -173,6 +173,34 @@ struct LocalAPIServerTests {
         a = await call(d, "POST", "/api/v1/sync/repair")
         #expect(a.status == 400 && a.code == "not_set_up")
         #expect(await call(d, "POST", "/api/v1/sync/off").body.Str("state") == "off")
+    }
+
+    @Test func keys() async throws {
+        let d = try LocalDevice()
+        var a = await call(d, "POST", "/api/v1/tasks", #"{"title":"Reply to Raguram","key":"  mail-1799, a  "}"#)
+        #expect(a.status == 201 && a.task.Str("key") == "mail-1799, a")
+        a = await call(d, "POST", "/api/v1/tasks", #"{"title":"No key"}"#)
+        #expect(a.status == 201 && !a.task.Has("key"))
+        // A key names one task.
+        a = await call(d, "POST", "/api/v1/tasks", #"{"title":"Again","key":"mail-1799, a"}"#)
+        #expect(a.status == 400 && a.message == #"#-1 "Reply to Raguram" already has the key "mail-1799, a". A key names one task."#)
+        a = await call(d, "PATCH", "/api/v1/tasks/~2", #"{"key":"mail-1799, a"}"#, ["If-Match": "*"])
+        #expect(a.status == 400)
+        a = await call(d, "PATCH", "/api/v1/tasks/~2", #"{"key":"line\nbreak"}"#, ["If-Match": "*"])
+        #expect(a.status == 400 && a.message == "A key must be one line of text, with no control characters.")
+
+        // Found by its key, whole: commas and all, not a prefix.
+        var list = await call(d, "GET", "/api/v1/tasks?key=mail-1799%2C%20a")
+        #expect(list.body.Arr("tasks").map { ($0 as? Obj).Int("id") } == [-1])
+        list = await call(d, "GET", "/api/v1/tasks?key=mail-1799")
+        #expect(list.body.Arr("tasks").isEmpty)
+        list = await call(d, "GET", "/api/v1/tasks?key=&sort=id")
+        #expect(list.body.Get("total") as? Double == 2)
+
+        // Cleared, it is null.
+        a = await call(d, "PATCH", "/api/v1/tasks/~1", #"{"key":""}"#, ["If-Match": "*"])
+        #expect(a.status == 200 && a.task.Has("key") && a.task.Get("key") == nil)
+        #expect((a.task.Arr("activity").last as? Obj).Str("text") == "cleared the key")
     }
 
     @Test func claudeSessionsAreCredited() async throws {

@@ -10,7 +10,12 @@
 // What came with API revision 8 (dependencies, start dates, estimates, waiting
 // and links) it keeps on its tasks and counts by the app's rules, but only a
 // test sets those fields (with Add or Touch): the commands that change them are
-// tested against the real server.
+// tested against the real server. POST /tasks takes links from revision 8 on,
+// for `todos add --link`.
+//
+// A task's key (revision 11) it keeps, refuses on a second task, finds with
+// ?key= and leaves off a repeating task's next occurrence, as the app does. A
+// key that is cleared is left out here; the app keeps it as null.
 package fakeserver
 
 import (
@@ -29,6 +34,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 
 	"todos/internal/query"
 )
@@ -76,6 +82,8 @@ type Task struct {
 	WaitingOn       *string  `json:"waitingOn"`
 	WaitingSince    *string  `json:"waitingSince"`
 	Links           []string `json:"links"`
+
+	Key *string `json:"key,omitempty"` // revision 11
 }
 
 // Request is one request the server received, kept for tests to look at.
@@ -427,6 +435,7 @@ func view(t *Task) query.Task {
 		Due: deref(t.Due), Project: deref(t.Project), Tags: t.Tags,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, CompletedAt: deref(t.CompletedAt),
 		DependsOn: t.DependsOn, StartDate: deref(t.StartDate), WaitingOn: deref(t.WaitingOn), WaitingSince: deref(t.WaitingSince),
+		Key: deref(t.Key),
 	}
 	for _, sub := range t.Subtasks {
 		q.Subtasks = append(q.Subtasks, sub.Title)
@@ -570,7 +579,34 @@ func oneOf(field string, v any, allowed ...string) (string, error) {
 	return "", refuse(400, "invalid", `Invalid %s "%v". Expected one of: %s`, field, v, strings.Join(allowed, ", "))
 }
 
-var editable = []string{"title", "notes", "status", "priority", "due", "project", "tags", "assignee", "repeat", "remindAt"}
+// editable is what a change may set, as an app at s.Revision takes it: links
+// from revision 8 on, and a task's key from 11.
+func (s *Server) editable() []string {
+	out := []string{"title", "notes", "status", "priority", "due", "project", "tags", "assignee", "repeat", "remindAt"}
+	if s.Revision >= 8 {
+		out = append(out, "links")
+	}
+	if s.Revision >= 11 {
+		out = append(out, "key")
+	}
+	return out
+}
+
+// cleanKey reads a task's key as the app does: trimmed, empty for none, one
+// line of at most 200 characters.
+func cleanKey(v any) (string, error) {
+	k := ""
+	if v != nil {
+		k = strings.TrimSpace(fmt.Sprint(v))
+	}
+	if len(utf16.Encode([]rune(k))) > 200 {
+		return "", refuse(400, "invalid", "A key can be at most 200 characters.")
+	}
+	if strings.IndexFunc(k, func(r rune) bool { return r <= 0x1f || r == 0x7f }) >= 0 {
+		return "", refuse(400, "invalid", "A key must be one line of text, with no control characters.")
+	}
+	return k, nil
+}
 
 func only(body map[string]any, allowed ...string) error {
 	var unknown []string
@@ -605,7 +641,22 @@ func (s *Server) apply(t *Task, body map[string]any) ([]string, error) {
 		}
 		return &v
 	}
-	for _, key := range editable {
+	// A key names one task. Checked before anything is changed, so a refused
+	// change changes nothing.
+	if v, ok := body["key"]; ok {
+		k, err := cleanKey(v)
+		if err != nil {
+			return nil, err
+		}
+		if k != "" && k != deref(t.Key) {
+			for _, other := range s.tasks {
+				if other != t && deref(other.Key) == k {
+					return nil, refuse(400, "invalid", `#%d "%s" already has the key "%s". A key names one task.`, other.ID, other.Title, k)
+				}
+			}
+		}
+	}
+	for _, key := range s.editable() {
 		v, ok := body[key]
 		if !ok {
 			continue
@@ -729,6 +780,33 @@ func (s *Server) apply(t *Task, body map[string]any) ([]string, error) {
 			if strings.Join(clean, ",") != strings.Join(t.Tags, ",") {
 				t.Tags = clean
 				changes = append(changes, "set tags")
+			}
+		case "links":
+			var list []any
+			if l, ok := v.([]any); ok {
+				list = l
+			} else if v != nil {
+				list = []any{v}
+			}
+			clean := []string{}
+			for _, x := range list {
+				if l := str(x); l != "" && !contains(clean, l) {
+					clean = append(clean, l)
+				}
+			}
+			if strings.Join(clean, "\n") != strings.Join(t.Links, "\n") {
+				t.Links = clean
+				changes = append(changes, "set links")
+			}
+		case "key":
+			k, _ := cleanKey(v) // checked above
+			if k != deref(t.Key) {
+				t.Key = optional(k)
+				if k != "" {
+					changes = append(changes, "set the key to "+k)
+				} else {
+					changes = append(changes, "cleared the key")
+				}
 			}
 		}
 	}
@@ -1130,7 +1208,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, local bool, path 
 		writeJSON(w, 200, list)
 
 	case path == "/tasks" && r.Method == "POST":
-		in, err := body(append(editable, "subtasks")...)
+		in, err := body(append(s.editable(), "subtasks")...)
 		if err != nil {
 			fail(err)
 			return
@@ -1211,7 +1289,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, local bool, path 
 		case "GET":
 			sendTask(200, t, nil)
 		case "PATCH":
-			in, err := body(append(editable, "rev")...)
+			in, err := body(append(s.editable(), "rev")...)
 			if err != nil {
 				fail(err)
 				return

@@ -225,3 +225,77 @@ func TestRemindersWhenSyncIsOff(t *testing.T) {
 		t.Fatal("not marked")
 	}
 }
+
+// A task's key (revision 11): set on create and PATCH, found again with
+// ?key=, one task's only, and not taken by a repeating task's next occurrence.
+func TestTaskKeys(t *testing.T) {
+	srv := newServer(t)
+	if a := call(t, srv, "GET", "/api/v1/info", ""); a.body["apiVersion"].(map[string]any)["revision"] != 11.0 {
+		t.Fatalf("revision: %+v", a.body)
+	}
+	a := call(t, srv, "POST", "/api/v1/tasks", `{"title":"Reply to Raguram","key":" mail-1799, re: offer "}`)
+	if a.status != 201 || a.task()["key"] != "mail-1799, re: offer" {
+		t.Fatalf("create: %d %+v", a.status, a.body)
+	}
+	plain := call(t, srv, "POST", "/api/v1/tasks", `{"title":"No key"}`)
+	if _, ok := plain.task()["key"]; ok {
+		t.Fatalf("a task without a key has none at all: %+v", plain.task())
+	}
+
+	find := func(q string) []any {
+		t.Helper()
+		l := call(t, srv, "GET", "/api/v1/tasks?"+q, "")
+		if l.status != 200 {
+			t.Fatalf("%s: %d %+v", q, l.status, l.body)
+		}
+		return l.body["tasks"].([]any)
+	}
+	if got := find("key=mail-1799%2C+re%3A+offer"); len(got) != 1 || got[0].(map[string]any)["title"] != "Reply to Raguram" {
+		t.Fatalf("by key: %+v", got)
+	}
+	if got := find("key=mail-1799"); len(got) != 0 {
+		t.Fatalf("a prefix is not the key: %+v", got)
+	}
+
+	// Done, it is found only with a status that takes done tasks, and still holds its key.
+	call(t, srv, "POST", "/api/v1/tasks/~1/complete", "")
+	if got := find("key=mail-1799%2C+re%3A+offer"); len(got) != 0 {
+		t.Fatalf("open only: %+v", got)
+	}
+	if got := find("status=all&key=mail-1799%2C+re%3A+offer"); len(got) != 1 {
+		t.Fatalf("status=all: %+v", got)
+	}
+	dup := call(t, srv, "POST", "/api/v1/tasks", `{"title":"Again","key":"mail-1799, re: offer"}`)
+	if dup.status != 400 || dup.body["error"].(map[string]any)["message"] != `#-1 "Reply to Raguram" already has the key "mail-1799, re: offer". A key names one task.` {
+		t.Fatalf("a second task with the key: %d %+v", dup.status, dup.body)
+	}
+	if a := call(t, srv, "PATCH", "/api/v1/tasks/~2", `{"key":"mail-1799, re: offer"}`, "If-Match", "*"); a.status != 400 {
+		t.Fatalf("set to a key another has: %d %+v", a.status, a.body)
+	}
+	if a := call(t, srv, "POST", "/api/v1/tasks", `{"title":"Bad","key":"two\nlines"}`); a.status != 400 {
+		t.Fatalf("a key on two lines: %d", a.status)
+	}
+
+	// The next occurrence of a repeating task doesn't take its key.
+	r := call(t, srv, "POST", "/api/v1/tasks", `{"title":"Water plants","due":"today","repeat":"weekly","key":"plants"}`)
+	if r.status != 201 {
+		t.Fatalf("repeating: %d %+v", r.status, r.body)
+	}
+	ref := r.task()["ref"].(string)
+	d := call(t, srv, "POST", "/api/v1/tasks/"+ref+"/complete", "")
+	next, _ := d.body["next"].(map[string]any)
+	if next == nil || next["title"] != "Water plants" {
+		t.Fatalf("next: %+v", d.body)
+	}
+	if _, ok := next["key"]; ok || d.task()["key"] != "plants" {
+		t.Fatalf("the key stays with the one done: %+v / %+v", d.task()["key"], next["key"])
+	}
+
+	// Cleared with "", and then free for another task.
+	if a := call(t, srv, "PATCH", "/api/v1/tasks/"+ref, `{"key":""}`, "If-Match", "*"); a.status != 200 || a.task()["key"] != nil {
+		t.Fatalf("clear: %d %+v", a.status, a.body)
+	}
+	if a := call(t, srv, "PATCH", "/api/v1/tasks/~2", `{"key":"plants"}`, "If-Match", "*"); a.status != 200 || a.task()["key"] != "plants" {
+		t.Fatalf("set: %d %+v", a.status, a.body)
+	}
+}

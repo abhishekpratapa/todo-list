@@ -30,6 +30,7 @@ extension TaskPatch {
             case .estimate: estimate = Clearable(task.estimateMinutes)
             case .waitingOn: waitingOn = Clearable(task.waitingOn)
             case .links: links = task.links
+            case .key: key = Clearable(task.key)
             }
         }
     }
@@ -54,6 +55,7 @@ extension TaskPatch {
             case .estimate: out.estimate = estimate
             case .waitingOn: out.waitingOn = waitingOn
             case .links: out.links = links
+            case .key: out.key = key
             }
         }
         return out
@@ -82,6 +84,7 @@ extension TaskPatch {
         if let v = other.estimate { out.estimate = v }
         if let v = other.waitingOn { out.waitingOn = v }
         if let v = other.links { out.links = v }
+        if let v = other.key { out.key = v }
         return out
     }
 }

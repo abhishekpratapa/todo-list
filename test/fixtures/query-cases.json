@@ -68,6 +68,12 @@
       { "id": 12, "title": "Clean brushes", "status": "done", "dependsOn": [1], "completedAt": "2026-10-13T09:00:00.000Z" },
       { "id": 13, "title": "Pay deposit", "due": "2026-10-16", "dependsOn": [1], "waitingOn": "Landlord", "waitingSince": "2026-10-15T09:00:00.000Z" },
       { "id": 14, "title": "Plan trip", "startDate": "2026-10-10" }
+    ],
+    "keys": [
+      { "id": 1, "title": "Reply to Raguram", "key": "mail-1799123456789012345", "tags": ["followup", "mail"] },
+      { "id": 2, "title": "Reply to Mom", "key": "imessage-iMessage;-;+1 555, 0100", "status": "done", "completedAt": "2026-10-15T09:00:00.000Z" },
+      { "id": 3, "title": "No key" },
+      { "id": 4, "title": "Cleared key", "key": null }
     ]
   },
   "cases": [
@@ -203,6 +209,11 @@
     { "name": "the new fields combine with the others", "tasks": "planning", "filter": { "status": "open", "ready": "true", "due": "today" }, "expect": [4] },
     { "name": "waiting and blocked by dependencies at once", "tasks": "planning", "filter": { "waiting": "true", "blockedByDeps": "true" }, "expect": [13] },
     { "name": "search covers what a task is waiting on", "tasks": "planning", "filter": { "q": "landlord" }, "expect": [13] },
+    { "name": "key: the task with that key, exactly", "tasks": "keys", "filter": { "key": "mail-1799123456789012345" }, "expect": [1] },
+    { "name": "key: a prefix is not the key", "tasks": "keys", "filter": { "key": "mail-1799" }, "expect": [] },
+    { "name": "key: one key, commas and spaces included, matched whole; done tasks too when the status allows", "tasks": "keys", "filter": { "key": " imessage-iMessage;-;+1 555, 0100 " }, "expect": [2] },
+    { "name": "key: the status still narrows", "tasks": "keys", "filter": { "status": "open", "key": "imessage-iMessage;-;+1 555, 0100" }, "expect": [] },
+    { "name": "key: blank narrows nothing", "tasks": "keys", "filter": { "key": "" }, "sort": "id", "expect": [1, 2, 3, 4] },
 
     { "name": "ready takes only true or false", "filter": { "ready": "maybe" }, "error": "filter" },
     { "name": "blockedByDeps takes only true or false", "filter": { "blockedByDeps": "1" }, "error": "filter" },

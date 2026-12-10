@@ -57,8 +57,10 @@ import {
 //      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info. Conflict copies:
 //      `conflicts` on a task, POST /tasks/{id}/conflicts and /tasks/{id}/conflicts/{n}. Deleted tasks:
 //      GET /tasks?deleted=true, POST /tasks/{id}/restore.
+//  11  The release after 1.11. A task's `key` (a name another program gives it, unique among tasks that aren't
+//      deleted) on create and PATCH, and GET /tasks?key= to find it.
 export const API_VERSION = 1;
-export const API_REVISION = 10;
+export const API_REVISION = 11;
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 // The oldest version of each kind of client that still works with this app. A
@@ -71,7 +73,7 @@ export const MIN_CLIENT_VERSIONS = { cli: '0.1.0', ios: '1.0', todosd: '0.1.0' }
 export const health = () => ({ status: 'ok', appVersion: APP_VERSION, apiVersion: { version: API_VERSION, revision: API_REVISION } });
 
 const EDITABLE = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt',
-  'dependsOn', 'startDate', 'estimate', 'estimateMinutes', 'waitingOn', 'links'];
+  'dependsOn', 'startDate', 'estimate', 'estimateMinutes', 'waitingOn', 'links', 'key'];
 const HABIT_EDITABLE = ['name', 'icon', 'color', 'dayStart', 'schedule', 'paused', 'archived'];
 const ASPIRATION_EDITABLE = ['title', 'note', 'bar'];
 const ATTEMPT_FIELDS = ['outcome', 'at', 'zone', 'date', 'place', 'conditions', 'tags', 'note'];
@@ -215,7 +217,7 @@ function wholeNumber(q, name, fallback, max) {
 
 // The filters and sort are query.js's, read as text. Each filter is left out
 // when it isn't given, except status, which is "open" unless it says otherwise.
-const FILTERS = ['priority', 'assignee', 'project', 'tag', 'tagMode', 'due', 'start', 'hasStart', 'ready', 'blockedByDeps', 'waiting', 'q'];
+const FILTERS = ['priority', 'assignee', 'project', 'tag', 'tagMode', 'due', 'start', 'hasStart', 'ready', 'blockedByDeps', 'waiting', 'q', 'key'];
 
 function listTasks(q) {
   // The deleted tasks, newest first, to restore one from (revision 10).

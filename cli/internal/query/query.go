@@ -47,6 +47,7 @@ type Task struct {
 	StartDate                         string   // YYYY-MM-DD, or empty
 	WaitingOn                         string   // someone or something outside the list, or empty
 	WaitingSince                      string   // ISO timestamp, or empty
+	Key                               string   // the name another program gave it, or empty
 }
 
 var (
@@ -384,10 +385,11 @@ type Filter struct {
 	Start                                    string // the start date, in due's forms; empty for any
 	HasStart, Ready, BlockedByDeps, Waiting  *bool
 	Words                                    []string
+	Key                                      string // the task's key, exactly; empty for any
 }
 
 // FilterFields are the fields of a filter, as GET /api/v1/tasks names them.
-var FilterFields = []string{"status", "priority", "assignee", "project", "tag", "tagMode", "due", "start", "hasStart", "ready", "blockedByDeps", "waiting", "q"}
+var FilterFields = []string{"status", "priority", "assignee", "project", "tag", "tagMode", "due", "start", "hasStart", "ready", "blockedByDeps", "waiting", "q", "key"}
 
 // NeedsIndex says whether the filter looks at other tasks: ready and
 // blockedByDeps do.
@@ -499,6 +501,10 @@ func ParseFilter(fields map[string]string) (Filter, error) {
 	if v, ok := given("q"); ok {
 		f.Words = strings.Fields(strings.ToLower(v))
 	}
+	// One key, trimmed and matched whole: not split at commas, as a key may hold them.
+	if v, ok := given("key"); ok {
+		f.Key = strings.TrimSpace(v)
+	}
 	return f, nil
 }
 
@@ -597,6 +603,7 @@ func (f Filter) Matches(t Task, today string, idx Index) bool {
 		(f.Start != "" && !dayMatches(t.StartDate, f.Start, today)) ||
 		!is(f.HasStart, t.StartDate != "") ||
 		!is(f.Waiting, t.WaitingOn != "") ||
+		(f.Key != "" && t.Key != f.Key) ||
 		(f.BlockedByDeps != nil && *f.BlockedByDeps != (len(idx.BlockedBy(t)) > 0)) ||
 		(f.Ready != nil && *f.Ready != idx.IsReady(t, today)) {
 		return false

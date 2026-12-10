@@ -27,6 +27,8 @@ public enum TaskField: String, Sendable, CaseIterable, Codable {
     case dependsOn, startDate
     case estimate = "estimateMinutes"
     case waitingOn, links
+    /// From API revision 11.
+    case key
 
     public var label: String {
         switch self {
@@ -45,6 +47,7 @@ public enum TaskField: String, Sendable, CaseIterable, Codable {
         case .estimate: "Estimate"
         case .waitingOn: "Waiting on"
         case .links: "Links"
+        case .key: "Key"
         }
     }
 }
@@ -68,12 +71,14 @@ public struct TaskPatch: Sendable, Equatable {
     public var waitingOn: Clearable<String>?
     /// The whole list of links; [] empties it.
     public var links: [String]?
+    public var key: Clearable<String>?
 
     public init(
         title: String? = nil, notes: String? = nil, status: TaskStatus? = nil, priority: TaskPriority? = nil,
         assignee: TaskAssignee? = nil, tags: [String]? = nil, due: Clearable<Day>? = nil, project: Clearable<String>? = nil,
         repeats: Clearable<TaskRepeat>? = nil, remindAt: Clearable<Date>? = nil, dependsOn: [Int]? = nil, startDate: Clearable<Day>? = nil,
-        estimate: Clearable<Int>? = nil, waitingOn: Clearable<String>? = nil, links: [String]? = nil
+        estimate: Clearable<Int>? = nil, waitingOn: Clearable<String>? = nil, links: [String]? = nil,
+        key: Clearable<String>? = nil
     ) {
         self.title = title
         self.notes = notes
@@ -90,6 +95,7 @@ public struct TaskPatch: Sendable, Equatable {
         self.estimate = estimate
         self.waitingOn = waitingOn
         self.links = links
+        self.key = key
     }
 
     /// The edits that turn `old` into `new`. Fields that are equal are left out.
@@ -109,6 +115,7 @@ public struct TaskPatch: Sendable, Equatable {
         if new.estimateMinutes != old.estimateMinutes { estimate = Clearable(new.estimateMinutes) }
         if new.waitingOn != old.waitingOn { waitingOn = Clearable(new.waitingOn) }
         if new.links != old.links { links = new.links }
+        if new.key != old.key { key = Clearable(new.key) }
     }
 
     public var fields: [TaskField] {
@@ -128,6 +135,7 @@ public struct TaskPatch: Sendable, Equatable {
         if estimate != nil { out.append(.estimate) }
         if waitingOn != nil { out.append(.waitingOn) }
         if links != nil { out.append(.links) }
+        if key != nil { out.append(.key) }
         return out
     }
 
@@ -156,6 +164,7 @@ public struct TaskPatch: Sendable, Equatable {
             t.waitingOn = waitingOn.value
         }
         if let links { t.links = links }
+        if let key { t.key = key.value }
         return t
     }
 }
@@ -188,6 +197,7 @@ extension TaskPatch: Codable {
         try Self.encode(estimate, .estimate, into: &c)
         try Self.encode(waitingOn, .waitingOn, into: &c)
         try c.encodeIfPresent(links, forKey: Keys(.links))
+        try Self.encode(key, .key, into: &c)
     }
 
     public init(from decoder: Decoder) throws {
@@ -207,6 +217,7 @@ extension TaskPatch: Codable {
         estimate = try Self.decode(Int.self, .estimate, from: c)
         waitingOn = try Self.decode(String.self, .waitingOn, from: c)
         links = try c.decodeIfPresent([String].self, forKey: Keys(.links))
+        key = try Self.decode(String.self, .key, from: c)
     }
 
     private static func encode<V: Encodable>(_ value: Clearable<V>?, _ field: TaskField, into c: inout KeyedEncodingContainer<Keys>) throws {

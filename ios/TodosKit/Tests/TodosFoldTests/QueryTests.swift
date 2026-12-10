@@ -16,7 +16,7 @@ private func fixtureTask(_ f: Obj) -> Query.Task {
                        Assignee: f.Str("assignee"), Due: f.Str("due"), Project: f.Str("project"), Tags: strs(f.Get("tags")),
                        CreatedAt: f.Str("createdAt"), UpdatedAt: f.Str("updatedAt"), CompletedAt: f.Str("completedAt"),
                        DependsOn: ints(f.Get("dependsOn")), StartDate: f.Str("startDate"), WaitingOn: f.Str("waitingOn"),
-                       WaitingSince: f.Str("waitingSince"))
+                       WaitingSince: f.Str("waitingSince"), Key: f.Str("key"))
     for s in f.Arr("subtasks") {
         t.Subtasks.append((s as? Obj).Str("title"))
     }

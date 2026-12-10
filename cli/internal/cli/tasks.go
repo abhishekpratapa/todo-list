@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -140,6 +141,10 @@ func (a *App) list(ctx context.Context, o api.ListOptions, limit int) error {
 	if feature := newInPlanning(o, sort); feature != "" && s.Info.APIVersion.Revision < api.PlanningRevision {
 		return &api.VersionError{AppTooOld: true, Feature: feature, Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.PlanningRevision)}
 	}
+	// An older app doesn't know the filter, and would list everything.
+	if o.Key != "" && s.Info.APIVersion.Revision < api.KeyRevision {
+		return &api.VersionError{AppTooOld: true, Feature: "lists by key (--key)", Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.KeyRevision)}
+	}
 	o.Limit = limit
 	found, err := s.Client.ListAll(ctx, o)
 	if err != nil {
@@ -251,7 +256,9 @@ func (a *App) taskCommands() []*cobra.Command {
 }
 
 func (a *App) addCmd() *cobra.Command {
-	return &cobra.Command{
+	var title, key, tags, notes, priority string
+	var links []string
+	cmd := &cobra.Command{
 		Use:   "add [line | -]",
 		Short: "Add a task from one line",
 		Long: "Add a task from one line, read exactly as the app's quick capture reads it:\n\n" +
@@ -261,10 +268,26 @@ func (a *App) addCmd() *cobra.Command {
 			"  !high !med !low   priority        #name   project\n" +
 			"  @name     tag (@claude or @me sets who has it)\n\n" +
 			"With no line, on a terminal, a short form opens instead. With \"-\", each line\n" +
-			"of standard input becomes a task.",
-		Example: "todos add \"Renew passport fri !high #personal\"\ntodos add Call the bank tomorrow 3pm\nprintf 'Buy milk\\nPost letter fri\\n' | todos add -",
+			"of standard input becomes a task.\n\n" +
+			"Fields can be given as flags too. --title is the title exactly as given, read\n" +
+			"for nothing (so \"#2\" or \"fri\" stay in it), and takes the place of the line.\n" +
+			"With a line, the line is read as above and the flags win over what it says.\n" +
+			"--key names the task so that another program can find it again (todos ls\n" +
+			"--key); no two tasks share one, and a second is refused. --link can be given\n" +
+			"more than once, and --notes - reads the notes from standard input.\n\n" +
+			"A task added with any of these flags is never saved for later: if Todos can't\n" +
+			"be reached, the command fails (exit 5). --key needs a Todos app that speaks\n" +
+			"API revision 11 or later.",
+		Example: "todos add \"Renew passport fri !high #personal\"\ntodos add Call the bank tomorrow 3pm\nprintf 'Buy milk\\nPost letter fri\\n' | todos add -\n" +
+			"todos add --title \"Reply to #2 by fri\" --tags mail --priority high\n" +
+			"todos add \"Reply to Raguram fri\" --key mail-1799123456789012345 --link https://example.com/thread",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
+			for _, name := range []string{"title", "key", "tags", "link", "notes", "priority"} {
+				if cmd.Flags().Changed(name) {
+					return a.addWithFields(cmd, args, title, key, tags, notes, priority, links)
+				}
+			}
 			var lines []string
 			switch {
 			case len(args) == 1 && args[0] == "-":
@@ -310,6 +333,118 @@ func (a *App) addCmd() *cobra.Command {
 			return a.sendOrSave(ctx, changes)
 		},
 	}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "the title, exactly as given (instead of a line)")
+	f.StringVar(&key, "key", "", "a name another program gives the task, to find it again; one task's only")
+	f.StringVar(&tags, "tags", "", "tags, separated by commas")
+	f.StringArrayVar(&links, "link", nil, "a URL or a path to a file (give it again for more)")
+	f.StringVar(&notes, "notes", "", "notes (Markdown); - reads standard input")
+	f.StringVar(&priority, "priority", "", "high, medium or low")
+	_ = cmd.RegisterFlagCompletionFunc("priority", fixed("high", "medium", "low"))
+	return cmd
+}
+
+// addWithFields adds one task from flags, and from a line if one is given: the
+// line is read by the app (POST /capture/preview), and the task is made with
+// one POST /tasks of what it read and the flags, the flags winning. It is never
+// saved for later: a key is checked where the task is made, and a refusal then
+// would come when no one is there to see it.
+func (a *App) addWithFields(cmd *cobra.Command, args []string, title, key, tags, notes, priority string, links []string) error {
+	ctx := cmd.Context()
+	flags := cmd.Flags()
+	line := strings.TrimSpace(strings.Join(args, " "))
+	switch {
+	case len(args) == 1 && args[0] == "-":
+		return usagef("with field flags, add makes one task: give its line or --title, not \"-\"")
+	case flags.Changed("title") && line != "":
+		return usagef("--title is the whole title: give it or a line, not both")
+	case flags.Changed("title") && strings.TrimSpace(title) == "":
+		return usagef("--title is empty")
+	case !flags.Changed("title") && line == "":
+		return usagef("nothing to add: give the task as a line, or its title with --title")
+	}
+	if flags.Changed("priority") {
+		p := strings.ToLower(strings.TrimSpace(priority))
+		if p != "high" && p != "medium" && p != "low" {
+			return usagef("--priority takes high, medium or low, not %q", priority)
+		}
+		priority = p
+	}
+	if flags.Changed("notes") && notes == "-" {
+		text, err := a.readAll()
+		if err != nil {
+			return err
+		}
+		notes = text
+	}
+	s, err := a.connect(ctx)
+	if err != nil {
+		return err
+	}
+	if flags.Changed("key") && s.Info.APIVersion.Revision < api.KeyRevision {
+		return &api.VersionError{AppTooOld: true, Feature: "keys (--key)", Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.KeyRevision)}
+	}
+	if flags.Changed("link") {
+		if err := needsPlanning(s, "links (--link)"); err != nil {
+			return err
+		}
+	}
+	a.p().Today = a.today(ctx, s)
+
+	fields := map[string]any{}
+	var read json.RawMessage
+	if line != "" {
+		parsed, err := s.Client.Preview(ctx, line)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(parsed.Title) == "" {
+			return usagef("%q has no title, only dates and markers", line)
+		}
+		for k, v := range parsed.Fields {
+			fields[k] = v
+		}
+		fields["title"] = parsed.Title
+		read, _ = json.Marshal(parsed)
+	}
+	for flag, set := range map[string]func(){
+		"title":    func() { fields["title"] = title },
+		"key":      func() { fields["key"] = key },
+		"notes":    func() { fields["notes"] = notes },
+		"priority": func() { fields["priority"] = priority },
+		"tags":     func() { fields["tags"] = commaList(tags) },
+		"link": func() {
+			list := []string{}
+			for _, l := range links {
+				if l = strings.TrimSpace(l); l != "" {
+					list = append(list, l)
+				}
+			}
+			fields["links"] = list
+		},
+	} {
+		if flags.Changed(flag) {
+			set()
+		}
+	}
+	res, err := s.Client.Create(ctx, fields)
+	if err != nil {
+		return err
+	}
+	// With --json, what a line added without flags prints: how the line was read too.
+	res.Parsed = read
+	return a.result("Added", res, false)
+}
+
+// commaList is text separated by commas, each part trimmed, the empty ones left out.
+func commaList(text string) []string {
+	list := []string{}
+	for _, part := range strings.Split(text, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			list = append(list, part)
+		}
+	}
+	return list
 }
 
 func (a *App) lsCmd() *cobra.Command {
@@ -339,7 +474,7 @@ func (a *App) lsCmd() *cobra.Command {
 			"{\"tasks\": [...], \"total\": n, \"summary\": {...}, \"version\": n}.",
 		Example: "todos ls --due week\ntodos ls --sort due,-priority\ntodos ls --status blocked,in_progress\ntodos ls --tag errand,bank --tag-mode all\n" +
 			"todos ls --ready --due week\ntodos ls --waiting --sort waiting\ntodos ls --start after:2026-11-01\n" +
-			"todos ls --project work,home --priority high\ntodos ls --json | jq -r '.tasks[].title'",
+			"todos ls --project work,home --priority high\ntodos ls --all --key mail-1799123456789012345\ntodos ls --json | jq -r '.tasks[].title'",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if all {
@@ -357,6 +492,9 @@ func (a *App) lsCmd() *cobra.Command {
 				if cmd.Flags().Changed(b.flag) {
 					*b.to = strconv.FormatBool(b.value)
 				}
+			}
+			if cmd.Flags().Changed("key") && strings.TrimSpace(o.Key) == "" {
+				return usagef("--key is empty: say which key")
 			}
 			return a.list(cmd.Context(), o, limit)
 		},
@@ -377,6 +515,7 @@ func (a *App) lsCmd() *cobra.Command {
 	f.BoolVar(&hasStart, "has-start", false, "only tasks with a start date (=false: only those without)")
 	f.StringVarP(&o.Query, "search", "s", "", "words that must all appear in the title, notes, project, tags, subtasks or what it waits on")
 	f.StringVar(&o.Sort, "sort", "", "keys to sort by, separated by commas, such as due,-priority (- reverses one)")
+	f.StringVar(&o.Key, "key", "", "only the task with this key, exactly (one key: commas are part of it)")
 	f.IntVarP(&limit, "limit", "n", 0, "show at most this many")
 	_ = cmd.RegisterFlagCompletionFunc("status", fixed("open", "all", "todo", "in_progress", "blocked", "done"))
 	_ = cmd.RegisterFlagCompletionFunc("priority", fixed("high", "medium", "low"))
@@ -609,7 +748,7 @@ func (a *App) blockCmd() *cobra.Command {
 func (a *App) editCmd() *cobra.Command {
 	var rf revFlags
 	var title, notes, due, priority, project, tags, assignee, repeat, remind, status string
-	var start, estimate, waitingOn, dependsOn string
+	var start, estimate, waitingOn, dependsOn, key string
 	var links []string
 	var editor bool
 	cmd := &cobra.Command{
@@ -629,9 +768,12 @@ func (a *App) editCmd() *cobra.Command {
 			"then. --estimate takes 15m, 1h30m, 0.5d (a day is 8 hours). --waiting-on names\n" +
 			"someone or something outside the list the task waits for. --depends-on replaces\n" +
 			"what it depends on (task numbers, separated by commas); `todos dep` adds or\n" +
-			"removes one. --link replaces its links, and can be given more than once.",
+			"removes one. --link replaces its links, and can be given more than once.\n\n" +
+			"--key names the task so that another program can find it again (todos ls\n" +
+			"--key); a key another task has is refused. It needs a Todos app that speaks\n" +
+			"API revision 11 or later.",
 		Example: "todos edit 12 --due fri --priority high\ntodos edit 12 --tags errand,bank --project personal\ntodos edit 12 --notes - < notes.md\n" +
-			"todos edit 12 --start mon --estimate 1h30m\ntodos edit 12 --waiting-on \"Raguram's reply\"\ntodos edit 12 --depends-on 9,10 --link https://example.com/spec",
+			"todos edit 12 --start mon --estimate 1h30m\ntodos edit 12 --waiting-on \"Raguram's reply\"\ntodos edit 12 --depends-on 9,10 --link https://example.com/spec\ntodos edit 12 --key mail-1799123456789012345",
 		Args:              exactly(1, "which task?"),
 		ValidArgsFunction: a.taskArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -646,6 +788,11 @@ func (a *App) editCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("remind") {
 				fields["remindAt"] = remind
+			}
+			// Revision 11. Empty clears it.
+			keyed := cmd.Flags().Changed("key")
+			if keyed {
+				fields["key"] = key
 			}
 			// What came with API revision 8. Empty clears each.
 			planning := false
@@ -713,10 +860,8 @@ func (a *App) editCmd() *cobra.Command {
 					return usagef("--editor and --notes both set the notes: use one")
 				}
 				return a.each(cmd.Context(), args, "Updated", func(s *Session, id int) (*api.TaskResult, error) {
-					if planning {
-						if err := needsPlanning(s, planningEdits); err != nil {
-							return nil, err
-						}
+					if err := needsEdits(s, planning, keyed); err != nil {
+						return nil, err
 					}
 					if len(fields) > 0 {
 						if _, err := patch(cmd.Context(), s.Client, id, fields, rf.rev, rf.force); err != nil {
@@ -730,10 +875,8 @@ func (a *App) editCmd() *cobra.Command {
 				return usagef("nothing to change: say what with flags such as --title, --due or --priority (see `todos edit --help`)")
 			}
 			return a.each(cmd.Context(), args, "Updated", func(s *Session, id int) (*api.TaskResult, error) {
-				if planning {
-					if err := needsPlanning(s, planningEdits); err != nil {
-						return nil, err
-					}
+				if err := needsEdits(s, planning, keyed); err != nil {
+					return nil, err
 				}
 				return patch(cmd.Context(), s.Client, id, fields, rf.rev, rf.force)
 			})
@@ -756,6 +899,7 @@ func (a *App) editCmd() *cobra.Command {
 	f.StringVar(&waitingOn, "waiting-on", "", "someone or something outside the list it waits for; \"\" clears it")
 	f.StringVar(&dependsOn, "depends-on", "", "task numbers it waits on, separated by commas, replacing the ones it has; \"\" clears them")
 	f.StringArrayVar(&links, "link", nil, "a URL or a path to a file, replacing its links (give it again for more); \"\" clears them")
+	f.StringVar(&key, "key", "", "a name another program gives the task, to find it again; \"\" clears it")
 	_ = cmd.RegisterFlagCompletionFunc("priority", fixed("high", "medium", "low"))
 	_ = cmd.RegisterFlagCompletionFunc("assignee", fixed("me", "claude"))
 	_ = cmd.RegisterFlagCompletionFunc("status", fixed("todo", "in_progress", "blocked", "done"))
@@ -893,6 +1037,20 @@ func (a *App) subCmd() *cobra.Command {
 
 // What `todos edit` changes that came with API revision 8, for the refusal an older app gets.
 const planningEdits = "start dates, estimates, waiting, dependencies and links (--start, --estimate, --waiting-on, --depends-on, --link)"
+
+// needsEdits refuses what `todos edit` is asked to change that the app is too
+// old for: what came with revision 8 (planning), or a key (revision 11).
+func needsEdits(s *Session, planning, keyed bool) error {
+	if planning {
+		if err := needsPlanning(s, planningEdits); err != nil {
+			return err
+		}
+	}
+	if keyed && s.Info.APIVersion.Revision < api.KeyRevision {
+		return &api.VersionError{AppTooOld: true, Feature: "keys (--key)", Have: strconv.Itoa(s.Info.APIVersion.Revision), Need: strconv.Itoa(api.KeyRevision)}
+	}
+	return nil
+}
 
 // needsPlanning refuses what came with API revision 8 when the app is older.
 func needsPlanning(s *Session, feature string) error {

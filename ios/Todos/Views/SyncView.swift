@@ -276,6 +276,7 @@ enum FieldText {
         case .estimate: return patch.estimate?.value.map(Estimate.format) ?? "No estimate"
         case .waitingOn: return patch.waitingOn?.value ?? "Not waiting"
         case .links: return patch.links.flatMap { $0.isEmpty ? nil : $0.joined(separator: "\n") } ?? "No links"
+        case .key: return patch.key?.value ?? "No key"
         }
     }
 }

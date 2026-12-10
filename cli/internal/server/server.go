@@ -28,7 +28,7 @@ import (
 )
 
 // APIRevision is the revision of API v1 this serves (src/api-v1.js, API_REVISION).
-const APIRevision = 10
+const APIRevision = 11
 
 // NumberWait is how long a new task waits for the hub to number it before
 // the answer goes back with a provisional number.
@@ -340,7 +340,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string) erro
 // ---------- tasks ----------
 
 var editable = []string{"title", "notes", "status", "priority", "due", "project", "tags", "assignee", "repeat", "remindAt",
-	"dependsOn", "startDate", "estimate", "estimateMinutes", "waitingOn", "links"}
+	"dependsOn", "startDate", "estimate", "estimateMinutes", "waitingOn", "links", "key"}
 
 func (s *Server) clock() fold.Clock { return fold.Clock{Now: s.Store.Now(), Loc: s.Store.Loc} }
 

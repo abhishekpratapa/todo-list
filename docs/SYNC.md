@@ -770,6 +770,7 @@ The Go `todosd` serves API v1 on `~/.todos/todos.sock`, the path the CLI already
 | Aspirations | `GET /aspirations`, `GET /aspirations/{id}`, `POST /aspirations`, `/preview`; `POST /aspirations/{id}/attempts`, `/undo`, `/promote`, `/revise`, `/graduate`, `/drop`; `DELETE /aspirations/{id}` |
 | Tuning and feedback | `GET /aspirations/tuning`; `POST /aspirations/tuning/settings`, `/reset`, `/undo`, `/proposals`; `GET`, `POST /aspirations/feedback`; `POST /aspirations/feedback/asks` |
 | New, revision 10 | `GET /sync/status`, `POST /sync` (sync now), `POST /sync/setup`, `GET`/`POST /sync/repair`, `POST /sync/off`, the conflict routes, `POST /tasks/{id}/restore`, `GET /tasks?deleted=true` |
+| New, revision 11 | a task's `key` (a name a program gives it, unique among tasks not deleted; set on `POST`, `PATCH`; `GET /tasks?key=`). Synced like any field; uniqueness is checked when the change is made, not when another device's change is applied |
 
 **It doesn't implement:**
 

@@ -156,7 +156,7 @@ On a paired profile, when the Mac can't be reached (asleep, offline, off the tai
 
 | Command | Saved |
 |---|---|
-| `todos add "<line>"`, `todos add -` | The line, read as of when you typed it: "tomorrow" is the day after you typed it, not the day after it arrives. |
+| `todos add "<line>"`, `todos add -` | The line, read as of when you typed it: "tomorrow" is the day after you typed it, not the day after it arrives. Not with [field flags](#fields-as-flags) such as `--key`: that fails (exit 5). |
 | `todos done <number>` | With its `-m` comment. |
 | `todos comment <number> <text>` | |
 | `todos sub add <number> <title>…` | |
@@ -272,8 +272,8 @@ A task is named by its number (`12` or `#12`) or by words from its title (`todos
 | Command | What it does |
 |---|---|
 | `todos` | The interactive board on a terminal; `todos ls` when piped. |
-| `todos add "<line>"` | Add a task from one line (see below). No line: a short form. `-`: one task per line of standard input. |
-| `todos ls` | List open tasks. `--status`, `--all`, `--tag`, `--tag-mode`, `--project`, `--priority`, `--assignee`, `--due`, `--start`, `--ready`, `--blocked-by-deps`, `--waiting`, `--has-start`, `--search`, `--sort`, `--limit`; see [Listing and sorting](#listing-and-sorting). |
+| `todos add "<line>"` | Add a task from one line (see below). No line: a short form. `-`: one task per line of standard input. `--title --key --tags --link --notes --priority` give fields as flags; see [Fields as flags](#fields-as-flags). |
+| `todos ls` | List open tasks. `--status`, `--all`, `--tag`, `--tag-mode`, `--project`, `--priority`, `--assignee`, `--due`, `--start`, `--ready`, `--blocked-by-deps`, `--waiting`, `--has-start`, `--search`, `--key`, `--sort`, `--limit`; see [Listing and sorting](#listing-and-sorting). |
 | `todos due` | What the Mac's menu bar shows: overdue, today, the next 7 days, no date. |
 | `todos today` | What needs doing today: what is ready and overdue, then ready and due today, each most important first; then what is waiting. The app's Today view. |
 | `todos show <task>` | Everything about one task, including whether it is ready, what it depends on, what depends on it, and its links. Notes are rendered on a terminal. |
@@ -281,7 +281,7 @@ A task is named by its number (`12` or `#12`) or by words from its title (`todos
 | `todos start <task>…` | Move to In progress. |
 | `todos block <task>…` | Move to Blocked. `-m "what it is waiting on"`. |
 | `todos reopen <task>…` | Move back to To do. |
-| `todos edit <task>` | `--title --notes --due --priority --project --tags --assignee --repeat --remind --status --start --estimate --waiting-on --depends-on --link`. `--notes -` reads standard input; `--editor` opens the notes in your editor; an empty value clears a field. See [Dependencies, start dates and waiting](#dependencies-start-dates-and-waiting). |
+| `todos edit <task>` | `--title --notes --due --priority --project --tags --assignee --repeat --remind --status --start --estimate --waiting-on --depends-on --link --key`. `--notes -` reads standard input; `--editor` opens the notes in your editor; an empty value clears a field. See [Dependencies, start dates and waiting](#dependencies-start-dates-and-waiting). |
 | `todos rm <task>` | Delete, after asking. `--yes` doesn't ask. |
 | `todos sub add <task> <title>…` | Add subtasks. Also `sub done`, `sub undo`, `sub rm <task> <subtask>…`, where a subtask is its number or words from its title. |
 | `todos dep add <task> <task>…` | Make the first task depend on the others. `todos dep rm` takes them away. |
@@ -322,6 +322,7 @@ Every command takes `--profile NAME`, `--json`, `--no-color` and `--no-input`. `
 | `--start` | the start date, in `--due`'s forms but `overdue` |
 | `--ready`, `--blocked-by-deps`, `--waiting`, `--has-start` | ready to work on; depends on a task that isn't done; waiting on someone or something; has a start date. Each takes `=false` for the opposite |
 | `--search`, `-s` | words that must all appear in the title, notes, project, tags, subtasks or what the task is waiting on |
+| `--key` | the task with this key, exactly (see [Fields as flags](#fields-as-flags)). One key, not split at commas: a key may hold them |
 | `--sort` | keys separated by commas, each reversed by a leading `-`: `default`, `status`, `priority` (high first), `due`, `start`, `waiting` (longest first), `created`, `updated`, `completed`, `title`, `project`, `id`. A task with nothing to sort by (no due date, say) comes last either way |
 
 ```bash
@@ -454,6 +455,32 @@ todos add "Renew passport fri !high #personal @errand"
 | `@name` | Tag (`@claude` and `@me` set who has it) |
 
 Dates, reminder times and repeats given to `todos edit` are read by the app too, so `--due fri` and `--remind "tomorrow 9am"` work. "Today" is today on the Mac.
+
+### Fields as flags
+
+`todos add` also takes fields as flags: `--title`, `--key`, `--tags a,b`, `--link` (more than once for more), `--notes` (`-` reads standard input) and `--priority high|medium|low`. `--title` is the title exactly as given, read for nothing, so `#2` and `fri` stay in it; it takes the place of the line. With a line, the app reads the line as above and the flags win over what it says. Either way the task is made in one go, and `--json` prints what it always has.
+
+```bash
+todos add --title "Reply to #2 by fri" --tags mail --priority high
+```
+
+```bash
+todos add "Reply to Raguram fri" --key mail-1799123456789012345 --link https://example.com/thread
+```
+
+A *key* is a name another program gives a task so that it can find it again: a mail watcher that makes a follow-up names it after the message, and the next time looks for it rather than making another. It is one line of at most 200 characters.
+
+```bash
+todos ls --all --key mail-1799123456789012345
+```
+
+```bash
+todos edit 12 --key ""
+```
+
+No two tasks share a key, done or not: adding a task with a key another has, or editing one to have it, is refused with the app's message (exit code 2), which names that task. A repeating task's next occurrence doesn't take its key. `--key ""` clears it.
+
+A task added with field flags is never saved for later: if the Mac can't be reached, the command fails (exit code 5). Keys need a Todos app that speaks API revision 11; with an older one, `--key` on `add`, `edit` and `ls` is refused with exit code 8, and the other flags work as before (`--link` needs revision 8).
 
 ### Starting Claude on a task
 

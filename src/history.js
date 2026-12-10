@@ -334,7 +334,7 @@ function appendFor(deviceId, drafts, aside = () => null) {
 // put whole, which only the hub may import) is refused safely: the file as it was
 // written is kept in sync/unread/ and named (setAside), and the file is written
 // again from the list. A raised nextId alone is bookkeeping, and is let go.
-const TASK_COPY = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt', 'startDate', 'estimateMinutes', 'waitingOn', 'links', 'dependsOn'];
+const TASK_COPY = ['title', 'notes', 'status', 'priority', 'due', 'project', 'tags', 'assignee', 'repeat', 'remindAt', 'startDate', 'estimateMinutes', 'waitingOn', 'links', 'dependsOn', 'key'];
 
 function onDevice(d) {
   if (d.k === 'import.task') {

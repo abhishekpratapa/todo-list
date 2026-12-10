@@ -54,6 +54,7 @@ type fixtureTask struct {
 	StartDate    *string `json:"startDate"`
 	WaitingOn    *string `json:"waitingOn"`
 	WaitingSince *string `json:"waitingSince"`
+	Key          *string `json:"key"`
 }
 
 func deref(p *string) string {
@@ -66,7 +67,7 @@ func deref(p *string) string {
 func (f fixtureTask) task() Task {
 	t := Task{ID: f.ID, Title: f.Title, Notes: f.Notes, Status: f.Status, Priority: f.Priority, Assignee: f.Assignee,
 		Due: deref(f.Due), Project: deref(f.Project), Tags: f.Tags, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, CompletedAt: deref(f.CompletedAt),
-		DependsOn: f.DependsOn, StartDate: deref(f.StartDate), WaitingOn: deref(f.WaitingOn), WaitingSince: deref(f.WaitingSince)}
+		DependsOn: f.DependsOn, StartDate: deref(f.StartDate), WaitingOn: deref(f.WaitingOn), WaitingSince: deref(f.WaitingSince), Key: deref(f.Key)}
 	for _, s := range f.Subtasks {
 		t.Subtasks = append(t.Subtasks, s.Title)
 	}

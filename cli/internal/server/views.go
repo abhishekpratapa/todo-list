@@ -62,6 +62,7 @@ func view(t *fold.Obj) query.Task {
 		Due: str(t.Get("due")), Project: str(t.Get("project")),
 		CreatedAt: str(t.Get("createdAt")), UpdatedAt: str(t.Get("updatedAt")), CompletedAt: str(t.Get("completedAt")),
 		StartDate: str(t.Get("startDate")), WaitingOn: str(t.Get("waitingOn")), WaitingSince: str(t.Get("waitingSince")),
+		Key: str(t.Get("key")),
 	}
 	for _, x := range t.Arr("tags") {
 		q.Tags = append(q.Tags, str(x))

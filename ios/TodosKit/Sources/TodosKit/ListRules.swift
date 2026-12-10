@@ -268,13 +268,15 @@ public struct ListFilter: Sendable, Hashable {
     /// Words that must all appear in the title, notes, project, tags, subtasks or what
     /// the task is waiting on.
     public var words: [String]
+    /// The task's key, exactly (one key: a key may hold commas); nil for any.
+    public var key: String?
 
     public static let dueValues = ["overdue", "today", "tomorrow", "week", "none", "any"]
     public static let startValues = ["today", "tomorrow", "week", "none", "any"]
 
     public init(statuses: Set<TaskStatus>? = nil, priorities: Set<TaskPriority>? = nil, assignees: Set<TaskAssignee>? = nil, projects: Set<String>? = nil,
                 tags: Set<String>? = nil, tagMode: TagMode = .any, due: String? = nil, start: String? = nil, hasStart: Bool? = nil,
-                ready: Bool? = nil, blockedByDeps: Bool? = nil, waiting: Bool? = nil, search: String = "") {
+                ready: Bool? = nil, blockedByDeps: Bool? = nil, waiting: Bool? = nil, search: String = "", key: String? = nil) {
         self.statuses = statuses
         self.priorities = priorities
         self.assignees = assignees
@@ -288,6 +290,7 @@ public struct ListFilter: Sendable, Hashable {
         self.blockedByDeps = blockedByDeps
         self.waiting = waiting
         words = search.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        self.key = key
     }
 
     /// Whether the filter looks at other tasks: ready and blockedByDeps do.
@@ -367,6 +370,10 @@ public struct ListFilter: Sendable, Hashable {
         if let text = given("q") {
             words = text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         }
+        if let text = given("key") {
+            let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.key = key.isEmpty ? nil : key
+        }
     }
 
     /// Whether `task` passes. `index` is the whole list, which `ready` and `blockedByDeps`
@@ -387,6 +394,7 @@ public struct ListFilter: Sendable, Hashable {
         if let waiting, waiting != (task.waitingOn != nil) { return false }
         if let blockedByDeps, let index, blockedByDeps != !index.blockedBy(task).isEmpty { return false }
         if let ready, let index, ready != index.isReady(task, today: today) { return false }
+        if let key, task.key != key { return false }
         guard !words.isEmpty else { return true }
         let haystack = ([task.title, task.notes, task.project ?? ""] + task.tags + task.subtasks.map(\.title) + [task.waitingOn ?? ""]).joined(separator: "\n").lowercased()
         return words.allSatisfy { haystack.contains($0) }

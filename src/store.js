@@ -379,6 +379,18 @@ function cleanLinks(v) {
   return list;
 }
 
+// A task's key: a name another program gives the task so that it can find it
+// again ("mail-1799…" for a mail follow-up). One line, at most 200 characters,
+// any text; empty clears it. No two tasks that aren't deleted share one (see
+// checkKey). Not the idempotency key of a request, which is kept on activity.
+function cleanKey(v) {
+  const s = cleanText(v);
+  if (!s) return null;
+  if (s.length > 200) throw new TodoError('A key can be at most 200 characters.');
+  if (/[\u0000-\u001f\u007f]/.test(s)) throw new TodoError('A key must be one line of text, with no control characters.');
+  return s;
+}
+
 // The value of whichever of two names for a field the input uses.
 const either = (input, a, b) => (a in input ? input[a] : input[b]);
 
@@ -409,7 +421,18 @@ export function cleanFields(input) {
   }
   if ('waitingOn' in input || 'waiting_on' in input) out.waitingOn = cleanText(either(input, 'waitingOn', 'waiting_on')).slice(0, 300) || null;
   if ('links' in input) out.links = cleanLinks(input.links);
+  if ('key' in input) out.key = cleanKey(input.key);
   return out;
+}
+
+// A key names one task: a change that would give a second task (not deleted,
+// done or not) a key another already has is refused. Only where the change is
+// made (live): two devices that each gave a key offline both keep it, and
+// GET /tasks?key= lists both.
+function checkKey(db, todo, key) {
+  if (!key) return;
+  const other = db.todos.find((t) => t !== todo && t.key === key);
+  if (other) throw new TodoError(`#${other.id} "${other.title}" already has the key "${key}". A key names one task.`);
 }
 
 // Whether a todo's dates make sense together.
@@ -593,6 +616,7 @@ defineKind('task.create', {
     if (ctx.live) {
       checkDependencies(db, todo, todo.dependsOn);
       checkDates(todo);
+      checkKey(db, todo, todo.key);
     } else {
       const notes = [];
       todo.dependsOn = dependenciesThatFit(db, todo, todo.dependsOn, notes);
@@ -615,6 +639,7 @@ function describeChange(key, from, to) {
     case 'repeat': return to ? `set to repeat ${REPEAT_LABELS[to]}` : 'stopped repeating';
     case 'remindAt': return to ? `set a reminder for ${localStamp(to)}` : 'cleared the reminder';
     case 'startDate': return to ? `set the start date to ${to}` : 'cleared the start date';
+    case 'key': return to ? `set the key to ${to}` : 'cleared the key';
     case 'estimateMinutes': return to ? `set the estimate to ${formatEstimate(to)}` : 'cleared the estimate';
     case 'waitingOn': return !to ? `stopped waiting on ${from}` : from ? `now waiting on ${to}` : `waiting on ${to}`;
     case 'links': {
@@ -728,6 +753,8 @@ function spawnNext(state, todo, ts, by, via) {
     completedAt: null,
     activity: [entry(ts, by, 'event', `created this task (repeats ${REPEAT_LABELS[todo.repeat]}, follows #${todo.id})`, via)],
   };
+  // A key names one task: the one completed keeps it.
+  delete next.key;
   db.todos.push(next);
   state.meta.nextOf[todo.id] = next.id;
   for (const f of ['title', 'notes']) {
@@ -806,6 +833,7 @@ defineKind('task.set', {
         if (f in fields) (p.base ??= {})[f] = state.meta.setBy[setByKey(todo.id, f)]?.uid ?? null;
       }
     }
+    if (ctx.live && 'key' in fields && fields.key !== todo.key) checkKey(db, todo, fields.key);
     for (const [field, value] of Object.entries(fields)) {
       if (same(todo[field], value)) continue;
       if (field === 'title' || field === 'notes') keepCopy(state, todo, field, p.base?.[field] ?? null, ctx);

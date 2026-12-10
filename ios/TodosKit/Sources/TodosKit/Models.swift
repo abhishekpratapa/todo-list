@@ -126,6 +126,9 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
     public var waitingSince: Date?
     /// URLs, and paths to files on the Mac.
     public var links: [String]
+    /// A name another program gave the task so it can find it again ("mail-1799…").
+    /// From API revision 11; nil when it has none.
+    public var key: String?
     /// How this iPhone names the task: "23", or "~4" while the Mac hasn't numbered it
     /// (`id` is then -4). From API revision 10, on a device only.
     public var ref: String?
@@ -141,7 +144,7 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         case id, rev, title, notes, status, priority, due, project, tags, assignee, subtasks
         case repeats = "repeat"
         case remindAt, remindedAt, createdBy, createdAt, updatedAt, completedAt, activity, comments
-        case dependsOn, startDate, estimateMinutes, waitingOn, waitingSince, links
+        case dependsOn, startDate, estimateMinutes, waitingOn, waitingSince, links, key
         case ref, was, conflicts, copies
     }
 
@@ -160,7 +163,7 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         repeats: TaskRepeat? = nil, remindAt: Date? = nil, remindedAt: Date? = nil, createdBy: String = "me",
         createdAt: Date = Date(timeIntervalSince1970: 0), updatedAt: Date = Date(timeIntervalSince1970: 0), completedAt: Date? = nil,
         activity: [ActivityEntry]? = nil, comments: Int? = nil, dependsOn: [Int] = [], startDate: Day? = nil, estimateMinutes: Int? = nil,
-        waitingOn: String? = nil, waitingSince: Date? = nil, links: [String] = []
+        waitingOn: String? = nil, waitingSince: Date? = nil, links: [String] = [], key: String? = nil
     ) {
         self.id = id
         self.rev = rev
@@ -188,6 +191,7 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         self.waitingOn = waitingOn
         self.waitingSince = waitingSince
         self.links = links
+        self.key = key
         ref = nil
         was = nil
         conflicts = []
@@ -224,6 +228,7 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         waitingOn = try c.decodeIfPresent(String.self, forKey: .waitingOn)
         waitingSince = try c.decodeIfPresent(Date.self, forKey: .waitingSince)
         links = try c.decodeIfPresent([String].self, forKey: .links) ?? []
+        key = try c.decodeIfPresent(String.self, forKey: .key)
         ref = try c.decodeIfPresent(String.self, forKey: .ref)
         was = try c.decodeIfPresent(String.self, forKey: .was)
         conflicts = try c.decodeIfPresent([ConflictCopy].self, forKey: .conflicts) ?? []
@@ -260,6 +265,7 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(waitingOn, forKey: .waitingOn)
         try c.encodeIfPresent(waitingSince, forKey: .waitingSince)
         try c.encode(links, forKey: .links)
+        try c.encodeIfPresent(key, forKey: .key)
         try c.encodeIfPresent(ref, forKey: .ref)
         try c.encodeIfPresent(was, forKey: .was)
         if !conflicts.isEmpty { try c.encode(conflicts, forKey: .conflicts) }

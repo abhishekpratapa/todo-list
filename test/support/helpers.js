@@ -185,8 +185,9 @@ const PLANNING = { dependsOn: [], startDate: null, estimateMinutes: null, waitin
 const WORKED_OUT = { blockedBy: [], dependents: [], scheduled: false };
 const NEW_COUNTS = ['ready', 'blocked_by_deps', 'waiting'];
 export function withoutPlanning(value) {
-  // A refused unknown field names the fields that are allowed, which now include these.
-  if (typeof value === 'string' && value.startsWith('Unknown field')) return value.replace(', dependsOn, startDate, estimate, estimateMinutes, waitingOn, links', '');
+  // A refused unknown field names the fields that are allowed, which now include
+  // these, and a task's key (revision 11).
+  if (typeof value === 'string' && value.startsWith('Unknown field')) return value.replace(', dependsOn, startDate, estimate, estimateMinutes, waitingOn, links', '').replace(', key,', ',');
   if (Array.isArray(value)) return value.map(withoutPlanning);
   if (!value || typeof value !== 'object') return value;
   const out = { ...value };

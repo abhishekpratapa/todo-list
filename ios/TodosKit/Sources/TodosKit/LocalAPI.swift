@@ -38,7 +38,7 @@ import TodosFold
 
 public final class LocalAPI: @unchecked Sendable {
     /// APIRevision is the revision of API v1 this serves (src/api-v1.js, API_REVISION).
-    public static let APIRevision = 10
+    public static let APIRevision = 11
 
     /// NumberWait is how long a new task waits for the hub to number it before
     /// the answer goes back with a provisional number, in seconds.
@@ -473,7 +473,7 @@ extension LocalAPI {
 // ---------- tasks ----------
 
 let editable = ["title", "notes", "status", "priority", "due", "project", "tags", "assignee", "repeat", "remindAt",
-                "dependsOn", "startDate", "estimate", "estimateMinutes", "waitingOn", "links"]
+                "dependsOn", "startDate", "estimate", "estimateMinutes", "waitingOn", "links", "key"]
 
 /// taskNumber reads a task's number from a path: 23, ~4 or -4.
 func taskNumber(_ raw: String) -> (Int, Bool) {

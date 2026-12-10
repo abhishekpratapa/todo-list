@@ -49,6 +49,28 @@ struct ModelTests {
         #expect(task.due == nil && task.repeats == nil && task.project == nil)
     }
 
+    @Test("a task's key is read when it has one, and nil when it is null or missing; it is written back")
+    func decodesKey() throws {
+        func task(_ key: String) throws -> TodoTask {
+            let json = #"{"id":1,"title":"T","notes":"","status":"todo","priority":"medium","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"repeat":null,"remindAt":null,"remindedAt":null,"rev":1,"createdBy":"me","createdAt":"2026-10-05T14:58:12.345Z","updatedAt":"2026-10-05T14:58:12.345Z","completedAt":null"# + key + "}"
+            return try HubJSON.decoder().decode(TodoTask.self, from: Data(json.utf8))
+        }
+        let keyed = try task(#","key":"mail-1799123456789012345""#)
+        #expect(keyed.key == "mail-1799123456789012345")
+        #expect(try task(#","key":null"#).key == nil)
+        #expect(try task("").key == nil)
+        // Kept on a round trip, as a list kept on disk is.
+        let back = try HubJSON.decoder().decode(TodoTask.self, from: HubJSON.encoder().encode(keyed))
+        #expect(back.key == "mail-1799123456789012345")
+        // An edit carries it: null clears it.
+        var cleared = keyed
+        cleared.key = nil
+        let patch = TaskPatch(from: keyed, to: cleared)
+        let body = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
+        #expect(patch.fields == [.key] && body == #"{"key":null}"#)
+        #expect(patch.applied(to: keyed).key == nil)
+    }
+
     @Test("activity says who did it and from where")
     func activityAuthor() {
         let activity = Sample.task.activity!

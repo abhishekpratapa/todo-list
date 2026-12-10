@@ -304,7 +304,7 @@
           "Session"
         ],
         "summary": "What does this server speak?",
-        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`. Revision 8 (Todos 1.9) added dependencies, start dates, estimates, waiting and links: the fields on every task and what is worked out from them, `/tasks/{id}/dependencies`, the filters `ready`, `blockedByDeps`, `waiting`, `hasStart` and `start`, the sort keys `start` and `waiting`, `unblocked` when a task is completed, and the `waiting` and `held` groups in `GET /today`. Revision 9 (Todos 1.10) added aspirations: everything under `/aspirations`, and the `aspirations` live update. Revision 10 (Todos 1.11) added sync, conflict copies and deleted tasks.",
+        "description": "For checking compatibility before relying on anything else. Within version 1 things are only ever added, and each addition raises `revision`, so a client needs \"version 1, revision N or later\". Todos 1.4 has no `/meta`: a 404 here means revision 1.\n\nRevision 2 (Todos 1.5) added this endpoint and `version` in `GET /tasks`. Revision 3 (Todos 1.6) added the `Idempotency-Key` header on every change, and `at` on `/capture` and `/capture/preview`. Revision 4 added `GET /info` and the local socket. Revision 5 added habits. Revision 6 (Todos 1.7) added the `X-Todos-Claude-Session` header on every change. Revision 7 (Todos 1.8) added `sort`, lists of projects and tags, `tagMode`, and due `tomorrow`, `before:` and `after:` on `GET /tasks`, and `GET /today`. Revision 8 (Todos 1.9) added dependencies, start dates, estimates, waiting and links: the fields on every task and what is worked out from them, `/tasks/{id}/dependencies`, the filters `ready`, `blockedByDeps`, `waiting`, `hasStart` and `start`, the sort keys `start` and `waiting`, `unblocked` when a task is completed, and the `waiting` and `held` groups in `GET /today`. Revision 9 (Todos 1.10) added aspirations: everything under `/aspirations`, and the `aspirations` live update. Revision 10 (Todos 1.11) added sync, conflict copies and deleted tasks. Revision 11 added a task's `key` and `GET /tasks?key=`.",
         "responses": {
           "200": {
             "description": "The API version and revision, and the app that is serving it.",
@@ -641,6 +641,14 @@
             "description": "Words that must all appear in the title, notes, project, tags, subtasks or what the task is waiting on (that last since revision 8)."
           },
           {
+            "name": "key",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the task with this key, exactly (revision 11). Give `status=all` to find it done as well. Two devices that each gave the same key offline make two tasks with it: both are listed."
+          },
+          {
             "name": "sort",
             "in": "query",
             "schema": {
@@ -859,6 +867,14 @@
                     ],
                     "minimum": 1,
                     "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+                  },
+                  "key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "description": "A name another program gives the task so that it can find it again, such as \"mail-1799123456789012345\" for a mail follow-up. One line, at most 200 characters, any text; \"\" or null clears it. No two tasks that aren't deleted (done or not) share a key: a change that would is refused (400). Find a task by its key with `GET /tasks?key=`. A repeating task's next occurrence doesn't take it. Added in revision 11."
                   },
                   "waitingOn": {
                     "type": [
@@ -1208,6 +1224,14 @@
                     ],
                     "minimum": 1,
                     "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+                  },
+                  "key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "description": "A name another program gives the task so that it can find it again, such as \"mail-1799123456789012345\" for a mail follow-up. One line, at most 200 characters, any text; \"\" or null clears it. No two tasks that aren't deleted (done or not) share a key: a change that would is refused (400). Find a task by its key with `GET /tasks?key=`. A repeating task's next occurrence doesn't take it. Added in revision 11."
                   },
                   "waitingOn": {
                     "type": [
@@ -8162,6 +8186,10 @@
             ],
             "minimum": 1,
             "description": "How long the task should take, in minutes. Set it with `estimate` (\"1h30m\") or with this field (a whole number). Shown as days of 8 hours, hours and minutes, e.g. 1d4h. Added in revision 8."
+          },
+          "key": {
+            "type": "string",
+            "description": "The task's key, when it has one (see the field on create). Left out when it was never set; null once cleared. Added in revision 11."
           },
           "waitingOn": {
             "type": [

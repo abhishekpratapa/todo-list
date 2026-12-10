@@ -423,6 +423,25 @@ func cleanLinks(v any) ([]any, error) {
 	return out, nil
 }
 
+// cleanKey reads a task's key: a name another program gives the task so that it
+// can find it again ("mail-1799…" for a mail follow-up). One line, at most 200
+// characters (UTF-16 units, as JavaScript counts), any text; empty clears it. No
+// two tasks that aren't deleted share one (see checkKey). Not the idempotency key
+// of a request, which is kept on activity.
+func cleanKey(v any) (any, error) {
+	s := cleanText(v)
+	if s == "" {
+		return nil, nil
+	}
+	if len(utf16.Encode([]rune(s))) > 200 {
+		return nil, &TodoError{"A key can be at most 200 characters."}
+	}
+	if strings.IndexFunc(s, func(r rune) bool { return r <= 0x1f || r == 0x7f }) >= 0 {
+		return nil, &TodoError{"A key must be one line of text, with no control characters."}
+	}
+	return s, nil
+}
+
 func either(in *Obj, a, b string) any {
 	if in.Has(a) {
 		return in.Get(a)
@@ -535,6 +554,13 @@ func CleanFields(in *Obj, c Clock) (*Obj, error) {
 			return nil, err
 		}
 		out.Set("links", v)
+	}
+	if in.Has("key") {
+		v, err := cleanKey(in.Get("key"))
+		if err != nil {
+			return nil, err
+		}
+		out.Set("key", v)
 	}
 	return out, nil
 }

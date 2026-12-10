@@ -44,15 +44,17 @@ public enum Query {
         public var StartDate: String // YYYY-MM-DD, or empty
         public var WaitingOn: String // someone or something outside the list, or empty
         public var WaitingSince: String // ISO timestamp, or empty
+        public var Key: String // the name another program gave it, or empty
 
         public init(ID: Int = 0, Title: String = "", Notes: String = "", Status: String = "", Priority: String = "", Assignee: String = "",
                     Due: String = "", Project: String = "", Tags: [String] = [], Subtasks: [String] = [],
                     CreatedAt: String = "", UpdatedAt: String = "", CompletedAt: String = "", DependsOn: [Int] = [],
-                    StartDate: String = "", WaitingOn: String = "", WaitingSince: String = "") {
+                    StartDate: String = "", WaitingOn: String = "", WaitingSince: String = "", Key: String = "") {
             self.ID = ID; self.Title = Title; self.Notes = Notes; self.Status = Status; self.Priority = Priority; self.Assignee = Assignee
             self.Due = Due; self.Project = Project; self.Tags = Tags; self.Subtasks = Subtasks
             self.CreatedAt = CreatedAt; self.UpdatedAt = UpdatedAt; self.CompletedAt = CompletedAt; self.DependsOn = DependsOn
             self.StartDate = StartDate; self.WaitingOn = WaitingOn; self.WaitingSince = WaitingSince
+            self.Key = Key
         }
     }
 
@@ -338,13 +340,15 @@ public enum Query {
         public var Start: String = "" // the start date, in due's forms; empty for any
         public var HasStart: Bool?, Ready: Bool?, BlockedByDeps: Bool?, Waiting: Bool?
         public var Words: [String] = []
+        public var Key: String = "" // the task's key, exactly; empty for any
 
         public init(Status: [String]? = nil, Priority: [String]? = nil, Assignee: [String]? = nil, Project: [String]? = nil, Tag: [String]? = nil,
                     TagMode: String = "", Due: String = "", Start: String = "",
-                    HasStart: Bool? = nil, Ready: Bool? = nil, BlockedByDeps: Bool? = nil, Waiting: Bool? = nil, Words: [String] = []) {
+                    HasStart: Bool? = nil, Ready: Bool? = nil, BlockedByDeps: Bool? = nil, Waiting: Bool? = nil, Words: [String] = [], Key: String = "") {
             self.Status = Status; self.Priority = Priority; self.Assignee = Assignee; self.Project = Project; self.Tag = Tag
             self.TagMode = TagMode; self.Due = Due; self.Start = Start
             self.HasStart = HasStart; self.Ready = Ready; self.BlockedByDeps = BlockedByDeps; self.Waiting = Waiting; self.Words = Words
+            self.Key = Key
         }
 
         /// NeedsIndex says whether the filter looks at other tasks: ready and
@@ -389,7 +393,8 @@ public enum Query {
                 !`is`(HasStart, t.StartDate != "") ||
                 !`is`(Waiting, t.WaitingOn != "") ||
                 (BlockedByDeps != nil && BlockedByDeps! != (index.BlockedBy(t).count > 0)) ||
-                (Ready != nil && Ready! != index.IsReady(t, today)) {
+                (Ready != nil && Ready! != index.IsReady(t, today)) ||
+                (Key != "" && t.Key != Key) {
                 return false
             }
             if Words.count > 0 {
@@ -405,7 +410,7 @@ public enum Query {
     }
 
     /// FilterFields are the fields of a filter, as GET /api/v1/tasks names them.
-    public static let FilterFields = ["status", "priority", "assignee", "project", "tag", "tagMode", "due", "start", "hasStart", "ready", "blockedByDeps", "waiting", "q"]
+    public static let FilterFields = ["status", "priority", "assignee", "project", "tag", "tagMode", "due", "start", "hasStart", "ready", "blockedByDeps", "waiting", "q", "key"]
 
     /// strings.CutPrefix.
     static func cutPrefix(_ s: String, _ prefix: String) -> (String, Bool) {
@@ -509,6 +514,10 @@ public enum Query {
         }
         if case let (v, true) = given("q") {
             f.Words = Fields(ToLower(v))
+        }
+        // One key, exactly: a key may hold commas, so it isn't split.
+        if case let (v, true) = given("key") {
+            f.Key = TrimSpace(v)
         }
         return f
     }

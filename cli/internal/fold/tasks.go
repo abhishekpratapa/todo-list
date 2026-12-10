@@ -347,6 +347,11 @@ func describeChange(key string, from, to any, loc *time.Location) string {
 			return "set the start date to " + s
 		}
 		return "cleared the start date"
+	case "key":
+		if s, ok := stringOrNull(to); ok && s != "" {
+			return "set the key to " + s
+		}
+		return "cleared the key"
 	case "estimateMinutes":
 		if n, ok := intOf(to); ok && n != 0 {
 			return "set the estimate to " + query.FormatEstimate(n)
@@ -539,6 +544,9 @@ func applyCreate(state *Obj, p *Obj, c *Ctx) (any, error) {
 		if err := checkDates(todo); err != nil {
 			return nil, err
 		}
+		if err := checkKey(state, todo, todo.Get("key")); err != nil {
+			return nil, err
+		}
 	} else {
 		var notes []string
 		todo.Set("dependsOn", intList(dependenciesThatFit(state, todo, ints(todo.Get("dependsOn")), &notes)))
@@ -556,6 +564,23 @@ func applyCreate(state *Obj, p *Obj, c *Ctx) (any, error) {
 		}
 	}
 	return todo, nil
+}
+
+// checkKey: a key names one task, so a change that would give a second task
+// (not deleted, done or not) a key another already has is refused. Only where
+// the change is made (live): two devices that each gave a key offline both keep
+// it, and GET /tasks?key= lists both.
+func checkKey(state *Obj, todo *Obj, key any) error {
+	k, _ := key.(string)
+	if k == "" {
+		return nil
+	}
+	for _, x := range taskList(state) {
+		if t, ok := x.(*Obj); ok && t != todo && t.Get("key") == k {
+			return &TodoError{fmt.Sprintf(`#%d "%s" already has the key "%s". A key names one task.`, t.Int("id"), t.Str("title"), k)}
+		}
+	}
+	return nil
 }
 
 func checkDates(todo *Obj) error {
@@ -708,9 +733,16 @@ func applySet(state *Obj, p *Obj, c *Ctx) (any, error) {
 			}
 		}
 	}
+	if c.Live && fields.Has("key") && fields.Get("key") != todo.Get("key") {
+		if err := checkKey(state, todo, fields.Get("key")); err != nil {
+			return nil, err
+		}
+	}
 	for _, field := range fields.Keys() {
 		value := fields.Get(field)
-		if Same(todo.Get(field), value) {
+		// A field the task doesn't have at all (a key never set) is not the same
+		// as one that is null, as JSON.stringify(undefined) isn't "null".
+		if todo.Has(field) && Same(todo.Get(field), value) {
 			continue
 		}
 		if field == "title" || field == "notes" {
@@ -1115,6 +1147,8 @@ func spawnNext(state *Obj, todo *Obj, ts string, c *Ctx) (*Obj, error) {
 	next.Set("updatedAt", ts)
 	next.Set("completedAt", nil)
 	next.Set("activity", []any{entry(ts, c.By, "event", fmt.Sprintf("created this task (repeats %s, follows #%d)", RepeatLabels[repeat], todo.Int("id")), c.Via, "")})
+	// A key names one task: the one completed keeps it.
+	next.Delete("key")
 	push(db, "todos", next)
 	meta := state.Obj("meta")
 	meta.Obj("nextOf").Set(strconv.Itoa(todo.Int("id")), float64(id))

@@ -88,6 +88,10 @@ type Task struct {
 	Copies    int            `json:"copies,omitempty"`
 	Conflicts []ConflictCopy `json:"conflicts,omitempty"`
 
+	// Revision 11. The name another program gave the task to find it again
+	// (unique among tasks that aren't deleted), or empty.
+	Key string `json:"key,omitempty"`
+
 	Raw json.RawMessage `json:"-"`
 }
 
@@ -133,7 +137,7 @@ func (t Task) AsQuery() query.Task {
 	q := query.Task{
 		ID: t.ID, Title: t.Title, Notes: t.Notes, Status: t.Status, Priority: t.Priority, Assignee: t.Assignee,
 		Due: t.Due, Project: t.Project, Tags: t.Tags, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, CompletedAt: t.CompletedAt,
-		DependsOn: t.DependsOn, StartDate: t.StartDate, WaitingOn: t.WaitingOn, WaitingSince: t.WaitingSince,
+		DependsOn: t.DependsOn, StartDate: t.StartDate, WaitingOn: t.WaitingOn, WaitingSince: t.WaitingSince, Key: t.Key,
 	}
 	for _, sub := range t.Subtasks {
 		q.Subtasks = append(q.Subtasks, sub.Title)
@@ -271,6 +275,10 @@ type Info struct {
 // tasks and restoring them, and on a device the sync routes.
 const SyncRevision = 10
 
+// KeyRevision is the API revision that added a task's key: set on create and
+// PATCH, and GET /tasks?key= to find the task again.
+const KeyRevision = 11
+
 // Ref is how a task is named: "23", or "~4" for one this device made that the
 // hub hasn't numbered yet (the API sends it as -4).
 func Ref(id int) string {
@@ -364,4 +372,6 @@ type ListOptions struct {
 	// Revision 8. The true-or-false ones are "true", "false" or empty.
 	Start                                   string
 	HasStart, Ready, BlockedByDeps, Waiting string
+	// Revision 11. The task's key, matched whole.
+	Key string
 }

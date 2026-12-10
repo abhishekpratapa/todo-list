@@ -1,0 +1,36 @@
+{
+  "hash": "99d480d76e44ee36efb8cb93fa75c8ad900a276850bda68b92535fa1ce3bd4ba",
+  "about": "A task's key (revision 11): set when the task is made, changed and cleared on other devices, the later change winning; a repeating task's next occurrence doesn't take its key; and two devices that each gave the same key offline both keep it, since a key is checked only where a change is made.",
+  "expect": {
+    "tasks": [
+      { "id": 1, "title": "Reply to Raguram: Re: offer letter", "key": null, "tags": ["followup", "mail"], "rev": 3 },
+      { "id": 2, "title": "Water plants", "status": "done", "key": "plants", "rev": 2 },
+      { "id": 3, "title": "Follow up, from the laptop", "key": "mail-42", "rev": 1 },
+      { "id": 4, "title": "Water plants", "status": "todo", "due": "2026-12-08", "rev": 1 },
+      { "id": 5, "title": "Follow up, from the hub", "key": "mail-42", "rev": 1 }
+    ],
+    "activity": [
+      { "id": 1, "activity": [ { "text": "created this task" }, { "text": "set the key to mail-1799b" }, { "text": "cleared the key" } ] }
+    ],
+    "state": { "todos.nextId": 6 }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Reply to Raguram: Re: offer letter","tags":["followup","mail"],"key":"mail-1799"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796148060000,"c":0,"at":"2026-12-01T18:01:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Water plants","due":"2026-12-01","repeat":"weekly","key":"plants"},"num":{"task":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796155200000,"c":0,"at":"2026-12-01T20:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:3":{"task":3},"iph-thr3:2":{"task":4}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796155260000,"c":0,"at":"2026-12-01T20:01:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Follow up, from the hub","key":"mail-42"},"num":{"task":5}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796149800000,"c":0,"at":"2026-12-01T18:30:00.000Z","z":"America/New_York","k":"task.set","p":{"task":1,"fields":{"key":"mail-1799b"}}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796150400000,"c":0,"at":"2026-12-01T18:40:00.000Z","z":"America/New_York","k":"task.create","p":{"fields":{"title":"Follow up, from the laptop","key":"mail-42"},"prov":1}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"Europe/London","k":"task.set","p":{"task":2,"fields":{"status":"done"},"prov":1}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796153400000,"c":0,"at":"2026-12-01T19:30:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"key":null}}}
+    ]
+  }
+}

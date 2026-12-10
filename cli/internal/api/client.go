@@ -441,6 +441,7 @@ func (o ListOptions) values() url.Values {
 	set("ready", o.Ready)
 	set("blockedByDeps", o.BlockedByDeps)
 	set("waiting", o.Waiting)
+	set("key", o.Key)
 	if o.Project != nil {
 		q.Set("project", *o.Project)
 	}

@@ -46,7 +46,8 @@ func view(_ t: Obj) -> Query.Task {
         Status: str(t.Get("status")), Priority: str(t.Get("priority")), Assignee: str(t.Get("assignee")),
         Due: str(t.Get("due")), Project: str(t.Get("project")),
         CreatedAt: str(t.Get("createdAt")), UpdatedAt: str(t.Get("updatedAt")), CompletedAt: str(t.Get("completedAt")),
-        StartDate: str(t.Get("startDate")), WaitingOn: str(t.Get("waitingOn")), WaitingSince: str(t.Get("waitingSince"))
+        StartDate: str(t.Get("startDate")), WaitingOn: str(t.Get("waitingOn")), WaitingSince: str(t.Get("waitingSince")),
+        Key: str(t.Get("key"))
     )
     for x in t.Arr("tags") {
         q.Tags.append(str(x))

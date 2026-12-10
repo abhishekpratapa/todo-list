@@ -308,7 +308,8 @@ function flag(field, v) {
 //   waiting        true (waiting on something outside the list) or false (isn't)
 //   q              words that must all appear in the title, notes, project, tags, subtasks
 //                  or what the task is waiting on
-// Every field but due, start, the true-or-false ones, tagMode and q takes a
+//   key            the task's key, exactly (one key: a key may hold commas)
+// Every field but due, start, the true-or-false ones, tagMode, q and key takes a
 // comma-separated string or a list. Throws a QueryError saying what is wrong with a value.
 export function parseFilter(input = {}) {
   const tagMode = given(input.tagMode) ? String(input.tagMode).trim().toLowerCase() : 'any';
@@ -328,6 +329,7 @@ export function parseFilter(input = {}) {
     blockedByDeps: flag('blockedByDeps', input.blockedByDeps),
     waiting: flag('waiting', input.waiting),
     q: words.length ? words : null,
+    key: given(input.key) && String(input.key).trim() ? String(input.key).trim() : null,
   };
 }
 
@@ -378,7 +380,8 @@ export function matches(t, f, today, index) {
     && is(f.waiting, isWaiting(t))
     && (f.blockedByDeps === null || f.blockedByDeps === blockedBy(t, index).length > 0)
     && (f.ready === null || f.ready === isReady(t, index, today))
-    && (!f.q || f.q.every((w) => searchText(t).includes(w)));
+    && (!f.q || f.q.every((w) => searchText(t).includes(w)))
+    && (!f.key || t.key === f.key);
 }
 
 export function filterTasks(tasks, filter, today) {
