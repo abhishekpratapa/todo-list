@@ -1,0 +1,174 @@
+{
+  "hash": "e191b385084d545e3fefe7e631626b381cb272227556275f2a7689cb1e803a36",
+  "about": "A graduation made on a device that hadn't heard of a revision: the habit it made stays (a sync never takes away a habit the owner made), and the aspiration is left as the revision left it, in its second round. A revision takes a bar setting changed since the last round started.",
+  "now": "2026-12-05T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "aspirations": [
+      {
+        "stage": "prehabit",
+        "habitId": null,
+        "plan": {
+          "cue": null,
+          "minimum": null,
+          "schedule": {
+            "kind": "weekly",
+            "target": 3
+          },
+          "length": 14,
+          "time": null,
+          "place": null,
+          "conditions": [],
+          "bar": {
+            "minRate": 0.7,
+            "minAttempts": 10,
+            "anchor": "none",
+            "anchorShare": 0.7,
+            "windowMinutes": 30,
+            "maxWindows": 3
+          }
+        },
+        "rounds": [
+          {
+            "n": 1,
+            "plan": {
+              "schedule": {
+                "kind": "daily"
+              },
+              "length": 14,
+              "time": null,
+              "place": null,
+              "conditions": [],
+              "cue": null,
+              "minimum": null,
+              "bar": {
+                "minRate": 0.8,
+                "minAttempts": 10,
+                "anchor": "none",
+                "anchorShare": 0.7,
+                "windowMinutes": 30,
+                "maxWindows": 3
+              }
+            },
+            "start": "2026-12-01",
+            "end": "2026-12-14",
+            "outcome": "revised",
+            "closedOn": "2026-12-03",
+            "stopped": "2026-12-02",
+            "why": "Every day was too much",
+            "tuning": {
+              "round.length": 14,
+              "round.perWeek": 7,
+              "bar.minRate": 0.8,
+              "bar.minAttempts": 10,
+              "count.unlogged": "missed",
+              "bar.anchor": "none",
+              "bar.anchorShare": 0.7,
+              "bar.windowMinutes": 30,
+              "bar.maxWindows": 3
+            }
+          },
+          {
+            "n": 2,
+            "plan": {
+              "cue": null,
+              "minimum": null,
+              "schedule": {
+                "kind": "weekly",
+                "target": 3
+              },
+              "length": 14,
+              "time": null,
+              "place": null,
+              "conditions": [],
+              "bar": {
+                "minRate": 0.7,
+                "minAttempts": 10,
+                "anchor": "none",
+                "anchorShare": 0.7,
+                "windowMinutes": 30,
+                "maxWindows": 3
+              }
+            },
+            "start": "2026-12-03",
+            "end": "2026-12-16",
+            "outcome": null,
+            "closedOn": null,
+            "stopped": null,
+            "why": null,
+            "tuning": {
+              "round.length": 14,
+              "round.perWeek": 7,
+              "bar.minRate": 0.7,
+              "bar.minAttempts": 10,
+              "count.unlogged": "missed",
+              "bar.anchor": "none",
+              "bar.anchorShare": 0.7,
+              "bar.windowMinutes": 30,
+              "bar.maxWindows": 3
+            }
+          }
+        ]
+      }
+    ],
+    "habits": [
+      {
+        "id": 1,
+        "name": "Run in the morning",
+        "schedule": {
+          "kind": "weekly",
+          "target": 7,
+          "remind": null
+        },
+        "keys": [
+          "aspiration-1-round-1"
+        ]
+      }
+    ],
+    "outcomes": {}
+  },
+  "queries": [
+    {
+      "read": "aspiration",
+      "id": 1,
+      "expect": {
+        "stage": "prehabit",
+        "planLine": "3 times a week for 2 weeks",
+        "round": {
+          "n": 2,
+          "line": "Round 2 · day 3 of 14",
+          "began": "revise"
+        },
+        "history": [
+          {
+            "kind": "promote",
+            "round": 1
+          },
+          {
+            "kind": "revise",
+            "round": 2,
+            "why": "Every day was too much"
+          }
+        ]
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"run in the morning","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.promote","p":{"aspiration":1,"num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"bar.minRate","value":0.7,"source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796486400000,"c":0,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":3}}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796486400000,"c":1,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"habit":1}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/New_York","k":"asp.revise","p":{"aspiration":1,"plan":{"schedule":{"kind":"weekly","target":3},"weeks":2},"why":"Every day was too much","prov":1}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796400000000,"c":0,"at":"2026-12-04T16:00:00.000Z","z":"Europe/London","k":"asp.graduate","p":{"aspiration":1,"force":true,"prov":1,"fields":{"name":"Run in the morning","schedule":{"kind":"weekly","target":7,"remind":null}},"round":1,"note":"Round 1: 0 of 3, 0%; the bar was 80%.","unmet":["complete","rate","attempts"]}}
+    ]
+  }
+}

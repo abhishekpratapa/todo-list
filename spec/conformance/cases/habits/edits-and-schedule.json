@@ -1,0 +1,130 @@
+{
+  "hash": "a531c42c4abc2c899a2956442bd9e661dd83c6b0eb940835a2ada52627768b78",
+  "about": "Two devices rename a habit while apart and one pauses it: the rename stated last holds everywhere, and the pause, a different field, holds too. A schedule changed later counts from that day on; the days before keep the schedule they had.",
+  "now": "2026-12-09T18:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "habits": [
+      {
+        "id": 1,
+        "name": "Stretching",
+        "schedule": {
+          "kind": "days",
+          "days": [
+            "mon",
+            "wed",
+            "fri"
+          ],
+          "slots": [
+            {
+              "id": "morning",
+              "name": "Morning",
+              "remind": "07:30",
+              "from": null,
+              "until": null,
+              "nudge": null
+            }
+          ]
+        },
+        "history": [
+          {
+            "from": "2026-12-01",
+            "days": null,
+            "slots": [
+              "morning"
+            ]
+          },
+          {
+            "from": "2026-12-06",
+            "days": [
+              "mon",
+              "wed",
+              "fri"
+            ],
+            "slots": [
+              "morning"
+            ]
+          }
+        ],
+        "pauses": [
+          {
+            "from": "2026-12-04",
+            "to": "2026-12-06"
+          }
+        ],
+        "rev": 6
+      }
+    ]
+  },
+  "queries": [
+    {
+      "read": "habit",
+      "id": 1,
+      "expect": {
+        "name": "Stretching",
+        "paused": false,
+        "today": {
+          "day": "2026-12-09",
+          "state": "open",
+          "done": 0,
+          "total": 1,
+          "slots": [
+            {
+              "id": "morning",
+              "done": false
+            }
+          ]
+        },
+        "yesterday": {
+          "day": "2026-12-08",
+          "state": "off",
+          "done": 0,
+          "total": 0,
+          "slots": []
+        },
+        "streak": {
+          "current": 4,
+          "best": 4,
+          "unit": "days",
+          "atRisk": null,
+          "previous": null
+        }
+      }
+    },
+    {
+      "read": "habit.history",
+      "id": 1,
+      "from": "2026-11-30",
+      "to": "2026-12-09",
+      "expect": {
+        "from": "2026-11-30",
+        "to": "2026-12-09",
+        "today": "2026-12-09",
+        "days": ".ddd...d.o"
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Stretch","schedule":{"kind":"daily","slots":[{"id":"morning","name":"Morning","remind":"07:30","from":null,"until":null,"nudge":null}]}},"num":{"habit":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796486400000,"c":0,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"hev":1},"lap-two2:3":{"hev":2}}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796486400000,"c":1,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"hev":3}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796576400000,"c":0,"at":"2026-12-06T17:00:00.000Z","z":"America/Los_Angeles","k":"habit.set","p":{"habit":1,"fields":{"paused":false}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796576460000,"c":0,"at":"2026-12-06T17:01:00.000Z","z":"America/Los_Angeles","k":"habit.set","p":{"habit":1,"fields":{"schedule":{"kind":"days","days":["mon","wed","fri"],"slots":[{"id":"morning","name":"Morning","remind":"07:30","from":null,"until":null,"nudge":null}]}}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796662800000,"c":0,"at":"2026-12-07T17:00:00.000Z","z":"America/Los_Angeles","k":"habit.checkin","p":{"habit":1,"at":"2026-12-07T17:00:00.000Z","zone":"America/Los_Angeles","day":"2026-12-07","source":"manual","slot":"morning","num":{"hev":4}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796144400000,"c":0,"at":"2026-12-01T17:00:00.000Z","z":"America/New_York","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-01T17:00:00.000Z","zone":"America/New_York","day":"2026-12-01","source":"manual","slot":"morning"}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796230800000,"c":0,"at":"2026-12-02T17:00:00.000Z","z":"America/New_York","k":"habit.checkin","p":{"habit":1,"prov":2,"at":"2026-12-02T17:00:00.000Z","zone":"America/New_York","day":"2026-12-02","source":"manual","slot":"morning"}},
+      {"v":1,"d":"lap-two2","s":4,"t":1796378400000,"c":0,"at":"2026-12-04T10:00:00.000Z","z":"America/New_York","k":"habit.set","p":{"habit":1,"fields":{"name":"Morning stretch"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796317200000,"c":0,"at":"2026-12-03T17:00:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-03T17:00:00.000Z","zone":"Europe/London","day":"2026-12-03","source":"manual","slot":"morning"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796378700000,"c":0,"at":"2026-12-04T10:05:00.000Z","z":"Europe/London","k":"habit.set","p":{"habit":1,"fields":{"name":"Stretching"}}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796378760000,"c":0,"at":"2026-12-04T10:06:00.000Z","z":"Europe/London","k":"habit.set","p":{"habit":1,"fields":{"paused":true}}}
+    ]
+  }
+}

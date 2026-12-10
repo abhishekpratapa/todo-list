@@ -24,6 +24,11 @@ import { fileURLToPath } from 'node:url';
 process.env.TODO_DATA_FILE ??= path.join(os.tmpdir(), 'todos-conformance', 'todos.json');
 const { Folder, LAYOUT, applyEvent, canonical, cloneState, uidOf } = await import('../../src/fold.js');
 const { habitFields } = await import('../../src/habits.js');
+await import('../../src/aspirations.js');
+const { settingsOf, stepFrom } = await import('../../src/tuning.js');
+const { ASKS, QUESTIONS, contextIn, openQuestions, proposals } = await import('../../src/feedback.js');
+const { withClock } = await import('../../src/clock.js');
+const { during } = await import('../../src/kinds.js');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const RANDOM_DIR = path.join(HERE, 'random');
@@ -49,6 +54,10 @@ export function random(seed) {
 
 const WORDS = ['paint', 'fence', 'call', 'mom', 'renew', 'passport', 'book', 'dentist', 'fix', 'bike', 'plan', 'trip', 'water', 'plants', 'pay', 'rent', 'read', 'more', 'run', 'early'];
 const WISHES = ['read more', 'run in the morning', 'type faster', 'learn piano', 'cook at home', 'read more books', 'run more'];
+const ZONES = ['America/Los_Angeles', 'America/New_York', 'Europe/London', 'Asia/Tokyo'];
+const PLACES = ['home', 'Home', 'the gym', 'office'];
+// The settings a scenario changes, one step at a time.
+const TUNED = ['promote.days', 'queue.max', 'wish.fade', 'match.similarity', 'round.length', 'round.perWeek', 'bar.minRate', 'bar.minAttempts', 'count.unlogged', 'bar.anchor', 'questions.perDay', 'questions.paused', 'tuning.auto'];
 
 // A device as the scenario sees it: its own log and its own fold.
 export class Device {
@@ -77,6 +86,11 @@ export class Device {
       v: LAYOUT, d: this.id, s: this.log.length + 1, t, c, at: new Date(wall).toISOString(), z: this.zone, k,
       ...(by && by !== 'me' ? { by } : {}), ...(via ? { via } : {}), ...(key ? { key } : {}), p,
     };
+  }
+
+  // fn() as of `now` on this device, where it is: what it would show its owner.
+  asOf(now, fn) {
+    return withClock(now + this.skew, () => during({ live: true, zone: this.zone, state: this.state, device: this.id }, fn));
   }
 
   // Makes a change as this device would: refused (null) if the rules refuse it.
@@ -117,8 +131,28 @@ export class Device {
   }
 }
 
+// A device syncs at `now`: what it wrote goes to the hub, the hub numbers it,
+// and the device takes everything it hasn't seen, the hub's log first. The hub
+// is the device in `devices` that is one.
+export function syncWith(devices, d, now) {
+  const hub = devices.find((x) => x.hub);
+  if (d.hub) return;
+  hub.hear(d.log);
+  const numbering = hub.folder.numbering();
+  if (numbering) {
+    // Not a change to the list: it is appended and folded, which folds again
+    // whatever it numbers.
+    const ev = hub.stamp(now, 'hub.number', numbering);
+    hub.log.push(ev);
+    hub.folder.add([ev]);
+  }
+  const known = new Set(d.folder.order.map(uidOf));
+  const fresh = (dev) => dev.log.filter((e) => !known.has(uidOf(e)));
+  d.hear([...fresh(hub), ...devices.filter((x) => x !== hub && x !== d).flatMap((x) => x.log.filter((e) => hub.folder.seen.has(uidOf(e)) && !known.has(uidOf(e))))]);
+}
+
 // One scenario: returns { seed, devices, logs, events, state, hash }.
-export function scenario(seed, { steps = 120 } = {}) {
+export function scenario(seed, { steps = 160 } = {}) {
   const r = random(seed);
   const hub = new Device('mac-hub1', 'Mac', 'America/Los_Angeles', { hub: true });
   const laptop = new Device('lap-two2', 'laptop', 'America/New_York', { skew: r.int(5) * 60_000 });
@@ -130,26 +164,10 @@ export function scenario(seed, { steps = 120 } = {}) {
   for (const d of devices) d.make(now, 'device.name', { name: d.name, ...(d.hub ? { role: 'hub' } : {}) });
   hub.hear(laptop.log.concat(phone.log));
 
-  // A device syncs: what it wrote goes to the hub, the hub numbers it, and the
-  // device takes everything it hasn't seen, the hub's log first.
-  const sync = (d) => {
-    if (d.hub) return;
-    hub.hear(d.log);
-    const numbering = hub.folder.numbering();
-    if (numbering) {
-      // Not a change to the list: it is appended and folded, which folds again
-      // whatever it numbers.
-      const ev = hub.stamp(now, 'hub.number', numbering);
-      hub.log.push(ev);
-      hub.folder.add([ev]);
-    }
-    const known = new Set(d.folder.order.map(uidOf));
-    const fresh = (dev) => dev.log.filter((e) => !known.has(uidOf(e)));
-    d.hear([...fresh(hub), ...devices.filter((x) => x !== hub && x !== d).flatMap((x) => x.log.filter((e) => hub.folder.seen.has(uidOf(e)) && !known.has(uidOf(e))))]);
-  };
+  const sync = (d) => syncWith(devices, d, now);
 
   for (let i = 0; i < steps; i += 1) {
-    now += (1 + r.int(240)) * 60_000;
+    now += (1 + r.int(360)) * 60_000;
     const d = r.pick(devices);
     if (r.chance(0.2)) {
       sync(d);
@@ -179,6 +197,11 @@ function act(r, d, now) {
   const state = d.state;
   const todos = state.todos.todos;
   const habits = state.habits.habits;
+  const aspirations = state.aspirations.aspirations;
+  const aspIn = (stages) => {
+    const list = aspirations.filter((a) => !stages || stages.includes(a.stage));
+    return list.length ? r.pick(list).id : null;
+  };
   const words = (n) => Array.from({ length: n }, () => r.pick(WORDS)).join(' ');
   const task = () => (todos.length ? r.pick(todos).id : null);
   const opts = r.chance(0.15) ? { by: 'claude', via: 'Claude Code' } : {};
@@ -225,11 +248,115 @@ function act(r, d, now) {
       const copy = r.pick(state.meta.conflicts[n]);
       return d.make(now, 'task.settle', r.chance(0.5) ? { task: n, keep: copy.id } : { task: n, drop: [copy.id] }, opts);
     }],
-    [1, () => d.make(now, 'habit.create', { fields: habitFields({ name: r.pick(['Floss', 'Stretch', 'Walk']), schedule: { kind: 'daily', slots: [{ name: 'Morning' }, { name: 'Evening' }] } }) }, opts)],
-    [3, () => (habits.length ? d.make(now, 'habit.checkin', { habit: r.pick(habits).id, input: r.chance(0.2) ? { day: 'yesterday' } : {} }, { ...opts, key }) : null)],
-    [1, () => (habits.length ? d.make(now, 'habit.skip', { habit: r.pick(habits).id, input: { day: 'yesterday' } }, opts) : null)],
-    [1, () => (habits.length ? d.make(now, 'habit.undo', { habit: r.pick(habits).id, input: {} }, opts) : null)],
-    [2, () => d.make(now, 'asp.express', { text: r.pick(WISHES) }, opts)],
+    [1, () => {
+      const schedule = r.pick([
+        { kind: 'daily', slots: [{ name: 'Morning' }, { name: 'Evening' }] },
+        { kind: 'daily', slots: [{ name: 'Morning', from: '05:00', until: '11:00' }] },
+        { kind: 'days', days: ['mon', 'wed', 'fri'] },
+        { kind: 'weekly', target: 3 },
+      ]);
+      return d.make(now, 'habit.create', { fields: habitFields({ name: r.pick(['Floss', 'Stretch', 'Walk']), schedule }) }, { ...opts, key });
+    }],
+    [4, () => {
+      if (!habits.length) return null;
+      const input = r.chance(0.2) ? { day: 'yesterday' } : {};
+      if (r.chance(0.1)) input.zone = r.pick(ZONES);
+      return d.make(now, 'habit.checkin', { habit: r.pick(habits).id, input }, { ...opts, key });
+    }],
+    [1, () => (habits.length ? d.make(now, 'habit.skip', { habit: r.pick(habits).id, input: { day: r.pick(['today', 'yesterday']) } }, opts) : null)],
+    [1, () => (habits.length ? d.make(now, 'habit.undo', { habit: r.pick(habits).id, input: r.chance(0.5) ? {} : { day: 'yesterday' } }, opts) : null)],
+    [1, () => {
+      if (!habits.length) return null;
+      const h = r.pick(habits);
+      const which = r.int(5);
+      const fields = which === 0 ? { name: r.pick(['Floss', 'Stretch daily', 'Long walk']) }
+        : which === 1 ? { paused: !h.pauses.some((x) => !x.to) }
+          : which === 2 ? { archived: !h.archivedAt }
+            : which === 3 ? { color: r.pick(['red', 'teal', 'blue']) }
+              : { schedule: h.schedule.kind === 'weekly' ? { kind: 'weekly', target: 1 + r.int(5) } : habitFields({ name: 'x', schedule: r.pick([{ kind: 'daily' }, { kind: 'days', days: ['tue', 'thu'] }]) }).schedule };
+      return d.make(now, 'habit.set', { habit: h.id, fields }, { key });
+    }],
+    [1, () => (habits.length > 2 && r.chance(0.3) ? d.make(now, 'habit.delete', { habit: r.pick(habits).id }) : null)],
+    [1, () => d.make(now, 'zone.set', { zone: r.pick(ZONES) })],
+    [4, () => {
+      const p = { text: r.pick(WISHES) };
+      if (r.chance(0.1) && aspirations.length) p.id = r.pick(aspirations).id;
+      if (r.chance(0.1)) p.zone = r.pick(ZONES);
+      return d.make(now, 'asp.express', p, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn(['wish', 'dropped']);
+      if (n === null) return null;
+      const plan = r.chance(0.5) ? undefined : r.pick([{ length: 7 }, { schedule: { kind: 'weekly', target: 3 }, weeks: 2 }, { place: 'home', bar: { anchor: 'place', minAttempts: 3 } }, { time: '07:30', cue: 'after coffee' }]);
+      return d.make(now, 'asp.promote', { aspiration: n, ...(plan ? { plan } : {}) }, { ...opts, key });
+    }],
+    [6, () => {
+      const n = aspIn(['prehabit']);
+      if (n === null) return null;
+      const input = { outcome: r.pick(['done', 'done', 'missed']) };
+      if (r.chance(0.3)) input.date = 'yesterday';
+      if (r.chance(0.5)) input.place = r.pick(PLACES);
+      if (r.chance(0.5)) input.conditions = { 'slept well': r.chance(0.5), ...(r.chance(0.5) ? { 'after coffee': r.chance(0.7) } : {}) };
+      if (r.chance(0.3)) input.tags = [r.pick(['tired', 'rushed', 'fun'])];
+      if (r.chance(0.1)) input.zone = r.pick(ZONES);
+      return d.make(now, 'asp.attempt', { aspiration: n, input }, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn(['prehabit']);
+      if (n === null) return null;
+      const mine = state.aspirations.events.filter((e) => e.aspiration === n && e.kind === 'attempt');
+      const input = r.chance(0.5) || !mine.length ? { date: r.pick(['today', 'yesterday']) } : { attempts: [r.pick(mine).id] };
+      return d.make(now, 'asp.undo', { aspiration: n, input }, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn(['prehabit']);
+      if (n === null) return null;
+      const plan = r.chance(0.3) ? undefined : r.pick([{ length: 7 }, { schedule: 'daily', length: 10 }, { conditions: ['slept well'] }]);
+      return d.make(now, 'asp.revise', { aspiration: n, ...(plan ? { plan } : {}), ...(r.chance(0.5) ? { why: 'Too much at once' } : {}) }, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn(['prehabit']);
+      if (n === null) return null;
+      const habit = r.chance(0.3) ? { name: 'Practice' } : {};
+      return d.make(now, 'asp.graduate', { aspiration: n, habit, ...(r.chance(0.7) ? { force: true } : {}) }, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn(['wish', 'prehabit', 'habit']);
+      return n === null ? null : d.make(now, 'asp.drop', { aspiration: n, ...(r.chance(0.5) ? { why: 'Not now' } : {}) }, { ...opts, key });
+    }],
+    [1, () => {
+      const n = aspIn();
+      if (n === null) return null;
+      if (r.chance(0.1)) return d.make(now, 'asp.delete', { aspiration: n }, opts);
+      const p = { aspiration: n, fields: r.chance(0.5) ? { title: r.pick(['Read more', 'Type fast', 'Run']) } : { note: r.chance(0.3) ? null : words(3) } };
+      if (r.chance(0.3)) p.bar = { minRate: r.pick([0.6, 0.7, 0.8]) };
+      return d.make(now, 'asp.set', p, { key });
+    }],
+    [2, () => {
+      const k = r.pick(TUNED);
+      const value = stepFrom(k, settingsOf(state.aspirations)[k], r.chance(0.5) ? 1 : -1) ?? (typeof settingsOf(state.aspirations)[k] === 'boolean' ? !settingsOf(state.aspirations)[k] : null);
+      if (value === null) return null;
+      return d.make(now, 'setting.set', { key: k, value, ...(r.chance(0.5) ? { reason: 'Trying it' } : {}), source: r.pick(['owner', 'owner', 'claude']) }, { ...opts, key });
+    }],
+    [1, () => {
+      const changes = state.aspirations.tuning?.history ?? [];
+      if (r.chance(0.1)) return d.make(now, 'setting.reset', { source: 'owner' }, opts);
+      return changes.length ? d.make(now, 'setting.undo', { change: r.pick(changes).id }, opts) : null;
+    }],
+    [3, () => {
+      const open = d.asOf(now, () => openQuestions(state.aspirations, contextIn(state.aspirations)));
+      if (!open.length) return null;
+      const q = r.pick(open);
+      if (r.chance(0.2)) return d.make(now, 'feedback.notnow', { question: q.id }, opts);
+      return d.make(now, 'feedback.answer', { question: q.id, choice: r.pick(QUESTIONS[q.ask].choices).id }, { ...opts, key });
+    }],
+    [1, () => d.make(now, 'feedback.ask', { ask: r.pick(ASKS), asking: r.chance(0.5) }, opts)],
+    [1, () => {
+      const waiting = d.asOf(now, () => proposals(state.aspirations, contextIn(state.aspirations)));
+      if (!waiting.length) return d.hub ? d.make(now, 'feedback.apply', {}, opts) : null;
+      const p = r.pick(waiting);
+      return r.chance(0.6) ? d.make(now, 'feedback.accept', { proposal: p.id, source: 'feedback' }, opts) : d.make(now, 'feedback.decline', { proposal: p.id }, opts);
+    }],
   ];
   const total = choices.reduce((a, [w]) => a + w, 0);
   let roll = r.int(total);

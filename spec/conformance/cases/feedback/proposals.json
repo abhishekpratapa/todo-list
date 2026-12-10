@@ -1,0 +1,193 @@
+{
+  "hash": "4066f1f3e2d8157886e13d0062971620282a13272300731c7b7070447620a380",
+  "about": "Three answers saying a wish was made a pre-habit too soon propose a step up in the days it must be said on. Declined on one device and accepted on another, the change is made once, with its evidence; the automatic change worked out on the hub meanwhile finds it made already.",
+  "now": "2026-12-08T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "state": {
+      "aspirations.tuning": {
+        "values": {
+          "queue.max": 3,
+          "promote.days": 4,
+          "tuning.auto": true
+        },
+        "history": [
+          {
+            "id": 1,
+            "key": "queue.max",
+            "from": 2,
+            "to": 3,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "id": 3,
+            "key": "promote.days",
+            "from": 3,
+            "to": 4,
+            "reason": "Start testing a wish once it has been said on 4 days instead of 3: you said “Too soon” 3 of the last 3 times.",
+            "source": "feedback",
+            "by": "me",
+            "evidence": {
+              "proposal": "promote.days:up",
+              "answers": [
+                13,
+                14,
+                15
+              ],
+              "cases": 0
+            },
+            "at": "2026-12-07T16:30:00.000Z"
+          },
+          {
+            "id": 2,
+            "key": "tuning.auto",
+            "from": false,
+            "to": true,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-07T17:00:00.000Z"
+          }
+        ],
+        "nextChange": 4
+      },
+      "aspirations.feedback": [
+        {
+          "kind": "answer",
+          "question": "promote:1:8",
+          "choice": "soon"
+        },
+        {
+          "kind": "answer",
+          "question": "promote:2:10",
+          "choice": "soon"
+        },
+        {
+          "kind": "answer",
+          "question": "promote:3:12",
+          "choice": "soon"
+        },
+        {
+          "kind": "decline",
+          "proposal": "promote.days:up",
+          "from": 3,
+          "to": 4
+        },
+        {
+          "kind": "accept",
+          "proposal": "promote.days:up",
+          "from": 3,
+          "to": 4,
+          "change": 3
+        }
+      ]
+    },
+    "outcomes": {
+      "mac-hub1:16": "already"
+    }
+  },
+  "queries": [
+    {
+      "read": "tuning",
+      "expect": {
+        "proposals": [],
+        "notices": [],
+        "settings": [
+          {
+            "key": "promote.days",
+            "value": 4,
+            "shown": "4 days",
+            "proposal": null
+          },
+          {
+            "key": "promote.window"
+          },
+          {
+            "key": "queue.max"
+          },
+          {
+            "key": "wish.fade"
+          },
+          {
+            "key": "match.similarity"
+          },
+          {
+            "key": "round.length"
+          },
+          {
+            "key": "round.perWeek"
+          },
+          {
+            "key": "bar.minRate"
+          },
+          {
+            "key": "bar.minAttempts"
+          },
+          {
+            "key": "count.unlogged"
+          },
+          {
+            "key": "bar.anchor"
+          },
+          {
+            "key": "bar.anchorShare"
+          },
+          {
+            "key": "bar.windowMinutes"
+          },
+          {
+            "key": "bar.maxWindows"
+          },
+          {
+            "key": "reminder.on"
+          },
+          {
+            "key": "reminder.lead"
+          },
+          {
+            "key": "questions.perDay"
+          },
+          {
+            "key": "questions.paused"
+          },
+          {
+            "key": "tuning.auto"
+          }
+        ]
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796137200000,"c":0,"at":"2026-12-01T15:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"queue.max","value":3,"source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-01T16:01:00.000Z","zone":"America/Los_Angeles","num":{"asp":2,"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796140920000,"c":0,"at":"2026-12-01T16:02:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"run more","at":"2026-12-01T16:02:00.000Z","zone":"America/Los_Angeles","num":{"asp":3,"aev":3}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-02T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":4}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796227260000,"c":0,"at":"2026-12-02T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-02T16:01:00.000Z","zone":"America/Los_Angeles","num":{"aev":5}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796227320000,"c":0,"at":"2026-12-02T16:02:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"run more","at":"2026-12-02T16:02:00.000Z","zone":"America/Los_Angeles","num":{"aev":6}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-03T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":7}}},
+      {"v":1,"d":"mac-hub1","s":10,"t":1796313660000,"c":0,"at":"2026-12-03T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-03T16:01:00.000Z","zone":"America/Los_Angeles","num":{"aev":9}}},
+      {"v":1,"d":"mac-hub1","s":11,"t":1796313720000,"c":0,"at":"2026-12-03T16:02:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"run more","at":"2026-12-03T16:02:00.000Z","zone":"America/Los_Angeles","num":{"aev":11}}},
+      {"v":1,"d":"mac-hub1","s":12,"t":1796403600000,"c":0,"at":"2026-12-04T17:00:00.000Z","z":"America/Los_Angeles","k":"feedback.answer","p":{"question":"promote:1:8","choice":"soon","q":{"id":"promote:1:8","ask":"promote","text":"Right time to start testing “Learn piano”?","param":"promote.days","aspiration":1,"title":"Learn piano","round":null,"day":"2026-12-03","choices":[{"id":"soon","label":"Too soon"},{"id":"right","label":"About right"},{"id":"late","label":"Should have been sooner"}],"values":{"setting":3}},"auto":[],"num":{"aev":13}}},
+      {"v":1,"d":"mac-hub1","s":13,"t":1796490000000,"c":0,"at":"2026-12-05T17:00:00.000Z","z":"America/Los_Angeles","k":"feedback.answer","p":{"question":"promote:2:10","choice":"soon","q":{"id":"promote:2:10","ask":"promote","text":"Right time to start testing “Cook at home”?","param":"promote.days","aspiration":2,"title":"Cook at home","round":null,"day":"2026-12-03","choices":[{"id":"soon","label":"Too soon"},{"id":"right","label":"About right"},{"id":"late","label":"Should have been sooner"}],"values":{"setting":3}},"auto":[],"num":{"aev":14}}},
+      {"v":1,"d":"mac-hub1","s":14,"t":1796576400000,"c":0,"at":"2026-12-06T17:00:00.000Z","z":"America/Los_Angeles","k":"feedback.answer","p":{"question":"promote:3:12","choice":"soon","q":{"id":"promote:3:12","ask":"promote","text":"Right time to start testing “Run more”?","param":"promote.days","aspiration":3,"title":"Run more","round":null,"day":"2026-12-03","choices":[{"id":"soon","label":"Too soon"},{"id":"right","label":"About right"},{"id":"late","label":"Should have been sooner"}],"values":{"setting":3}},"auto":[],"num":{"aev":15}}},
+      {"v":1,"d":"mac-hub1","s":15,"t":1796662800000,"c":0,"at":"2026-12-07T17:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"tuning.auto","value":true,"source":"owner","num":{"change":2}}},
+      {"v":1,"d":"mac-hub1","s":16,"t":1796662860000,"c":0,"at":"2026-12-07T17:01:00.000Z","z":"America/Los_Angeles","k":"feedback.apply","p":{"auto":[{"key":"promote.days","to":4,"reason":"Start testing a wish once it has been said on 4 days instead of 3: you said “Too soon” 3 of the last 3 times.","evidence":{"proposal":"promote.days:up","answers":[13,14,15],"cases":0}}],"num":{"change":3}}},
+      {"v":1,"d":"mac-hub1","s":17,"t":1796745600000,"c":0,"at":"2026-12-08T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":16,"change":3}}}},
+      {"v":1,"d":"mac-hub1","s":18,"t":1796745600000,"c":1,"at":"2026-12-08T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":17}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796661000000,"c":0,"at":"2026-12-07T16:30:00.000Z","z":"America/New_York","k":"feedback.accept","p":{"proposal":"promote.days:up","source":"feedback","prov":1,"p":{"id":"promote.days:up","key":"promote.days","from":3,"to":4,"evidence":"Start testing a wish once it has been said on 4 days instead of 3: you said “Too soon” 3 of the last 3 times.","answers":[13,14,15],"cases":0}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796659200000,"c":0,"at":"2026-12-07T16:00:00.000Z","z":"Europe/London","k":"feedback.decline","p":{"proposal":"promote.days:up","prov":1,"p":{"id":"promote.days:up","key":"promote.days","from":3,"to":4}}}
+    ]
+  }
+}

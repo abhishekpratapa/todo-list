@@ -775,7 +775,6 @@ The Go `todosd` serves API v1 on `~/.todos/todos.sock`, the path the CLI already
 | Remote access, a TCP port, tokens | the socket only, mode 0600. Nothing else can reach it |
 | `GET`/`POST /tasks/{id}/claude-session` | answers `404 not_here`, "Start a Claude session from the Mac". The CLI already offers it only on a local Mac profile, and will check `role` and the platform |
 | `/api/v1/sync/hello`, `/push`, `/pull`, `/devices` | the hub's alone |
-| `POST /habits`, `PATCH`, `DELETE /habits/{id}`, `GET /habits/{id}/history`, `PATCH /aspirations/{id}` | the CLI doesn't use them. The fold handles their events from other devices regardless. They are cheap to add later |
 
 **What becomes of `cli/internal/queue`.**
 - It stays, for **remote profiles only**: a machine with just the command and no service, talking to the Mac as today.
@@ -798,8 +797,8 @@ The CLI gains these commands:
 - `cli/internal/server`: API v1 on the socket, and the laptop's reminders.
 
 Where it differs from the above, or says more:
-- **Habits and aspirations wait for phase 6.** Their events are kept, synced and pushed like any others, but the Go fold leaves their parts as the migration made them, and passes their kinds by without an outcome. `/habits` and `/aspirations` answer `501 not_yet`, saying to use the Mac's profile meanwhile. The conformance runner compares only the tasks part for cases that hold such events, and for the random scenarios. For that it runs Node on the same logs, and it skips that comparison where Node isn't installed.
-- **No checkpoints on disk yet.** `todosd` folds every log when it starts, and keeps the fold in memory; a checkpoint every 2 000 events, as the Mac keeps, comes with phase 6. It writes no `todos.json` projection either: nothing on the laptop reads one.
+- **Habits and aspirations wait for phase 6** (done there: see [below](#as-built-in-phase-6)). Their events are kept, synced and pushed like any others, but the Go fold leaves their parts as the migration made them, and passes their kinds by without an outcome. `/habits` and `/aspirations` answer `501 not_yet`, saying to use the Mac's profile meanwhile. The conformance runner compares only the tasks part for cases that hold such events, and for the random scenarios. For that it runs Node on the same logs, and it skips that comparison where Node isn't installed.
+- **No checkpoints on disk yet** (they came in phase 6). `todosd` folds every log when it starts, and keeps the fold in memory; a checkpoint every 2 000 events, as the Mac keeps, comes with phase 6. It writes no `todos.json` projection either: nothing on the laptop reads one.
 - **The address may be plain HTTP only to a Tailscale address** (100.64.0.0/10, fd7a:115c:a1e0::/48), where WireGuard already encrypts. Anything else must be HTTPS. The client takes no proxy from the environment, and follows no redirect. The token goes only in the `Authorization` header, and is never logged.
 - **`todos sync setup`** sends the address and token to `POST /api/v1/sync/setup` on the socket. `todosd` trades the shared token for a device token (`POST /sync/devices`), keeps only the device token in `sync/token` (mode 0600), and syncs. Then the CLI makes, through the socket, the changes waiting in the queue of any remote profile with the same address, and marks each one sent. One the service turns down is marked turned down there, as when sending to the Mac.
 - **A new task waits up to 1.5 s for the hub's number** when sync is set up. The answer then has the hub's number and `was: "~4"`; otherwise it has `id: -4`, `ref: "~4"`. Every task a device answers with has `ref`. A path may name a task by either number (`/tasks/~4`, `/tasks/-4`, or the hub's), and the old one keeps leading to it after numbering.
@@ -808,6 +807,30 @@ Where it differs from the above, or says more:
 - **`GET /api/v1/events`** sends `hello` and `change`, and `sync` with `{ state, line }` after each sync that reached the Mac. The board shows that line in its status bar; `todos status` shows it as `sync`.
 - **Linux, with todosd installed** (its unit in `~/.config/systemd/user/`, or `~/.local/bin/todosd`), makes the local socket the default profile even when a remote profile is saved, and the CLI starts the service with `systemctl --user start todosd` if it isn't running. `--profile <name>` still reaches the Mac directly.
 - **The ports of `quickadd.js`, `parseDue`, `parseRemind` and `nextDue`** are checked against `test/fixtures/capture-cases.json`: 288 lines read at four moments in four zones (a DST change, a year's end, a month's end, a half-hour zone). Node is held to the same cases by `test/capture-cases.test.js`.
+
+### As built in phase 6
+
+The Go fold now has every kind the Mac has. `cli/internal/fold` gained:
+- `streaks.go` and `habits.go`: habits, check-ins, skips, undo, `zone.set`, and the streaks and rates of each habit, ported from `src/streaks.js` and `src/habits.js`;
+- `trials.go`: matching wishes, a round's checklist, its conditional rates, the suggestions, from `src/trials.js`;
+- `aspirations.go`, `tuning.go` and `feedback.go`: wishes, pre-habits, rounds, attempts, graduation, the settings and their history, and the questions and proposals, from `src/aspirations.js`, `src/tuning.js` and `src/feedback.js`;
+- `asking.go`: what a server checks and sends before such a change (the wrappers around `commit()` in those files).
+
+`deferred()` is gone, and every case and random scenario is checked on its whole state hash.
+
+Where it differs from the above, or says more:
+- **Every route of [§17](#17-the-laptops-api) for habits and aspirations is served,** with the five that were to wait (`POST /habits`, `PATCH` and `DELETE /habits/{id}`, `GET /habits/{id}/history`, `PATCH /aspirations/{id}`): they were cheap once the rules were there. `feedback.apply` with `automatic` stays the hub's ([§18](#18-reminders-the-summary-and-notifications)), as do the 9 AM summary and habit reminders. Answers are the Mac's, field for field: refusals carry the same `code`, and graduating early the same `check`.
+- **A path may name a habit or an aspiration not yet numbered** as `~2`, as tasks are. The Mac's paths take only numbers, since it has nothing unnumbered.
+- **What is worked out when read** (a streak, a round's checklist, the questions due) is answered by `fold.Reader`, as of now and where this device is. It is checked as the state is: a case may ask `queries` (below).
+- **`/events` sends `habits` and `aspirations`**, each with `{ version, habits }` or `{ version, aspirations }`, as the Mac does, after a change made here or taken in.
+- **Checkpoints on disk**, as the Mac keeps them ([§8](#8-logs-on-disk-and-keeping-the-fold-fast)): `sync/fold/<n>.json` every 2 000 events (`TODO_SYNC_CHECKPOINT_EVERY` in tests), the last five kept and the newest of each month before them. One is read at start only if it fits the logs: the same layout, each log's hash at its count, and nothing before it in order that it doesn't hold. A checkpoint taken before the hub numbered something in it is passed over.
+- **Where the user is, before any device has said so,** is where `todosd`'s machine is (`fold.SystemZone`, set when the store opens), as on the Mac.
+- **The conformance suite** ([`spec/conformance/README.md`](../spec/conformance/README.md)):
+  - cases for every kind in `kinds.json`, in `habits/`, `aspirations/`, `tuning/` and `feedback/`, and more for tasks and migration;
+  - a case may give `now` and `zone`, and `queries`: reads (`habits`, `habit`, `habit.history`, `aspirations`, `aspiration`, `aspiration.preview`, `tuning`, `questions`) with the answers expected. `spec/conformance/reads.js` answers them for Node; the Go runner answers them with `fold.Reader`;
+  - the generator makes every kind, habits and aspirations included, so the random scenarios (three devices, delivered in random orders, with repeats) cover them. Those scenarios were made again, so their hashes changed;
+  - `go test` also runs fresh random scenarios through Node and Go alike and compares the states and the answers to every read, at two moments (`TestAgainstNode`; `CONFORMANCE_SEEDS=from-to` runs more). It is skipped where Node isn't installed.
+- **Where JavaScript and Go can still differ,** none of it reached by the cases or 900 random seeds: upper and lower case of a few letters (final sigma, ß), `Date.parse` of local times without a zone, zone names in the wrong case, `localeCompare` beyond lower case first, and the wording of JavaScript's own errors for payloads of the wrong shape. Each is noted where it is ported.
 
 ## 18. Reminders, the summary and notifications
 
@@ -1062,6 +1085,8 @@ Each phase is one session, committed green before the next. The phases are those
    - the ports of `streaks.js`, `habits.js`, `trials.js`, `aspirations.js`, `tuning.js` and `feedback.js`. That is about 3 500 lines of JavaScript, which makes this the largest phase;
    - the remaining cases;
    - Go running the random scenarios.
+
+   *Done in phase 6*, as [§17](#as-built-in-phase-6) says, with checkpoints on disk for `todosd`.
 7. **The iPhone**, as [§21](#21-the-iphone):
    - the same ports in Swift. The existing `HabitReckoning` and `AspirationReckoning` cover part of it;
    - quickadd in Swift;

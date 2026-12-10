@@ -1,0 +1,100 @@
+{
+  "hash": "fd42312525ecc6030d79f58102502e45cf7276accae826faca8de39748bdd19f",
+  "about": "A new wording taken as a wish already on the list is asked about; answered \"No, split them\", the wording and each time it was said move to a wish of its own, and the matching learns from it.",
+  "now": "2026-12-03T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "aspirations": [
+      {
+        "id": 1,
+        "title": "Read more books",
+        "phrasings": [
+          "read more books"
+        ],
+        "stage": "wish"
+      },
+      {
+        "id": 2,
+        "title": "Read books",
+        "phrasings": [
+          "read books"
+        ],
+        "stage": "wish"
+      }
+    ],
+    "state": {
+      "aspirations.events": [
+        {
+          "id": 1,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "read more books"
+        },
+        {
+          "id": 2,
+          "aspiration": 2,
+          "kind": "express",
+          "text": "read books",
+          "merged": {
+            "score": 1,
+            "with": "Read more books"
+          }
+        },
+        {
+          "id": 3,
+          "aspiration": 1,
+          "kind": "split",
+          "text": "read books",
+          "into": 2
+        },
+        {
+          "id": 4,
+          "aspiration": 2,
+          "kind": "split",
+          "text": "read books",
+          "from": 1
+        }
+      ]
+    }
+  },
+  "queries": [
+    {
+      "read": "aspirations",
+      "stage": "wish",
+      "expect": {
+        "aspirations": [
+          {
+            "id": 2,
+            "title": "Read books",
+            "phrasings": [
+              "read books"
+            ]
+          },
+          {
+            "id": 1,
+            "title": "Read more books",
+            "phrasings": [
+              "read more books"
+            ]
+          }
+        ],
+        "wishes": 2
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"read more books","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"read books","at":"2026-12-02T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796317200000,"c":0,"at":"2026-12-03T17:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"asp":2,"aev":3}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/New_York","k":"feedback.answer","p":{"question":"merge:1:2","choice":"split","prov":3,"q":{"id":"merge:1:2","ask":"merge","text":"Counted “read books” as the same wish as “Read more books”. Right?","param":"match.similarity","aspiration":1,"title":"Read more books","round":null,"day":"2026-12-02","choices":[{"id":"yes","label":"Yes"},{"id":"split","label":"No, split them"}],"values":{"setting":0.5},"wording":"read books"},"auto":[]}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}}
+    ]
+  }
+}

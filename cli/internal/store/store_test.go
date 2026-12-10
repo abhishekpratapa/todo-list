@@ -84,3 +84,54 @@ func TestEventsFromADayAheadWait(t *testing.T) {
 		t.Fatal("took its own event back")
 	}
 }
+
+// Checkpoints are written every CheckpointEvery events, read back when they
+// fit the logs, and passed over when they don't.
+func TestCheckpoints(t *testing.T) {
+	was := CheckpointEvery
+	CheckpointEvery = 5
+	defer func() { CheckpointEvery = was }()
+	dir := t.TempDir()
+	s, err := Open(dir, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 11; i++ {
+		if _, _, err := s.Commit("task.create", fold.NewObj("fields", fold.NewObj("title", "Task "+string(rune('a'+i)))), Opts{By: "me"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := fold.Hash(s.State())
+	for _, name := range []string{"5.json", "10.json"} {
+		if _, err := os.Stat(filepath.Join(dir, "sync", "fold", name)); err != nil {
+			t.Fatalf("no checkpoint %s: %v", name, err)
+		}
+	}
+
+	// Read back: the same state, from the checkpoint. A checkpoint changed by
+	// hand shows that it was the one used.
+	file := filepath.Join(dir, "sync", "fold", "10.json")
+	raw, _ := os.ReadFile(file)
+	os.WriteFile(file, []byte(strings.Replace(string(raw), `"Task i"`, `"Task I"`, 1)), 0o600)
+	again, err := Open(dir, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(fold.Marshal(again.State())), `"Task I"`) {
+		t.Fatal("the checkpoint wasn't used")
+	}
+	os.WriteFile(file, raw, 0o600)
+	if again, _ = Open(dir, "laptop"); fold.Hash(again.State()) != want {
+		t.Fatal("not the same state from the checkpoint")
+	}
+
+	// Logs that differ from the checkpoint's: it is passed over.
+	cp, _ := fold.Decode(raw)
+	cp.(*fold.Obj).Obj("hashes").Set(s.Device.ID, "0000")
+	os.WriteFile(file, fold.Marshal(cp), 0o600)
+	os.Remove(filepath.Join(dir, "sync", "fold", "5.json"))
+	os.WriteFile(filepath.Join(dir, "sync", "fold", "10.json"), []byte(strings.Replace(string(fold.Marshal(cp)), `"Task i"`, `"Task I"`, 1)), 0o600)
+	if again, _ = Open(dir, "laptop"); fold.Hash(again.State()) != want {
+		t.Fatal("a checkpoint that doesn't fit was used")
+	}
+}

@@ -25,9 +25,16 @@ type NotFoundError struct{ Msg string }
 func (e *NotFoundError) Error() string { return e.Msg }
 
 // ConflictError is a change based on a revision that is no longer the task's (409).
-type ConflictError struct{ Task *Obj }
+// Msg, when given, says what changed (a habit, an aspiration).
+type ConflictError struct {
+	Task *Obj
+	Msg  string
+}
 
 func (e *ConflictError) Error() string {
+	if e.Msg != "" {
+		return e.Msg
+	}
 	return "This todo was changed by someone else since you loaded it"
 }
 

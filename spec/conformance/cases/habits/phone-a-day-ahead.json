@@ -1,0 +1,86 @@
+{
+  "hash": "d4508ec7d68263df9b148f6018f993567212e39e00d1e3be071d77facd90a56f",
+  "about": "A phone whose clock is a day ahead: its check-in counts on the day its clock said, and the hybrid clock orders what the others write after hearing from it after it, so a rename the laptop makes after hearing of the phone's wins, though its clock reads a day earlier.",
+  "now": "2026-12-02T22:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "habits": [
+      {
+        "name": "Floss at night",
+        "rev": 3
+      }
+    ],
+    "state": {
+      "habits.events": [
+        {
+          "id": 1,
+          "day": "2026-12-02",
+          "at": "2026-12-02T20:30:00.000Z",
+          "by": "me"
+        },
+        {
+          "id": 2,
+          "day": "2026-12-03",
+          "at": "2026-12-03T20:00:00.000Z",
+          "by": "me"
+        }
+      ]
+    }
+  },
+  "queries": [
+    {
+      "read": "habit",
+      "id": 1,
+      "expect": {
+        "name": "Floss at night",
+        "today": {
+          "day": "2026-12-02",
+          "state": "done",
+          "done": 1,
+          "total": 1,
+          "slots": [
+            {
+              "id": "once",
+              "done": true,
+              "at": "2026-12-02T20:30:00.000Z",
+              "by": "me",
+              "source": "manual",
+              "checkins": [
+                1
+              ]
+            }
+          ]
+        },
+        "yesterday": {
+          "day": "2026-12-01",
+          "state": "open",
+          "done": 0,
+          "total": 1,
+          "slots": [
+            {
+              "id": "once",
+              "done": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796212800000,"c":1,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Floss","schedule":{"kind":"daily","slots":[{"id":"once","name":"","remind":null,"from":null,"until":null,"nudge":null}]}},"num":{"habit":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796243400000,"c":0,"at":"2026-12-02T20:30:00.000Z","z":"America/Los_Angeles","k":"habit.checkin","p":{"habit":1,"at":"2026-12-02T20:30:00.000Z","zone":"America/Los_Angeles","day":"2026-12-02","source":"manual","slot":"once","num":{"hev":1}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796331000000,"c":1,"at":"2026-12-02T20:55:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"hev":2}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796331000000,"c":2,"at":"2026-12-02T21:05:00.000Z","z":"America/New_York","k":"habit.set","p":{"habit":1,"fields":{"name":"Floss at night"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796212800000,"c":0,"at":"2026-12-02T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796328000000,"c":0,"at":"2026-12-03T20:00:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-03T20:00:00.000Z","zone":"Europe/London","day":"2026-12-03","source":"manual","slot":"once"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796331000000,"c":0,"at":"2026-12-03T20:50:00.000Z","z":"Europe/London","k":"habit.set","p":{"habit":1,"fields":{"name":"Flossing"}}}
+    ]
+  }
+}

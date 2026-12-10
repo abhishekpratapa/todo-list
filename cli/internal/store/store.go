@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +41,11 @@ type Store struct {
 	Loc     *time.Location // the same
 	Now     func() time.Time
 
-	last fold.Stamp // the latest stamp in any log
-	prov int        // the last provisional number this device gave
+	last    fold.Stamp      // the latest stamp in any log
+	prov    int             // the last provisional number this device gave
+	touched map[string]bool // the parts the last change made changed
+
+	checkpointed int // how many events the last checkpoint written or read holds
 
 	// OnChange is called, holding nothing, after events are taken in or a
 	// change is made, with the parts of the list that may have changed.
@@ -57,6 +61,9 @@ func Open(dataDir, name string) (*Store, error) {
 	if err != nil {
 		zone, loc = "UTC", time.UTC
 	}
+	// Habits and pre-habits count days where the user is; until a device has
+	// said where that is, it is where this machine is.
+	fold.SystemZone = zone
 	s := &Store{
 		Dir: dataDir, SyncDir: filepath.Join(dataDir, "sync"),
 		Zone: zone, Loc: loc, Now: time.Now,
@@ -207,7 +214,16 @@ func (s *Store) Reload() error {
 		}
 	}
 	s.Folder = fold.NewFolder()
-	s.Folder.Load(all)
+	sorted := append([]*fold.Event(nil), all...)
+	sort.SliceStable(sorted, func(i, j int) bool { return fold.Compare(sorted[i], sorted[j]) < 0 })
+	s.checkpointed = 0
+	if pos, state, ok := s.findCheckpoint(sorted); ok {
+		s.Folder.LoadFrom(sorted, pos, state)
+		s.checkpointed = pos
+	} else {
+		s.Folder.Load(sorted)
+	}
+	s.maybeCheckpoint()
 	return nil
 }
 
@@ -245,18 +261,12 @@ func (e *ErrRefused) Unwrap() error { return e.Err }
 func (s *Store) Commit(kind string, p *fold.Obj, o Opts) (any, *fold.Event, error) {
 	s.mu.Lock()
 	value, ev, err := s.commitLocked(kind, p, o)
+	touched := s.touched
 	s.mu.Unlock()
 	if err == nil && ev != nil && s.OnChange != nil {
-		s.OnChange(kinds(kind), true)
+		s.OnChange(touched, true)
 	}
 	return value, ev, err
-}
-
-func kinds(kind string) map[string]bool {
-	if strings.HasPrefix(kind, "task.") {
-		return map[string]bool{"todos": true}
-	}
-	return map[string]bool{}
 }
 
 func (s *Store) stamp(kind string, p *fold.Obj, o Opts) *fold.Event {
@@ -340,7 +350,9 @@ func (s *Store) commitLocked(kind string, draft *fold.Obj, o Opts) (any, *fold.E
 		}
 	}
 	s.last = fold.Stamp{T: t.ev.T, C: t.ev.C}
+	s.touched = t.res.Touched
 	s.Folder.Adopt(t.ev, t.trial)
+	s.maybeCheckpoint()
 	return t.res.Value, t.ev, nil
 }
 
@@ -433,5 +445,6 @@ func (s *Store) takeLocked(lines []string, own bool) (int, string, map[string]bo
 		}
 	}
 	touched := s.Folder.Add(fresh)
+	s.maybeCheckpoint()
 	return taken, ahead, touched, nil
 }

@@ -1,0 +1,263 @@
+{
+  "hash": "3d6e60f0ed0b54374e1df427a3b348d72b87843609dbe21215b5cdb3ca8646b3",
+  "about": "A round that met its bar graduates into a habit, made in the same change from what worked: a slot at the time of day the successes gathered round (where the owner was, Los Angeles, whichever device logged them), and the place and the bar in its note.",
+  "now": "2026-12-08T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "aspirations": [
+      {
+        "id": 1,
+        "title": "Type fast",
+        "stage": "habit",
+        "habitId": 1,
+        "rounds": [
+          {
+            "n": 1,
+            "plan": {
+              "cue": null,
+              "minimum": null,
+              "schedule": {
+                "kind": "daily"
+              },
+              "length": 7,
+              "time": "08:00",
+              "place": "desk",
+              "conditions": [],
+              "bar": {
+                "minRate": 0.8,
+                "minAttempts": 3,
+                "anchor": "time",
+                "anchorShare": 0.7,
+                "windowMinutes": 30,
+                "maxWindows": 3
+              }
+            },
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "outcome": "graduated",
+            "closedOn": "2026-12-08",
+            "stopped": null,
+            "why": "At desk. Round 1: 6 of 7, 86%; the bar was 80%.",
+            "tuning": {
+              "round.length": 14,
+              "round.perWeek": 7,
+              "bar.minRate": 0.8,
+              "bar.minAttempts": 10,
+              "count.unlogged": "missed",
+              "bar.anchor": "none",
+              "bar.anchorShare": 0.7,
+              "bar.windowMinutes": 30,
+              "bar.maxWindows": 3
+            }
+          }
+        ]
+      }
+    ],
+    "habits": [
+      {
+        "id": 1,
+        "name": "Type fast",
+        "icon": "⌨️",
+        "schedule": {
+          "kind": "daily",
+          "slots": [
+            {
+              "id": "morning",
+              "name": "Morning",
+              "remind": "07:50",
+              "from": "07:50",
+              "until": "08:50",
+              "nudge": null
+            }
+          ]
+        },
+        "keys": [
+          "aspiration-1-round-1"
+        ]
+      }
+    ]
+  },
+  "queries": [
+    {
+      "read": "aspiration",
+      "id": 1,
+      "expect": {
+        "stage": "habit",
+        "rounds": [
+          {
+            "n": 1,
+            "outcome": "graduated",
+            "rate": 0.8571,
+            "met": true,
+            "calendar": "ddxdddd",
+            "times": {
+              "total": 6,
+              "untimed": 0,
+              "windows": [
+                {
+                  "centre": "08:20",
+                  "from": "07:50",
+                  "until": "08:50",
+                  "first": "08:20",
+                  "last": "08:20",
+                  "count": 5,
+                  "share": 0.8333
+                },
+                {
+                  "centre": "09:10",
+                  "from": "08:40",
+                  "until": "09:40",
+                  "first": "09:10",
+                  "last": "09:10",
+                  "count": 1,
+                  "share": 0.1667
+                }
+              ],
+              "spread": 19,
+              "anchor": {
+                "met": true,
+                "windows": 1,
+                "count": 5,
+                "share": 0.8333
+              }
+            },
+            "places": {
+              "total": 6,
+              "placed": 6,
+              "places": [
+                {
+                  "name": "desk",
+                  "count": 6,
+                  "share": 1
+                }
+              ],
+              "top": {
+                "name": "desk",
+                "count": 6,
+                "share": 1
+              }
+            },
+            "check": {
+              "met": true,
+              "metNow": true,
+              "requirements": [
+                {
+                  "id": "complete",
+                  "met": true,
+                  "day": 7,
+                  "length": 7,
+                  "text": "The round is complete (7 days)."
+                },
+                {
+                  "id": "rate",
+                  "met": true,
+                  "rate": 0.8571,
+                  "minRate": 0.8,
+                  "done": 6,
+                  "asked": 7,
+                  "text": "A rate of 80%: 6 of 7, 86%."
+                },
+                {
+                  "id": "attempts",
+                  "met": true,
+                  "asked": 7,
+                  "need": 3,
+                  "text": "At least 3 days counted: 7."
+                },
+                {
+                  "id": "time",
+                  "met": true,
+                  "windows": 1,
+                  "times": [
+                    "08:20"
+                  ],
+                  "count": 5,
+                  "of": 6,
+                  "share": 0.8333,
+                  "need": 0.7,
+                  "text": "Within ±30 minutes of at most 3 times for 70% of successes: 5 of 6 around 08:20."
+                }
+              ]
+            },
+            "suggestedHabit": {
+              "name": "Type fast",
+              "schedule": {
+                "kind": "daily",
+                "slots": [
+                  {
+                    "name": "Morning",
+                    "remind": "07:50",
+                    "from": "07:50",
+                    "until": "08:50"
+                  }
+                ]
+              },
+              "note": "At desk. Round 1: 6 of 7, 86%; the bar was 80%."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "read": "habit",
+      "id": 1,
+      "expect": {
+        "name": "Type fast",
+        "schedule": {
+          "kind": "daily",
+          "slots": [
+            {
+              "id": "morning",
+              "name": "Morning",
+              "remind": "07:50",
+              "from": "07:50",
+              "until": "08:50",
+              "nudge": null
+            }
+          ]
+        },
+        "today": {
+          "day": "2026-12-08",
+          "state": "open",
+          "done": 0,
+          "total": 1,
+          "slots": [
+            {
+              "id": "morning",
+              "done": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"type faster","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.promote","p":{"aspiration":1,"plan":{"length":7,"time":"08:00","place":"desk","bar":{"minAttempts":3,"anchor":"time"}},"num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":3}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796234400000,"c":0,"at":"2026-12-02T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":4}}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796320800000,"c":0,"at":"2026-12-03T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:3":{"aev":5}}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796407200000,"c":0,"at":"2026-12-04T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:3":{"aev":6}}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796493600000,"c":0,"at":"2026-12-05T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:4":{"aev":7}}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796580000000,"c":0,"at":"2026-12-06T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:4":{"aev":8}}}},
+      {"v":1,"d":"mac-hub1","s":10,"t":1796666400000,"c":0,"at":"2026-12-07T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:5":{"aev":9}}}},
+      {"v":1,"d":"mac-hub1","s":11,"t":1796745600000,"c":0,"at":"2026-12-08T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.graduate","p":{"aspiration":1,"fields":{"name":"Type fast","icon":"⌨️","schedule":{"kind":"daily","slots":[{"id":"morning","name":"Morning","remind":"07:50","from":"07:50","until":"08:50","nudge":null}]}},"round":1,"note":"At desk. Round 1: 6 of 7, 86%; the bar was 80%.","num":{"habit":1,"aev":10}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796142000000,"c":0,"at":"2026-12-01T16:20:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-01","at":"2026-12-01T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796314800000,"c":0,"at":"2026-12-03T16:20:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":2,"outcome":"missed","day":"2026-12-03","at":"2026-12-03T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"lap-two2","s":4,"t":1796487600000,"c":0,"at":"2026-12-05T16:20:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":3,"outcome":"done","day":"2026-12-05","at":"2026-12-05T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"lap-two2","s":5,"t":1796660400000,"c":0,"at":"2026-12-07T16:20:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":4,"outcome":"done","day":"2026-12-07","at":"2026-12-07T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"lap-two2","s":6,"t":1796742000000,"c":0,"at":"2026-12-08T15:00:00.000Z","z":"America/New_York","k":"asp.set","p":{"aspiration":1,"fields":{"title":"Type fast"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796228400000,"c":0,"at":"2026-12-02T16:20:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-02","at":"2026-12-02T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796404200000,"c":0,"at":"2026-12-04T17:10:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":2,"outcome":"done","day":"2026-12-04","at":"2026-12-04T17:10:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796574000000,"c":0,"at":"2026-12-06T16:20:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":3,"outcome":"done","day":"2026-12-06","at":"2026-12-06T16:20:00.000Z","zone":"America/Los_Angeles","named":true,"place":"desk"}}
+    ]
+  }
+}

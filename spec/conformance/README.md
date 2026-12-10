@@ -1,6 +1,6 @@
 # The conformance suite
 
-Plain JSON cases that every implementation of the fold must pass: the Node hub (`src/fold.js`, the reference), and later the Go service and the iPhone app. A case is a set of device logs and what folding them gives. Folding is a pure function of the events, so every implementation that holds the same events must reach exactly the same state, byte for byte. See [docs/SYNC.md](../../docs/SYNC.md), sections 2 to 7 and 22.
+Plain JSON cases that every implementation of the fold must pass: the Node hub (`src/fold.js`, the reference), and later the Go service and the iPhone app. A case is a set of device logs, what folding them gives, and what reading the result shows. Folding is a pure function of the events, so every implementation that holds the same events must reach exactly the same state, byte for byte. See [docs/SYNC.md](../../docs/SYNC.md), sections 2 to 7 and 22.
 
 ```
 spec/conformance/
@@ -9,11 +9,12 @@ spec/conformance/
   cases/<area>/<name>.json
   random/<seed>.json   made by generate.js, checked in
   generate.js          the random scenarios (Node)
+  reads.js             the reads a case may ask, as Node answers them
 ```
 
 Runners:
 - Node: `test/conformance.test.js`, part of `npm test`.
-- Go: `cli/internal/fold/conformance_test.go`, part of `go test ./...` in `cli/`. It folds every case with every delivery listed below and checks the hash. Until the Go fold has habits and aspirations (phase 6), a case holding their events, and each random scenario, is checked on its tasks part only: the runner folds the same logs with Node (`src/fold.js`) and compares that part, and skips the comparison where Node isn't installed.
+- Go: `cli/internal/fold/conformance_test.go`, part of `go test ./...` in `cli/`. It folds every case and random scenario with every delivery listed below, checks the hash and `expect`, and answers `queries` with `fold.Reader`. `TestAgainstNode` also makes fresh random scenarios with `generate.js`, folds them in Node and in Go, and compares the states and the answers to every read at two moments; `CONFORMANCE_SEEDS=201-900 go test ./internal/fold -run TestAgainstNode` runs more. It is skipped where Node isn't installed.
 - Swift: to come with its fold (phase 7).
 
 ## A case
@@ -23,12 +24,18 @@ Runners:
   "hash": "9dbd9d5f…",
   "about": "What the case shows, in a sentence or two.",
   "defaults": { "z": "America/Los_Angeles" },
+  "now": "2026-12-09T17:00:00.000Z",
+  "zone": "America/Los_Angeles",
   "expect": {
     "tasks": [ { "id": 2, "title": "Renew passport", "rev": 3 } ],
     "activity": [ { "id": 2, "activity": [ { "text": "created this task" } ] } ],
     "state": { "meta.aliases": { "iph-thr3:task:-1": 2 }, "todos.nextId": 3 },
     "outcomes": { "iph-thr3:2": "applied", "lap-two2:2": "inert" }
   },
+  "queries": [
+    { "read": "habit", "id": 1, "expect": { "streak": { "current": 3 } } },
+    { "read": "questions", "now": "2026-12-10T17:00:00.000Z", "expect": { "due": [] } }
+  ],
   "logs": {
     "mac-hub1": [ { "v": 1, "d": "mac-hub1", "s": 1, "t": 1796140800000, "c": 0, "at": "…", "z": "…", "k": "device.name", "p": { "name": "Mac", "role": "hub" } } ],
     "iph-thr3": [ … ]
@@ -43,6 +50,19 @@ Runners:
   - `activity`: for each task named by `id`, its activity entries.
   - `state`: paths into the state, dotted (`habits.events.0.slot`), and what is there.
   - `outcomes`: each event's outcome by its uid (`device:s`): `applied`, `already` (an idempotency key already applied) or `inert` (it no longer fits). An event with no entry in `meta.outcomes` was applied.
+- **`queries`**: what a reader is shown of the folded state, for what is worked out when read and never stored (a streak, a round's checklist, the questions due). Each names a `read` and what it takes, and is answered as of `now` (the query's, else the case's: ISO time or milliseconds) on a device in `zone` (likewise; UTC when nothing gives it). `expect` is matched as above; a refusal is answered `{ "error": "…", "code": "…" }`. The reads, each an API route's answer:
+
+  | `read` | Takes | Answers as |
+  | --- | --- | --- |
+  | `habits` | `archived` | `GET /habits` |
+  | `habit` | `id` | `GET /habits/{id}` |
+  | `habit.history` | `id`, `from`, `to` | `GET /habits/{id}/history` |
+  | `aspirations` | `stage`, `faded` | `GET /aspirations` |
+  | `aspiration` | `id` | `GET /aspirations/{id}` |
+  | `aspiration.preview` | `text` | `POST /aspirations/preview` |
+  | `tuning` | | `GET /aspirations/tuning` |
+  | `questions` | | `GET /aspirations/feedback` |
+
 - **`hash`**: the SHA-256 of the canonical state (below). Node writes it (`CONFORMANCE_WRITE=1 npm test`, then read the diff); every other implementation must reach it.
 - **`files`** (migration cases only): `todos.json`, `habits.json` and `aspirations.json` as a data folder had them. The hub's log is the events made from them, and the fold of that log must write each file back as it was (with the fields a later version added filled in, as an older version's `load()` filled them). Only the hub migrates, so only Node checks that the events are the files; every implementation folds the log.
 
@@ -92,7 +112,7 @@ The canonical form is JSON with:
 
 ## The random scenarios
 
-`generate.js` makes seeded scenarios: three devices (the hub, a laptop, a phone a day ahead for some seeds), each making random changes against its own fold the way it would be made there (applied live, refused if the rules refuse it, recorded with what was decided), and syncing with the hub at random moments. At the end everyone syncs, and every device must have reached the same state.
+`generate.js` makes seeded scenarios: three devices (the hub, a laptop, a phone a day ahead for some seeds), each making random changes against its own fold the way it would be made there (applied live, refused if the rules refuse it, recorded with what was decided), and syncing with the hub at random moments. The changes cover every kind: tasks and comments, habits (check-ins, skips, undo, edits, zones), aspirations (wishes, promotion, attempts, undo, revision, graduation, dropping and deleting), settings, and answers to the questions and proposals. At the end everyone syncs, and every device must have reached the same state.
 
 ```
 node spec/conformance/generate.js          # writes random/001.json … 020.json

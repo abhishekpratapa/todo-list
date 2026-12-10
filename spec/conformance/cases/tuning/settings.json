@@ -1,0 +1,240 @@
+{
+  "hash": "246e19e4e53c32a8e4d420be90999a4997075280ae901b4cc31d538801a5455b",
+  "about": "Settings changed on several devices: the value stated last holds, a change sent twice with one key counts once, an undo puts back what the change replaced, and a reset puts every setting back with an entry each.",
+  "now": "2026-12-05T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "state": {
+      "aspirations.tuning": {
+        "values": {},
+        "history": [
+          {
+            "id": 1,
+            "key": "round.length",
+            "from": 14,
+            "to": 21,
+            "reason": "Longer rounds",
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-01T16:00:00.000Z",
+            "idem": "k1"
+          },
+          {
+            "id": 2,
+            "key": "bar.minRate",
+            "from": 0.8,
+            "to": 0.7,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-02T16:00:00.000Z"
+          },
+          {
+            "id": 3,
+            "key": "bar.minRate",
+            "from": 0.7,
+            "to": 0.9,
+            "reason": null,
+            "source": "claude",
+            "by": "claude",
+            "via": "Claude Code",
+            "at": "2026-12-02T16:10:00.000Z"
+          },
+          {
+            "id": 5,
+            "key": "questions.perDay",
+            "from": 1,
+            "to": 2,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-03T16:00:00.000Z"
+          },
+          {
+            "id": 4,
+            "key": "round.length",
+            "from": 21,
+            "to": 14,
+            "reason": "Undid change #1",
+            "source": "owner",
+            "by": "me",
+            "undoes": 1,
+            "at": "2026-12-03T16:00:00.000Z"
+          },
+          {
+            "id": 6,
+            "key": "bar.minRate",
+            "from": 0.9,
+            "to": 0.8,
+            "reason": "Reset all to default",
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-04T16:00:00.000Z"
+          },
+          {
+            "id": 7,
+            "key": "questions.perDay",
+            "from": 2,
+            "to": 1,
+            "reason": "Reset all to default",
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-04T16:00:00.000Z"
+          }
+        ],
+        "nextChange": 8
+      }
+    },
+    "outcomes": {
+      "lap-two2:2": "already"
+    }
+  },
+  "queries": [
+    {
+      "read": "tuning",
+      "expect": {
+        "settings": [
+          {
+            "key": "promote.days"
+          },
+          {
+            "key": "promote.window"
+          },
+          {
+            "key": "queue.max"
+          },
+          {
+            "key": "wish.fade"
+          },
+          {
+            "key": "match.similarity"
+          },
+          {
+            "key": "round.length",
+            "value": 14,
+            "isDefault": true,
+            "shown": "14 days"
+          },
+          {
+            "key": "round.perWeek"
+          },
+          {
+            "key": "bar.minRate",
+            "value": 0.8,
+            "isDefault": true,
+            "shown": "80%"
+          },
+          {
+            "key": "bar.minAttempts"
+          },
+          {
+            "key": "count.unlogged"
+          },
+          {
+            "key": "bar.anchor"
+          },
+          {
+            "key": "bar.anchorShare"
+          },
+          {
+            "key": "bar.windowMinutes"
+          },
+          {
+            "key": "bar.maxWindows"
+          },
+          {
+            "key": "reminder.on"
+          },
+          {
+            "key": "reminder.lead"
+          },
+          {
+            "key": "questions.perDay",
+            "value": 1,
+            "isDefault": true,
+            "shown": "1 question"
+          },
+          {
+            "key": "questions.paused"
+          },
+          {
+            "key": "tuning.auto"
+          }
+        ],
+        "history": [
+          {
+            "id": 1,
+            "key": "round.length",
+            "from": 14,
+            "to": 21,
+            "source": "owner"
+          },
+          {
+            "id": 2,
+            "key": "bar.minRate",
+            "from": 0.8,
+            "to": 0.7,
+            "source": "owner"
+          },
+          {
+            "id": 3,
+            "key": "bar.minRate",
+            "from": 0.7,
+            "to": 0.9,
+            "source": "claude"
+          },
+          {
+            "id": 5,
+            "key": "questions.perDay",
+            "from": 1,
+            "to": 2,
+            "source": "owner"
+          },
+          {
+            "id": 4,
+            "key": "round.length",
+            "from": 21,
+            "to": 14,
+            "source": "owner",
+            "undoes": 1
+          },
+          {
+            "id": 6,
+            "key": "bar.minRate",
+            "from": 0.9,
+            "to": 0.8,
+            "source": "owner"
+          },
+          {
+            "id": 7,
+            "key": "questions.perDay",
+            "from": 2,
+            "to": 1,
+            "source": "owner"
+          }
+        ]
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","key":"k1","p":{"key":"round.length","value":21,"reason":"Longer rounds","source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796230800000,"c":0,"at":"2026-12-02T17:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:3":{"change":2}}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796230800000,"c":1,"at":"2026-12-02T17:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"change":3}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"setting.undo","p":{"change":1,"num":{"change":4}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796315400000,"c":0,"at":"2026-12-03T16:30:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:4":{"change":5}}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796400000000,"c":0,"at":"2026-12-04T16:00:00.000Z","z":"America/Los_Angeles","k":"setting.reset","p":{"source":"owner","num":{"change":6}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796142600000,"c":0,"at":"2026-12-01T16:30:00.000Z","z":"America/New_York","k":"setting.set","key":"k1","p":{"key":"round.length","value":21,"source":"owner","prov":1}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/New_York","k":"setting.set","p":{"key":"bar.minRate","value":0.7,"source":"owner","prov":2}},
+      {"v":1,"d":"lap-two2","s":4,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/New_York","k":"setting.set","p":{"key":"questions.perDay","value":2,"source":"owner","prov":3}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796227800000,"c":0,"at":"2026-12-02T16:10:00.000Z","z":"Europe/London","k":"setting.set","by":"claude","via":"Claude Code","p":{"key":"bar.minRate","value":0.9,"source":"claude","prov":1}}
+    ]
+  }
+}

@@ -38,7 +38,7 @@ func (a answer) task() map[string]any { return a.body["task"].(map[string]any) }
 func call(t *testing.T, srv *Server, method, path, body string, headers ...string) answer {
 	t.Helper()
 	req := httptest.NewRequest(method, "http://todos"+path, strings.NewReader(body))
-	if body != "" && !strings.HasPrefix(path, "/api/v1/capture") {
+	if strings.HasPrefix(body, "{") && !strings.HasPrefix(path, "/api/v1/capture") {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
@@ -176,10 +176,7 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("bad field: %d", a.status)
 	}
 
-	// Not here (yet).
-	if a := call(t, srv, "GET", "/api/v1/habits", ""); a.status != 501 || code(a) != "not_yet" {
-		t.Fatalf("habits: %d %+v", a.status, a.body)
-	}
+	// Not here.
 	if a := call(t, srv, "POST", "/api/v1/tasks/~2/claude-session", "{}"); a.status != 404 || code(a) != "not_here" {
 		t.Fatalf("claude: %d", a.status)
 	}

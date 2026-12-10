@@ -1,0 +1,121 @@
+{
+  "hash": "dbd09a09459da8ae22bd39609f4006ff84ce5d96710239f072f72dc8df9360d8",
+  "about": "Questions are worked out, never stored. An answer that says what happened on an empty day logs it; the same question answered on another device meanwhile is inert. \"Not now\" twice rests a question for a week, and \"stop asking\" holds until resumed.",
+  "now": "2026-12-08T18:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "state": {
+      "aspirations.feedback": [
+        {
+          "kind": "answer",
+          "question": "empty:1:1:2026-12-02",
+          "choice": "done",
+          "vote": 1,
+          "ask": "empty",
+          "day": "2026-12-03"
+        },
+        {
+          "kind": "dismiss",
+          "question": "half:1:1",
+          "ask": "half",
+          "day": "2026-12-06"
+        },
+        {
+          "kind": "dismiss",
+          "question": "half:1:1",
+          "ask": "half",
+          "day": "2026-12-07"
+        },
+        {
+          "kind": "stop",
+          "ask": "empty",
+          "day": "2026-12-07"
+        },
+        {
+          "kind": "stop",
+          "ask": "half",
+          "day": "2026-12-07"
+        },
+        {
+          "kind": "resume",
+          "ask": "half",
+          "day": "2026-12-07"
+        }
+      ],
+      "aspirations.events": [
+        {
+          "kind": "express",
+          "day": "2026-12-01"
+        },
+        {
+          "kind": "promote"
+        },
+        {
+          "kind": "attempt",
+          "day": "2026-12-01",
+          "outcome": "done"
+        },
+        {
+          "kind": "attempt",
+          "day": "2026-12-02",
+          "outcome": "done"
+        }
+      ]
+    },
+    "outcomes": {
+      "lap-two2:3": "inert"
+    }
+  },
+  "queries": [
+    {
+      "read": "questions",
+      "expect": {
+        "due": [],
+        "waiting": 0,
+        "shownToday": 0,
+        "stopped": [
+          "empty"
+        ]
+      }
+    },
+    {
+      "read": "questions",
+      "now": "2026-12-15T18:00:00Z",
+      "expect": {
+        "due": [
+          {
+            "id": "missed:1:1",
+            "ask": "missed",
+            "day": "2026-12-11"
+          }
+        ],
+        "waiting": 1
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"type faster","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.promote","p":{"aspiration":1,"plan":{"length":10},"num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796144700000,"c":0,"at":"2026-12-01T17:05:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":3}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796320800000,"c":0,"at":"2026-12-03T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:3":{"aev":4}}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796320800000,"c":1,"at":"2026-12-03T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":4}}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796576400000,"c":0,"at":"2026-12-06T17:00:00.000Z","z":"America/Los_Angeles","k":"feedback.notnow","p":{"question":"half:1:1","q":{"id":"half:1:1","ask":"half","text":"How is the plan for “Type faster”: every day for 10 days?","param":"round.perWeek","aspiration":1,"title":"Type faster","round":1,"day":"2026-12-05","choices":[{"id":"much","label":"Too much"},{"id":"right","label":"About right"},{"id":"easy","label":"Too easy"}],"values":{"setting":7,"round":7}},"num":{"aev":6}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796662800000,"c":0,"at":"2026-12-07T17:00:00.000Z","z":"America/Los_Angeles","k":"feedback.notnow","p":{"question":"half:1:1","q":{"id":"half:1:1","ask":"half","text":"How is the plan for “Type faster”: every day for 10 days?","param":"round.perWeek","aspiration":1,"title":"Type faster","round":1,"day":"2026-12-05","choices":[{"id":"much","label":"Too much"},{"id":"right","label":"About right"},{"id":"easy","label":"Too easy"}],"values":{"setting":7,"round":7}},"num":{"aev":7}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796670000000,"c":0,"at":"2026-12-07T19:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:4":{"aev":8},"lap-two2:5":{"aev":9},"lap-two2:6":{"aev":10}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796144400000,"c":0,"at":"2026-12-01T17:00:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-01","at":"2026-12-01T17:00:00.000Z","zone":"America/New_York"}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796317500000,"c":0,"at":"2026-12-03T17:05:00.000Z","z":"America/New_York","k":"feedback.answer","p":{"question":"empty:1:1:2026-12-02","choice":"missed","prov":3,"q":{"id":"empty:1:1:2026-12-02","ask":"empty","text":"Yesterday, “Type faster”: did it, didn’t, or forgot to log?","param":"count.unlogged","aspiration":1,"title":"Type faster","round":1,"day":"2026-12-02","choices":[{"id":"done","label":"Did it, forgot to log"},{"id":"missed","label":"Didn’t do it"},{"id":"unsure","label":"Can’t remember"}],"values":{"setting":"missed","round":"missed"}},"auto":[]}},
+      {"v":1,"d":"lap-two2","s":4,"t":1796666400000,"c":0,"at":"2026-12-07T18:00:00.000Z","z":"America/New_York","k":"feedback.ask","p":{"ask":"empty","asking":false,"prov":4}},
+      {"v":1,"d":"lap-two2","s":5,"t":1796666700000,"c":0,"at":"2026-12-07T18:05:00.000Z","z":"America/New_York","k":"feedback.ask","p":{"ask":"half","asking":false,"prov":5}},
+      {"v":1,"d":"lap-two2","s":6,"t":1796666760000,"c":0,"at":"2026-12-07T18:06:00.000Z","z":"America/New_York","k":"feedback.ask","p":{"ask":"half","asking":true,"prov":6}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796317200000,"c":0,"at":"2026-12-03T17:00:00.000Z","z":"Europe/London","k":"feedback.answer","p":{"question":"empty:1:1:2026-12-02","choice":"done","prov":2,"q":{"id":"empty:1:1:2026-12-02","ask":"empty","text":"Yesterday, “Type faster”: did it, didn’t, or forgot to log?","param":"count.unlogged","aspiration":1,"title":"Type faster","round":1,"day":"2026-12-02","choices":[{"id":"done","label":"Did it, forgot to log"},{"id":"missed","label":"Didn’t do it"},{"id":"unsure","label":"Can’t remember"}],"values":{"setting":"missed","round":"missed"}},"auto":[]}}
+    ]
+  }
+}

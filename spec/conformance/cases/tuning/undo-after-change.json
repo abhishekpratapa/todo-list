@@ -1,0 +1,56 @@
+{
+  "hash": "9c63faa1e91af8c0da711fccfc557b62118e416640dafbcd47fefc2f4c247bee",
+  "about": "An undo made on a device that hadn't heard the setting was changed again: it no longer has the value the change gave it, so the undo is inert and the later value holds.",
+  "now": "2026-12-03T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "state": {
+      "aspirations.tuning": {
+        "values": {
+          "bar.minRate": 0.6
+        },
+        "history": [
+          {
+            "id": 1,
+            "key": "bar.minRate",
+            "from": 0.8,
+            "to": 0.7,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-01T16:00:00.000Z"
+          },
+          {
+            "id": 2,
+            "key": "bar.minRate",
+            "from": 0.7,
+            "to": 0.6,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-02T16:00:00.000Z"
+          }
+        ],
+        "nextChange": 3
+      }
+    },
+    "outcomes": {
+      "iph-thr3:2": "inert"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"bar.minRate","value":0.7,"source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"change":2}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/New_York","k":"setting.set","p":{"key":"bar.minRate","value":0.6,"source":"owner","prov":1}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796227800000,"c":0,"at":"2026-12-02T16:10:00.000Z","z":"Europe/London","k":"setting.undo","p":{"change":1,"prov":1}}
+    ]
+  }
+}

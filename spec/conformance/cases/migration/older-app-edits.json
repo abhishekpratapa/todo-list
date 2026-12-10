@@ -1,0 +1,63 @@
+{
+  "hash": "a65209bd73fb0e1935e48965f35b752ef8c838525a39b91cefac5a557af3de8a",
+  "about": "An older copy of the app, which writes aspirations.json itself, stops a question and changes a setting. The hub takes in what changed as events: the new feedback entry, and the tuning as the file has it.",
+  "expect": {
+    "state": {
+      "aspirations.feedback": [
+        {
+          "id": 2,
+          "kind": "stop",
+          "ask": "half",
+          "day": "2026-12-02",
+          "at": "2026-12-02T16:00:00.000Z",
+          "by": "me"
+        }
+      ],
+      "aspirations.tuning": {
+        "values": {
+          "round.length": 28
+        },
+        "history": [
+          {
+            "id": 1,
+            "key": "round.length",
+            "from": 14,
+            "to": 21,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-01T16:01:00.000Z"
+          },
+          {
+            "id": 2,
+            "key": "round.length",
+            "from": 21,
+            "to": 28,
+            "reason": null,
+            "source": "owner",
+            "by": "me",
+            "at": "2026-12-02T16:00:00.000Z"
+          }
+        ],
+        "nextChange": 3
+      },
+      "aspirations.nextEventId": 3
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"type faster","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"round.length","value":21,"source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"import.meta","via":"Claude session (older Todos)","p":{"aspirations":{"nextEventId":3},"num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796227200000,"c":1,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"import.feedback","via":"Claude session (older Todos)","p":{"entry":{"id":2,"kind":"stop","ask":"half","day":"2026-12-02","at":"2026-12-02T16:00:00.000Z","by":"me"}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796227200000,"c":2,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"import.tuning","via":"Claude session (older Todos)","p":{"tuning":{"values":{"round.length":28},"history":[{"id":1,"key":"round.length","from":14,"to":21,"reason":null,"source":"owner","by":"me","at":"2026-12-01T16:01:00.000Z"},{"id":2,"key":"round.length","from":21,"to":28,"reason":null,"source":"owner","by":"me","at":"2026-12-02T16:00:00.000Z"}],"nextChange":3},"num":{"change":2}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}}
+    ]
+  }
+}

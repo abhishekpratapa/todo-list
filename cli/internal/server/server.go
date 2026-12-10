@@ -4,8 +4,8 @@
 // own fold so that they work with or without the hub. Plus the sync routes a
 // device has: its status, sync now, setup, repair and off.
 //
-// Habits and aspirations are not here yet (phase 6): those routes answer 501,
-// saying so.
+// Habits, aspirations, their settings and the feedback questions are served
+// too (habits.go), worked out by the same rules as on the Mac (package fold).
 package server
 
 import (
@@ -77,12 +77,27 @@ func writeError(w http.ResponseWriter, err error) {
 	var conflict *fold.ConflictError
 	var notFound *fold.NotFoundError
 	var todo *fold.TodoError
+	var coded *fold.CodedError
 	switch {
 	case errors.As(err, &a):
 	case errors.As(err, &conflict):
-		a = &apiError{status: 409, code: "conflict", message: "This task was changed since you loaded it. Here is the current version.", extra: map[string]any{"current": conflict.Task}}
+		msg := conflict.Msg
+		if msg == "" {
+			msg = "This task was changed since you loaded it. Here is the current version."
+		}
+		a = &apiError{status: 409, code: "conflict", message: msg, extra: map[string]any{"current": conflict.Task}}
 	case errors.As(err, &notFound):
 		a = &apiError{status: 404, code: "not_found", message: notFound.Msg}
+	case errors.As(err, &coded):
+		// Habits and aspirations give some refusals a code of their own, and
+		// graduating before the bar is met says what isn't met.
+		a = &apiError{status: 400, code: coded.Code, message: coded.Msg}
+		if coded.Code == "not_found" {
+			a.status = 404
+		}
+		if coded.Check != nil {
+			a.extra = map[string]any{"check": coded.Check}
+		}
 	case errors.As(err, &todo):
 		a = &apiError{status: 400, code: "invalid", message: todo.Msg}
 	default:
@@ -314,8 +329,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, path string) erro
 		}
 	case "sync":
 		return s.syncRoute(w, r, parts)
-	case "habits", "aspirations":
-		return refuse(501, "not_yet", "Habits and pre-habits aren't kept on this device yet: this todosd keeps tasks only. Until it is updated, use them on the Mac (todos --profile <the Mac's profile> %s).", parts[0])
+	case "habits":
+		return s.habitsRoute(w, r, parts)
+	case "aspirations":
+		return s.aspirationsRoute(w, r, parts)
 	}
 	return refuse(404, "not_found", "No such route: %s /api/v1%s", m, path)
 }
@@ -1129,17 +1146,24 @@ func syncRefusal(err error) error {
 
 // ---------- live updates ----------
 
-// Changed tells the streams what changed.
+// Changed tells the streams what changed: "change" for tasks, "habits" and
+// "aspirations" for those, each with the versions, as the Mac sends them.
 func (s *Server) Changed(touched map[string]bool) {
-	if !touched["todos"] {
-		return
-	}
-	var version any
+	var versions *fold.Obj
 	_ = s.Store.Do(func() error {
-		version = s.Store.State().Obj("todos").Get("version")
+		st := s.Store.State()
+		versions = fold.NewObj("todos", st.Obj("todos").Get("version"), "habits", st.Obj("habits").Get("version"), "aspirations", st.Obj("aspirations").Get("version"))
 		return nil
 	})
-	s.broadcast("event: change\ndata: " + string(fold.Marshal(fold.NewObj("version", version))) + "\n\n")
+	todos := versions.Get("todos")
+	if touched["todos"] {
+		s.broadcast("event: change\ndata: " + string(fold.Marshal(fold.NewObj("version", todos))) + "\n\n")
+	}
+	for _, part := range []string{"habits", "aspirations"} {
+		if touched[part] {
+			s.broadcast("event: " + part + "\ndata: " + string(fold.Marshal(fold.NewObj("version", todos, part, versions.Get(part)))) + "\n\n")
+		}
+	}
 }
 
 // Synced tells the streams a sync ended.

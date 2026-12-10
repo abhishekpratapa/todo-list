@@ -1,0 +1,82 @@
+{
+  "hash": "bf72f530aece3557558026f8052bc81da70c25e8fdfce30cf2ecf37e7047163b",
+  "about": "Where the owner is, as devices report it: the latest report wins, and one written earlier but delivered late changes nothing. A check-in that names its zone counts on the day it was there.",
+  "now": "2026-12-04T03:30:00Z",
+  "zone": "Europe/London",
+  "expect": {
+    "state": {
+      "habits.zone": {
+        "name": "America/New_York",
+        "at": "2026-12-03T12:00:00.000Z"
+      },
+      "habits.events": [
+        {
+          "id": 1,
+          "kind": "done",
+          "day": "2026-12-02",
+          "zone": "Asia/Tokyo"
+        }
+      ]
+    },
+    "outcomes": {}
+  },
+  "queries": [
+    {
+      "read": "habits",
+      "expect": {
+        "zone": "America/New_York",
+        "habits": [
+          {
+            "id": 1,
+            "today": {
+              "day": "2026-12-03",
+              "state": "open",
+              "done": 0,
+              "total": 1,
+              "slots": [
+                {
+                  "id": "once",
+                  "done": false
+                }
+              ]
+            },
+            "yesterday": {
+              "day": "2026-12-02",
+              "state": "done",
+              "done": 1,
+              "total": 1,
+              "slots": [
+                {
+                  "id": "once",
+                  "done": true,
+                  "at": "2026-12-02T13:00:00.000Z",
+                  "by": "me",
+                  "source": "manual",
+                  "checkins": [
+                    1
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Walk","schedule":{"kind":"daily","slots":[{"id":"once","name":"","remind":null,"from":null,"until":null,"nudge":null}]}},"num":{"habit":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796328000000,"c":0,"at":"2026-12-03T20:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"hev":1}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796299200000,"c":0,"at":"2026-12-03T12:00:00.000Z","z":"America/New_York","k":"zone.set","p":{"zone":"America/New_York"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796216400000,"c":0,"at":"2026-12-02T13:00:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-02T13:00:00.000Z","zone":"Asia/Tokyo","named":true,"day":"2026-12-02","source":"manual","slot":"once"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796295600000,"c":0,"at":"2026-12-03T11:00:00.000Z","z":"Europe/London","k":"zone.set","p":{"zone":"Europe/London"}}
+    ]
+  }
+}

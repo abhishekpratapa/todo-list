@@ -1,0 +1,46 @@
+{
+  "hash": "b380cecb706786ccc60c8d4d2f4d3979dc32e5406dafecbcc020350c605af34c",
+  "about": "An aspiration deleted on the hub takes everything it recorded with it. What a device that hadn't heard sent for it afterwards finds nothing to apply to, and is kept in the history as inert.",
+  "now": "2026-12-04T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "aspirations": [],
+    "state": {
+      "aspirations.events": [],
+      "aspirations.nextEventId": 4
+    },
+    "outcomes": {
+      "iph-thr3:3": "inert",
+      "iph-thr3:4": "inert",
+      "iph-thr3:5": "inert"
+    }
+  },
+  "queries": [
+    {
+      "read": "aspiration",
+      "id": 1,
+      "expect": {
+        "error": "No aspiration with id #1"
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"asp.promote","p":{"aspiration":1,"num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796231100000,"c":0,"at":"2026-12-02T17:05:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":3}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.delete","p":{"aspiration":1}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796230800000,"c":0,"at":"2026-12-02T17:00:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-02","at":"2026-12-02T17:00:00.000Z","zone":"Europe/London"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796317200000,"c":0,"at":"2026-12-03T17:00:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":2,"outcome":"done","day":"2026-12-03","at":"2026-12-03T17:00:00.000Z","zone":"Europe/London"}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796317260000,"c":0,"at":"2026-12-03T17:01:00.000Z","z":"Europe/London","k":"asp.undo","p":{"aspiration":1,"prov":3,"at":"2026-12-03T17:01:00.000Z","targets":[3]}},
+      {"v":1,"d":"iph-thr3","s":5,"t":1796317320000,"c":0,"at":"2026-12-03T17:02:00.000Z","z":"Europe/London","k":"asp.set","p":{"aspiration":1,"fields":{"note":"Scales first"}}}
+    ]
+  }
+}

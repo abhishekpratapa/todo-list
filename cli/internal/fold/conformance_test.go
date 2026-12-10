@@ -4,17 +4,15 @@ package fold
 // the Go fold. Every case is folded in every way a device might come to hold
 // its events: one at a time as listed, log by log in every order, every event
 // twice, half and half, from a checkpoint written out and read back. All must
-// reach the same state, which must meet the case's expectations and its hash.
+// reach the same state, which must meet the case's expectations and its hash,
+// and answer the case's queries (what a reader is shown) as it says.
 //
-// Until habits and aspirations are folded here (phase 6), a case or random
-// scenario holding their events can't reach the whole state's hash. For those,
-// the tasks part of the state (the todos, and what the history knows about
-// tasks) is checked against what the Node fold, the reference, makes of the
-// same events, worked out by running it. That needs `node`; without it those
-// are skipped and say so.
+// TestAgainstNode goes further where Node is installed: Node makes fresh random
+// scenarios (spec/conformance/generate.js) and answers a long list of reads of
+// each (spec/conformance/reads.js); the Go fold must reach the same state and
+// give the same answers, byte for byte.
 
 import (
-	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -29,12 +27,15 @@ import (
 var specDir = filepath.Join("..", "..", "..", "spec", "conformance")
 
 type confCase struct {
-	name   string
-	about  string
-	hash   string
-	expect *Obj
-	logs   map[string][]*Event
-	ids    []string
+	name    string
+	about   string
+	hash    string
+	expect  *Obj
+	queries []any
+	now     any
+	zone    string
+	logs    map[string][]*Event
+	ids     []string
 }
 
 func readCase(t *testing.T, file string) confCase {
@@ -48,7 +49,8 @@ func readCase(t *testing.T, file string) confCase {
 		t.Fatalf("%s: %v", file, err)
 	}
 	doc := v.(*Obj)
-	c := confCase{name: strings.TrimSuffix(filepath.Base(file), ".json"), about: doc.Str("about"), hash: doc.Str("hash"), expect: doc.Obj("expect"), logs: map[string][]*Event{}}
+	c := confCase{name: strings.TrimSuffix(filepath.Base(file), ".json"), about: doc.Str("about"), hash: doc.Str("hash"), expect: doc.Obj("expect"),
+		queries: doc.Arr("queries"), now: doc.Get("now"), zone: doc.Str("zone"), logs: map[string][]*Event{}}
 	defaults := doc.Obj("defaults")
 	logs := doc.Obj("logs")
 	for _, d := range logs.Keys() {
@@ -225,55 +227,98 @@ func scratch(events []*Event) *Obj {
 	return f.State
 }
 
-// usesDeferred says whether the case holds an event this build doesn't fold yet.
-func usesDeferred(events []*Event) bool {
-	for _, e := range events {
-		if deferred(e.K) {
-			return true
-		}
-	}
-	return false
-}
-
 func TestConformanceCases(t *testing.T) {
-	var partial []confCase
 	for _, file := range casesIn(t, filepath.Join(specDir, "cases")) {
 		c := readCase(t, file)
 		rel, _ := filepath.Rel(filepath.Join(specDir, "cases"), file)
-		if usesDeferred(allEvents(c)) {
-			c.name = rel
-			partial = append(partial, c)
-			continue
-		}
-		t.Run(rel, func(t *testing.T) {
-			want := scratch(allEvents(c))
-			if got := Hash(want); got != c.hash {
-				t.Errorf("hash %s, want %s\n%s", got, c.hash, Canonical(want))
-			}
-			for name, state := range deliveries(c, rand.New(rand.NewSource(1))) {
-				if Canonical(state) != Canonical(want) {
-					t.Errorf("%s: a different state\n got %s\nwant %s", name, Canonical(state), Canonical(want))
-				}
-			}
-			checkExpect(t, c, want)
-		})
+		t.Run(rel, func(t *testing.T) { checkCase(t, c, rand.New(rand.NewSource(1))) })
 	}
-	t.Run("tasks part, against Node", func(t *testing.T) {
-		checkAgainstNode(t, partial, false)
-	})
 }
 
 func TestConformanceRandom(t *testing.T) {
-	var scenarios []confCase
-	for _, file := range casesIn(t, filepath.Join(specDir, "random")) {
-		c := readCase(t, file)
-		c.name = filepath.Base(file)
-		scenarios = append(scenarios, c)
-	}
-	if len(scenarios) == 0 {
+	files := casesIn(t, filepath.Join(specDir, "random"))
+	if len(files) == 0 {
 		t.Fatal("no random scenarios")
 	}
-	checkAgainstNode(t, scenarios, true)
+	for i, file := range files {
+		c := readCase(t, file)
+		t.Run(filepath.Base(file), func(t *testing.T) { checkCase(t, c, rand.New(rand.NewSource(int64(i+1)))) })
+	}
+}
+
+// checkCase folds a case every way and checks each against its hash and expectations.
+func checkCase(t *testing.T, c confCase, r *rand.Rand) {
+	t.Helper()
+	want := scratch(allEvents(c))
+	if got := Hash(want); got != c.hash {
+		t.Errorf("hash %s, want %s\n%s", got, c.hash, Canonical(want))
+	}
+	for name, state := range deliveries(c, r) {
+		if Canonical(state) != Canonical(want) {
+			t.Errorf("%s: a different state\n got %s\nwant %s", name, Canonical(state), Canonical(want))
+		}
+	}
+	checkExpect(t, c, want)
+	for i, x := range c.queries {
+		q := x.(*Obj)
+		now, zone := c.now, c.zone
+		if q.Has("now") {
+			now = q.Get("now")
+		}
+		if z := q.Str("zone"); z != "" {
+			zone = z
+		}
+		matchValue(t, fmt.Sprintf("query %d (%s)", i+1, q.Str("read")), q.Get("expect"), askRead(want, q, now, zone, ""))
+	}
+}
+
+// askRead answers a query as spec/conformance/reads.js does: a read of state
+// as of now (ISO time or milliseconds) on a device in zone. A refusal is
+// answered { error, code }.
+func askRead(state *Obj, q *Obj, now any, zone, device string) any {
+	ms, ok := now.(float64)
+	if !ok {
+		t, _ := parseTime(now)
+		ms = float64(t)
+	}
+	if zone == "" {
+		zone = "UTC"
+	}
+	r := Reader{State: state, Now: int64(ms), Here: zone, Device: device}
+	text := func(k string) string {
+		s, _ := q.Get(k).(string)
+		return s
+	}
+	var answer any
+	var err error
+	switch q.Str("read") {
+	case "habits":
+		answer = r.ListHabits(truthy(q.Get("archived")))
+	case "habit":
+		answer, err = r.Habit(q.Get("id"))
+	case "habit.history":
+		answer, err = r.HabitHistory(q.Get("id"), text("from"), text("to"))
+	case "aspirations":
+		answer, err = r.ListAspirations(q.Get("stage"), q.Get("faded"))
+	case "aspiration":
+		answer, err = r.Aspiration(q.Get("id"))
+	case "aspiration.preview":
+		answer, err = r.PreviewExpress(q.Get("text"))
+	case "tuning":
+		answer = r.TuningView()
+	case "questions":
+		answer = r.QuestionsDue()
+	default:
+		panic("unknown read " + q.Str("read"))
+	}
+	if err != nil {
+		out := NewObj("error", err.Error())
+		if c, ok := err.(*CodedError); ok && c.Code != "" {
+			out.Set("code", c.Code)
+		}
+		return out
+	}
+	return answer
 }
 
 // ---------- expectations ----------
@@ -325,6 +370,10 @@ func pathIn(v any, p string) any {
 		case *Obj:
 			v = x.Get(k)
 		case []any:
+			if k == "length" {
+				v = float64(len(x))
+				continue
+			}
 			var i int
 			if _, err := fmt.Sscan(k, &i); err != nil || i >= len(x) {
 				return nil
@@ -370,80 +419,69 @@ func matchValue(t *testing.T, where string, want, got any) {
 	}
 }
 
-// ---------- the tasks part, against Node ----------
+// ---------- against Node ----------
 
-// TasksPart is what the state says about tasks: the todos part whole, and the
-// history's notes on tasks. Habits and aspirations are left out.
-func TasksPart(state *Obj, kinds map[string]string) *Obj {
-	meta := state.Obj("meta")
-	aliases := NewObj()
-	for _, k := range meta.Obj("aliases").Keys() {
-		if strings.Contains(k, ":task:") {
-			aliases.Set(k, meta.Obj("aliases").Get(k))
-		}
-	}
-	outcomes := NewObj()
-	for _, uid := range meta.Obj("outcomes").Keys() {
-		if k := kinds[uid]; strings.HasPrefix(k, "task.") || k == "import.task" {
-			outcomes.Set(uid, meta.Obj("outcomes").Get(uid))
-		}
-	}
-	return NewObj(
-		"todos", state.Get("todos"),
-		"hub", meta.Get("hub"), "names", meta.Get("names"),
-		"deleted", meta.Get("deleted"), "conflicts", meta.Get("conflicts"), "setBy", meta.Get("setBy"),
-		"nextOf", meta.Get("nextOf"), "aliases", aliases, "outcomes", outcomes,
-	)
-}
-
-// The same, worked out by the Node fold. It prints one line per scenario.
+// The Node side of TestAgainstNode: for each seed, the scenario generate.js
+// makes, and reads.js's answers to every read of it at two moments, one line each.
 const nodeScript = `
-import fs from 'node:fs';
 const root = process.argv[1];
-const { Folder, canonical } = await import(root + '/src/fold.js');
-for (const m of ['store', 'habits', 'aspirations', 'tuning', 'feedback', 'projection']) await import(root + '/src/' + m + '.js');
-const files = JSON.parse(fs.readFileSync(0, 'utf8'));
-for (const logs of files) {
-  const events = Object.values(logs).flat();
-  const kinds = Object.fromEntries(events.map((e) => [e.d + ':' + e.s, e.k]));
-  const f = new Folder();
-  f.load(events);
-  const s = f.state;
-  const m = s.meta;
-  const pick = (o, keep) => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k)));
-  const part = {
-    todos: s.todos, hub: m.hub, names: m.names, deleted: m.deleted, conflicts: m.conflicts, setBy: m.setBy, nextOf: m.nextOf,
-    aliases: pick(m.aliases, (k) => k.includes(':task:')),
-    outcomes: pick(m.outcomes, (uid) => (kinds[uid] ?? '').startsWith('task.') || kinds[uid] === 'import.task'),
-  };
-  console.log(canonical(part));
+const seeds = JSON.parse(process.argv[2]);
+const G = await import(root + '/spec/conformance/generate.js');
+const { ask } = await import(root + '/spec/conformance/reads.js');
+const { canonical } = await import(root + '/src/fold.js');
+const ZONES = ['America/Los_Angeles', 'America/New_York', 'Europe/London', 'Asia/Tokyo'];
+const TEXTS = ['read more', 'run in the morning', 'type faster', 'learn piano', 'cook at home', 'run more', 'drink water', 'I would like to', ''];
+for (const seed of seeds) {
+  const sc = G.scenario(seed);
+  const s = sc.state;
+  const queries = [
+    { read: 'habits' }, { read: 'habits', archived: true },
+    ...s.habits.habits.flatMap((h) => [{ read: 'habit', id: h.id }, { read: 'habit.history', id: h.id }]),
+    { read: 'habit', id: 999 },
+    { read: 'aspirations' }, { read: 'aspirations', stage: 'all' }, { read: 'aspirations', stage: 'wish' }, { read: 'aspirations', stage: 'wish', faded: true },
+    { read: 'aspirations', stage: 'nonsense' },
+    ...s.aspirations.aspirations.map((a) => ({ read: 'aspiration', id: a.id })),
+    { read: 'aspiration', id: '#999' },
+    ...TEXTS.map((text) => ({ read: 'aspiration.preview', text })),
+    { read: 'tuning' }, { read: 'questions' },
+  ];
+  const last = Math.max(...Object.values(sc.logs).flat().map((e) => e.t));
+  const moments = [last + 2 * 3600e3, last + 9 * 86400e3].map((now, i) => ({ now, zone: ZONES[(seed + i) % ZONES.length] }));
+  const answers = moments.map((m) => queries.map((q) => canonical(ask(s, q, m))));
+  console.log(JSON.stringify({ seed, hash: sc.hash, logs: sc.logs, queries, moments, answers }));
 }
 `
 
-func nodeParts(t *testing.T, cases []confCase) []string {
-	t.Helper()
+// TestAgainstNode: fresh random scenarios, folded here and by Node, must reach
+// the same state and answer every read the same. Forty fixed seeds, and three
+// new ones each run (a failure names its seed); CONFORMANCE_SEEDS asks for others.
+func TestAgainstNode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed: the tasks part can't be checked against the Node fold")
+		t.Skip("node is not installed: Go's answers can't be compared with the reference's")
+	}
+	seeds := []int{}
+	for s := 101; s <= 140; s++ {
+		seeds = append(seeds, s)
+	}
+	first := 100000 + rand.Intn(1000000)
+	seeds = append(seeds, first, first+1, first+2)
+	// CONFORMANCE_SEEDS=201-700 runs those instead, for a longer look.
+	if span := os.Getenv("CONFORMANCE_SEEDS"); span != "" {
+		var from, to int
+		if _, err := fmt.Sscanf(span, "%d-%d", &from, &to); err != nil {
+			t.Fatalf("CONFORMANCE_SEEDS=%s: want from-to", span)
+		}
+		seeds = nil
+		for s := from; s <= to; s++ {
+			seeds = append(seeds, s)
+		}
 	}
 	root, _ := filepath.Abs(filepath.Join(specDir, "..", ".."))
 	tmp := t.TempDir()
-	var input []any
-	for _, c := range cases {
-		logs := NewObj()
-		for _, d := range c.ids {
-			var list []any
-			for _, e := range c.logs[d] {
-				list = append(list, e.M)
-			}
-			logs.Set(d, list)
-		}
-		input = append(input, logs)
-	}
-	cmd := exec.Command(node, "--input-type=module", "-e", nodeScript, "file://"+filepath.ToSlash(root))
+	cmd := exec.Command(node, "--input-type=module", "-e", nodeScript, "file://"+filepath.ToSlash(root), string(Marshal(intList(seeds))))
 	cmd.Env = append(os.Environ(), "TODO_DATA_FILE="+filepath.Join(tmp, "data", "todos.json"), "TODOS_USER_DATA="+filepath.Join(tmp, "user"))
-	cmd.Stdin = strings.NewReader(string(Marshal(input)))
-	outBytes, err := cmd.Output()
+	out, err := cmd.Output()
 	if err != nil {
 		var stderr string
 		if x, ok := err.(*exec.ExitError); ok {
@@ -451,38 +489,43 @@ func nodeParts(t *testing.T, cases []confCase) []string {
 		}
 		t.Fatalf("node: %v\n%s", err, stderr)
 	}
-	lines := strings.Split(strings.TrimSpace(string(outBytes)), "\n")
-	if len(lines) != len(cases) {
-		t.Fatalf("node gave %d answers for %d cases", len(lines), len(cases))
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != len(seeds) {
+		t.Fatalf("node answered %d of %d seeds", len(lines), len(seeds))
 	}
-	return lines
-}
-
-func checkAgainstNode(t *testing.T, cases []confCase, random bool) {
-	if len(cases) == 0 {
-		return
-	}
-	want := nodeParts(t, cases)
-	for i, c := range cases {
-		kinds := map[string]string{}
-		for _, e := range allEvents(c) {
-			kinds[e.UID()] = e.K
+	for _, line := range lines {
+		v, err := Decode([]byte(line))
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Run(c.name, func(t *testing.T) {
-			var r *rand.Rand
-			if random {
-				r = rand.New(rand.NewSource(int64(i + 1)))
+		sc := v.(*Obj)
+		t.Run(fmt.Sprintf("seed %s", jsString(sc.Get("seed"))), func(t *testing.T) {
+			var events []*Event
+			logs := sc.Obj("logs")
+			for _, d := range logs.Keys() {
+				for _, x := range logs.Arr(d) {
+					ev, err := EventFrom(x.(*Obj))
+					if err != nil {
+						t.Fatal(err)
+					}
+					events = append(events, ev)
+				}
 			}
-			states := deliveries(c, r)
-			states["at once"] = scratch(allEvents(c))
-			for name, state := range states {
-				got := Canonical(TasksPart(state, kinds))
-				if got != want[i] {
-					t.Errorf("%s: the tasks part differs from Node's\n got %s\nwant %s", name, got, want[i])
+			state := scratch(events)
+			if got := Hash(state); got != sc.Str("hash") {
+				t.Fatalf("hash %s, want %s", got, sc.Str("hash"))
+			}
+			queries := sc.Arr("queries")
+			for m, x := range sc.Arr("moments") {
+				moment := x.(*Obj)
+				answers := sc.Arr("answers")[m].([]any)
+				for i, q := range queries {
+					got := Canonical(askRead(state, q.(*Obj), moment.Get("now"), moment.Str("zone"), ""))
+					if got != answers[i] {
+						t.Errorf("%s at %s in %s:\n got %s\nwant %s", Canonical(q), ISO(int64(moment.Num("now"))), moment.Str("zone"), got, answers[i])
+					}
 				}
 			}
 		})
 	}
 }
-
-var _ = json.Marshal

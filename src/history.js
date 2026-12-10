@@ -168,8 +168,23 @@ function ready() {
 
 // ---------- reading the list ----------
 
+// Runs fn() reading `state` as the list: what a reader would show of a state
+// folded elsewhere. The conformance suite asks its queries this way, of the
+// state a case's logs fold to. fn must not change anything.
+let reading = null;
+export function readingState(state, fn) {
+  const before = reading;
+  reading = state;
+  try {
+    return fn();
+  } finally {
+    reading = before;
+  }
+}
+
 // The fold as it stands. Callers must not change it.
 export function current() {
+  if (reading) return reading;
   ready();
   return h.folder.state;
 }
@@ -177,6 +192,7 @@ export function current() {
 // One part of the list, refused while its file holds a change that couldn't be
 // taken in (see checkFiles), as an older copy of the app refused to read it.
 export function part(name) {
+  if (reading) return reading[name];
   const state = current();
   if (problems[name]) throw new TodoError(problems[name].message);
   return state[name];

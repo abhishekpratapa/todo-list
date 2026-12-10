@@ -1,0 +1,33 @@
+{
+  "hash": "e244404e2c135874cd2d7b10934b7ed2d62f8e6bcb10a2f652b1a495bd30cb37",
+  "about": "A delivered reminder is recorded with the reminder time it was for. One changed meanwhile on another device is not marked, so it fires again at its new time.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "remindAt": "2026-12-02T17:00:00.000Z",
+        "remindedAt": "2026-12-02T17:00:00.000Z"
+      },
+      {
+        "id": 2,
+        "remindAt": "2026-12-02T19:00:00.000Z",
+        "remindedAt": null
+      }
+    ]
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Call the dentist","remindAt":"2026-12-02T17:00:00.000Z"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Water the plants","remindAt":"2026-12-02T17:00:00.000Z"},"num":{"task":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796230800000,"c":0,"at":"2026-12-02T17:00:00.000Z","z":"America/Los_Angeles","k":"task.reminded","p":{"tasks":[{"task":1,"remindAt":"2026-12-02T17:00:00.000Z"},{"task":2,"remindAt":"2026-12-02T17:00:00.000Z"}]}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796229000000,"c":0,"at":"2026-12-02T16:30:00.000Z","z":"Europe/London","k":"task.set","p":{"task":2,"fields":{"remindAt":"2026-12-02T19:00:00.000Z"}}}
+    ]
+  }
+}

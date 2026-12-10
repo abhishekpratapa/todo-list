@@ -1,0 +1,171 @@
+{
+  "hash": "304a5a370773d466e47d21dbb771acf9e2194a25dee1d44ec4ee1f97bfaa0266",
+  "about": "With one pre-habit at a time, a second wish said often enough waits its turn, and starts when the first is dropped. A dropped aspiration said again is a wish again, counting from that day.",
+  "now": "2026-12-05T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "aspirations": [
+      {
+        "id": 1,
+        "title": "Learn piano",
+        "stage": "wish",
+        "since": "2026-12-04",
+        "queued": null,
+        "phrasings": [
+          "learn piano",
+          "I want to learn piano"
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Cook at home",
+        "stage": "prehabit",
+        "since": null,
+        "queued": null,
+        "phrasings": [
+          "cook at home"
+        ]
+      }
+    ],
+    "state": {
+      "aspirations.events": [
+        {
+          "aspiration": 1,
+          "kind": "express",
+          "day": "2026-12-01"
+        },
+        {
+          "aspiration": 2,
+          "kind": "express",
+          "day": "2026-12-01"
+        },
+        {
+          "aspiration": 1,
+          "kind": "express",
+          "day": "2026-12-02"
+        },
+        {
+          "aspiration": 2,
+          "kind": "express",
+          "day": "2026-12-02"
+        },
+        {
+          "aspiration": 1,
+          "kind": "express",
+          "day": "2026-12-03",
+          "promoted": true
+        },
+        {
+          "aspiration": 1,
+          "kind": "promote",
+          "from": "wish",
+          "to": "prehabit",
+          "auto": true
+        },
+        {
+          "aspiration": 2,
+          "kind": "express",
+          "day": "2026-12-03",
+          "queued": true
+        },
+        {
+          "aspiration": 2,
+          "kind": "queue",
+          "day": "2026-12-03",
+          "ahead": 1
+        },
+        {
+          "aspiration": 1,
+          "kind": "drop",
+          "from": "prehabit",
+          "to": "dropped"
+        },
+        {
+          "aspiration": 2,
+          "kind": "promote",
+          "from": "wish",
+          "to": "prehabit",
+          "auto": true,
+          "fromQueue": true
+        },
+        {
+          "aspiration": 1,
+          "kind": "revive",
+          "day": "2026-12-04",
+          "from": "dropped",
+          "to": "wish"
+        },
+        {
+          "aspiration": 1,
+          "kind": "express",
+          "day": "2026-12-04",
+          "revived": true
+        }
+      ]
+    }
+  },
+  "queries": [
+    {
+      "read": "aspirations",
+      "stage": "all",
+      "expect": {
+        "aspirations": [
+          {
+            "id": 2,
+            "stage": "prehabit",
+            "said": {
+              "days": 3,
+              "needed": 3
+            }
+          },
+          {
+            "id": 1,
+            "stage": "wish",
+            "said": {
+              "days": 1,
+              "needed": 3
+            }
+          }
+        ],
+        "wishes": 1
+      }
+    },
+    {
+      "read": "aspiration.preview",
+      "text": "learn piano",
+      "expect": {
+        "match": {
+          "id": 1,
+          "title": "Learn piano",
+          "stage": "wish"
+        },
+        "days": 1,
+        "saidToday": false,
+        "promotes": false,
+        "line": "A wish: “Learn piano”. Said once before; once more and it becomes a pre-habit."
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796137200000,"c":0,"at":"2026-12-01T15:00:00.000Z","z":"America/Los_Angeles","k":"setting.set","p":{"key":"queue.max","value":1,"source":"owner","num":{"change":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796142600000,"c":0,"at":"2026-12-01T16:30:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-01T16:30:00.000Z","zone":"America/Los_Angeles","num":{"asp":2,"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-02T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":3}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796229000000,"c":0,"at":"2026-12-02T16:30:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-02T16:30:00.000Z","zone":"America/Los_Angeles","num":{"aev":4}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"learn piano","at":"2026-12-03T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":5}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796315400000,"c":0,"at":"2026-12-03T16:30:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"cook at home","at":"2026-12-03T16:30:00.000Z","zone":"America/Los_Angeles","num":{"aev":7}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796486400000,"c":0,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":9}}}},
+      {"v":1,"d":"mac-hub1","s":10,"t":1796486400000,"c":1,"at":"2026-12-05T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":11}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796400000000,"c":0,"at":"2026-12-04T16:00:00.000Z","z":"America/New_York","k":"asp.drop","p":{"aspiration":1,"why":"Not now","prov":2}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796403600000,"c":0,"at":"2026-12-04T17:00:00.000Z","z":"Europe/London","k":"asp.express","p":{"text":"I want to learn piano","prov":1,"at":"2026-12-04T17:00:00.000Z","zone":"Europe/London"}}
+    ]
+  }
+}

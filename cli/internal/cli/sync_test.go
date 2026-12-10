@@ -94,9 +94,15 @@ func TestOnALaptopWithTodosd(t *testing.T) {
 	}
 	expect(ExitNotFound, "copies", "~1", "keep", "1")
 
-	// Habits wait for phase 6, and say so.
-	if code := h.run("habit", "ls"); code == 0 || !strings.Contains(h.err.String(), "tasks only") {
-		t.Fatalf("habits: %d %s", code, h.err.String())
+	// Habits and aspirations are kept here too.
+	if out := expect(0, "habit", "ls"); out != "" {
+		t.Fatalf("habits: %q", out)
+	}
+	if out := expect(0, "wish", "type faster"); !strings.HasPrefix(out, "A new wish: “Type faster”.") {
+		t.Fatalf("wish: %q", out)
+	}
+	if out := expect(0, "prehabit", "ls", "--all"); !strings.Contains(out, "\twish\t1/3\t") || !strings.HasSuffix(out, "\tType faster\n") {
+		t.Fatalf("aspirations: %q", out)
 	}
 }
 

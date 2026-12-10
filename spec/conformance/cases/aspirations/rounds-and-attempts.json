@@ -1,0 +1,196 @@
+{
+  "hash": "6a8372e3f26750cb3606d0a41492f01debbb71e7f014328df317d7e850faeb96",
+  "about": "A pre-habit's days logged on two devices: each day counts once, by the latest outcome logged for it; a day can be logged late, until the next ends; an undo takes back only the attempts the device saw, so one logged elsewhere meanwhile stands.",
+  "now": "2026-12-08T20:00:00Z",
+  "zone": "America/Los_Angeles",
+  "expect": {
+    "state": {
+      "aspirations.events": [
+        {
+          "id": 1,
+          "kind": "express",
+          "day": "2026-12-01"
+        },
+        {
+          "id": 2,
+          "kind": "express",
+          "day": "2026-12-02"
+        },
+        {
+          "id": 3,
+          "kind": "express",
+          "day": "2026-12-03"
+        },
+        {
+          "id": 4,
+          "kind": "promote",
+          "round": 1
+        },
+        {
+          "id": 5,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-12-03"
+        },
+        {
+          "id": 7,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-12-04",
+          "place": "home"
+        },
+        {
+          "id": 6,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "missed",
+          "day": "2026-12-05"
+        },
+        {
+          "id": 8,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-12-05",
+          "place": "Home"
+        },
+        {
+          "id": 10,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-12-06",
+          "backfilled": true
+        },
+        {
+          "id": 9,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-12-07"
+        },
+        {
+          "id": 11,
+          "kind": "undo",
+          "targets": [
+            9
+          ]
+        },
+        {
+          "id": 12,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "missed",
+          "day": "2026-12-07"
+        }
+      ]
+    }
+  },
+  "queries": [
+    {
+      "read": "aspiration",
+      "id": 1,
+      "expect": {
+        "stage": "prehabit",
+        "round": {
+          "n": 1,
+          "start": "2026-12-03",
+          "end": "2026-12-16",
+          "day": 6,
+          "asked": 5,
+          "done": 4,
+          "missed": 1,
+          "rate": 0.8,
+          "calendar": "ddddxo________",
+          "line": "Round 1 · day 6 of 14 · 80%"
+        },
+        "today": {
+          "day": "2026-12-08",
+          "asked": true,
+          "outcome": null
+        },
+        "yesterday": {
+          "day": "2026-12-07",
+          "asked": true,
+          "outcome": "missed",
+          "attempt": 12
+        },
+        "lastPlace": "Home",
+        "attempts": [
+          {
+            "id": 5,
+            "day": "2026-12-03",
+            "outcome": "done",
+            "undone": false
+          },
+          {
+            "id": 7,
+            "day": "2026-12-04",
+            "outcome": "done",
+            "undone": false
+          },
+          {
+            "id": 6,
+            "day": "2026-12-05",
+            "outcome": "missed",
+            "undone": false
+          },
+          {
+            "id": 8,
+            "day": "2026-12-05",
+            "outcome": "done",
+            "undone": false
+          },
+          {
+            "id": 10,
+            "day": "2026-12-06",
+            "outcome": "done",
+            "undone": false
+          },
+          {
+            "id": 9,
+            "day": "2026-12-07",
+            "outcome": "done",
+            "undone": true
+          },
+          {
+            "id": 12,
+            "day": "2026-12-07",
+            "outcome": "missed",
+            "undone": false
+          }
+        ]
+      }
+    }
+  ],
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"read more","at":"2026-12-01T16:00:00.000Z","zone":"America/Los_Angeles","num":{"asp":1,"aev":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"read more","at":"2026-12-02T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796313600000,"c":0,"at":"2026-12-03T16:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"read more","at":"2026-12-03T16:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":3}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796504400000,"c":0,"at":"2026-12-05T21:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"aev":5},"lap-two2:3":{"aev":6}}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796504400000,"c":1,"at":"2026-12-05T21:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":7},"iph-thr3:3":{"aev":8}}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796661000000,"c":0,"at":"2026-12-07T16:30:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:4":{"aev":9}}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796661000000,"c":1,"at":"2026-12-07T16:30:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:4":{"aev":10}}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796745600000,"c":0,"at":"2026-12-08T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:5":{"aev":11}}}},
+      {"v":1,"d":"mac-hub1","s":10,"t":1796745600000,"c":1,"at":"2026-12-08T16:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:5":{"aev":12}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796317200000,"c":0,"at":"2026-12-03T17:00:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-03","at":"2026-12-03T17:00:00.000Z","zone":"America/New_York"}},
+      {"v":1,"d":"lap-two2","s":3,"t":1796490000000,"c":0,"at":"2026-12-05T17:00:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":2,"outcome":"missed","day":"2026-12-05","at":"2026-12-05T17:00:00.000Z","zone":"America/New_York"}},
+      {"v":1,"d":"lap-two2","s":4,"t":1796659200000,"c":0,"at":"2026-12-07T16:00:00.000Z","z":"America/New_York","k":"asp.attempt","p":{"aspiration":1,"prov":3,"outcome":"done","day":"2026-12-07","at":"2026-12-07T15:30:00.000Z","zone":"America/New_York"}},
+      {"v":1,"d":"lap-two2","s":5,"t":1796666400000,"c":0,"at":"2026-12-07T18:00:00.000Z","z":"America/New_York","k":"asp.undo","p":{"aspiration":1,"prov":4,"at":"2026-12-07T18:00:00.000Z","targets":[9]}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796403600000,"c":0,"at":"2026-12-04T17:00:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":1,"outcome":"done","day":"2026-12-04","at":"2026-12-04T17:00:00.000Z","zone":"Europe/London","place":"home","conditions":{"slept well":true},"tags":["evening"]}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796500800000,"c":0,"at":"2026-12-05T20:00:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":2,"outcome":"done","day":"2026-12-05","at":"2026-12-05T20:00:00.000Z","zone":"Europe/London","place":"Home"}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796655600000,"c":0,"at":"2026-12-07T15:00:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":3,"outcome":"done","day":"2026-12-06","at":"2026-12-07T15:00:00.000Z","zone":"Europe/London","backfilled":true}},
+      {"v":1,"d":"iph-thr3","s":5,"t":1796668200000,"c":0,"at":"2026-12-07T18:30:00.000Z","z":"Europe/London","k":"asp.attempt","p":{"aspiration":1,"prov":4,"outcome":"missed","day":"2026-12-07","at":"2026-12-07T18:30:00.000Z","zone":"Europe/London"}}
+    ]
+  }
+}

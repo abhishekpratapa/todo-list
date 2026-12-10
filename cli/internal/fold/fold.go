@@ -134,7 +134,6 @@ const (
 	Applied   Outcome = "applied"
 	Unchanged Outcome = "unchanged" // nothing to do: an idempotency key already seen
 	Inert     Outcome = "inert"     // it no longer fits; the reason is kept in meta.outcomes
-	Deferred  Outcome = "deferred"  // a kind this build doesn't fold yet (habits and aspirations)
 )
 
 // Result is what applying an event gave.
@@ -200,26 +199,11 @@ var kinds = map[string]Kind{}
 
 func defineKind(name string, k Kind) { kinds[name] = k }
 
-// deferredKinds are kinds this build carries in its logs and syncs, but doesn't
-// fold yet: habits, aspirations, tuning and feedback come to the Go service in
-// phase 6. They change nothing in the tasks.
-func deferred(k string) bool {
-	for _, prefix := range []string{"habit.", "asp.", "setting.", "feedback.", "zone."} {
-		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
-			return true
-		}
-	}
-	return false
-}
-
 // ApplyEvent applies one event to state.
 func ApplyEvent(state *Obj, ev *Event, live bool, numbers map[string]*Obj, extra *Live) Result {
 	uid := ev.UID()
 	spec, ok := kinds[ev.K]
 	if !ok {
-		if deferred(ev.K) && !live {
-			return Result{Outcome: Deferred, Touched: map[string]bool{}}
-		}
 		if live {
 			return Result{Outcome: Inert, Value: fmt.Errorf("unknown kind of event: %s", ev.K), Touched: map[string]bool{}}
 		}

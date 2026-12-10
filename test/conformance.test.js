@@ -24,6 +24,7 @@ const SPEC = path.join(REPO, 'spec', 'conformance');
 const { Folder, canonical, compare, uidOf } = await import('../src/fold.js');
 const projection = await import('../src/projection.js');
 const G = await import('../spec/conformance/generate.js');
+const { ask } = await import('../spec/conformance/reads.js');
 const { checkEvent } = await import('./support/kinds.js');
 const WRITE = process.env.CONFORMANCE_WRITE === '1';
 
@@ -201,6 +202,14 @@ function checkExpect(state, expect = {}) {
   }
 }
 
+// What a reader is shown, as of the case's `now`, in its `zone`.
+function checkQueries(state, c) {
+  (c.queries ?? []).forEach(({ expect, ...query }, i) => {
+    const answer = ask(state, query, { now: query.now ?? c.now, zone: query.zone ?? c.zone ?? 'UTC' });
+    match(answer, expect, `query ${i + 1} (${query.read})`);
+  });
+}
+
 function writeHash(file, hash) {
   const text = fs.readFileSync(file, 'utf8');
   const next = /\n {2}"hash": "[0-9a-f]*",\n/.test(text)
@@ -222,6 +231,7 @@ for (const file of casesIn(path.join(SPEC, 'cases'))) {
     sameEverywhere(logs);
     const state = scratch(all(logs));
     checkExpect(state, c.expect);
+    checkQueries(state, c);
     const hash = hashOf(state);
     if (WRITE && c.hash !== hash) writeHash(file, hash);
     else assert.equal(c.hash, hash, 'the hash of the canonical state (CONFORMANCE_WRITE=1 writes it)');
