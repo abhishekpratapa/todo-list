@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local dashboard server: static UI + JSON API + server-sent events that fire
 // whenever the data file changes (including writes from Claude sessions).
-// Run directly with `npm start`, or embedded by the Electron app via startServer().
+// Run directly with `npm start`, or by todosd (src/todosd.js) via startServer().
 //
 // The server always listens on 127.0.0.1 only. With remote access off it behaves
 // as it did in 1.3.0: no sign-in, local requests only. With remote access on
@@ -13,6 +13,9 @@
 // user can open (see socket.js). That listener serves /health and /api/v1, with
 // no sign-in, whether remote access is on or off. It is how the `todos` command
 // reaches the app on this Mac, and the only place local-only routes are served.
+// Under /api/v1/local/ it also serves the routes todosd gives it (`local`), by
+// which the Todos app drives the service (see local-api.js). The app shows the
+// cookie todosd gave it, so its requests on the socket count as the app's own.
 //
 // Given a `host`, this Mac uses another Mac's list (see host.js). What the window
 // and the socket ask for is then passed on to that Mac and answered from its list;
@@ -138,9 +141,11 @@ const cleanLabel = (v) => String(v || '').replace(/[^\w .,()'’-]/g, '').trim()
 // it is disabled, there is no sign-in and nothing new is served.
 //
 // `host` is the other Mac whose list this one uses, from createHost(), or null for
-// this Mac's own. setHost() on the result switches between them while it runs. The
-// desktop app keeps remote access off meanwhile.
-export function startServer({ port = PORT, handoff = null, remote = null, socketPath = null, host: startingHost = null } = {}) {
+// this Mac's own. setHost() on the result switches between them while it runs.
+// todosd keeps remote access off meanwhile.
+//
+// `local` answers /api/v1/local/* on the socket, and only there: (req, res, ctx, url).
+export function startServer({ port = PORT, handoff = null, remote = null, socketPath = null, host: startingHost = null, local: localRoutes = null } = {}) {
   let host = startingHost;
   let localHosts = new Set();
   let lastVersion = load().version;
@@ -313,12 +318,17 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
       json(res, 403, { error: { code: 'forbidden', message: 'Relayed requests are not answered on the local socket.' } });
       return null;
     }
-    return { local: true, remote: false, session: { kind: 'local', id: 'socket' }, proxied: false, secure: false, ip: 'local', bodyLimit: 1_000_000 };
+    // The Todos app shows the cookie todosd gave it: its changes are the owner's own,
+    // made on this Mac, as when the app ran the server itself.
+    const app = remote?.verify(parseCookies(req.headers.cookie)[COOKIE])?.kind === 'app';
+    const session = app ? { kind: 'app', id: 'local' } : { kind: 'local', id: 'socket' };
+    return { local: true, remote: false, session, proxied: false, secure: false, ip: 'local', bodyLimit: 1_000_000 };
   }
 
   // The label recorded with a change so the activity log can say where it came
   // from. Undefined for the Mac app itself, which stays unlabelled as before.
   async function viaLabel(req, ctx) {
+    if (ctx.local && ctx.session.kind === 'app') return undefined;
     if (ctx.local) return cleanLabel(req.headers['x-todos-client']) || 'command line';
     if (!ctx.remote || ctx.session.kind === 'app') return undefined;
     const named = cleanLabel(req.headers['x-todos-client']); // API clients may name themselves
@@ -384,7 +394,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
     const refuseHere = (status, code, message) => json(res, status, { error: { code, message } });
     // Labelled with this Mac and what asked: "(command line)", or what the client calls itself.
     // A Claude session is named by X-Todos-Claude-Session instead, so it is just this Mac.
-    const as = req.headers['x-todos-claude-session'] ? null : cleanLabel(req.headers['x-todos-client']) || 'command line';
+    const as = req.headers['x-todos-claude-session'] || ctx.session.kind === 'app' ? null : cleanLabel(req.headers['x-todos-client']) || 'command line';
     if (p === '/session') return req.method === 'GET' ? json(res, 200, { kind: 'local' }) : refuseHere(404, 'not_found', 'No such endpoint.');
     const cs = p.match(/^\/tasks\/(\d+)\/claude-session$/);
     if (cs) {
@@ -584,6 +594,7 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
   async function routeLocal(req, res, ctx, url) {
     const p = url.pathname;
     if (p === '/health' && req.method === 'GET') return json(res, 200, health());
+    if (p.startsWith('/api/v1/local/') && localRoutes) return localRoutes(req, res, ctx, url);
     if (p.startsWith('/api/v1/')) return host ? v1ViaHost(req, res, ctx, url) : v1(req, res, ctx, url);
     return json(res, 404, { error: { code: 'not_found', message: 'No such endpoint.' } });
   }

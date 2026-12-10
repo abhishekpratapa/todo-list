@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "todosd": "node src/todosd.js",
     "mcp": "node src/mcp.js",
     "test": "node --test \"test/*.test.js\"",
     "test:app": "node --test --test-concurrency=1 \"test/app/*.test.js\"",

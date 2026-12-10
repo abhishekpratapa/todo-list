@@ -1,7 +1,7 @@
 // Using another Mac's list: the connection to the Todos app on that Mac (the
 // host), over Tailscale, with its access token. While this Mac uses a host, its
 // own server passes the window's and the `todos` command's requests on through
-// this (see server.js), and the desktop app reads the host's list through it.
+// this (see server.js), and todosd reads the host's list through it (host-list.js).
 // This Mac's own list is left alone meanwhile. Node built-ins only.
 
 import http from 'node:http';

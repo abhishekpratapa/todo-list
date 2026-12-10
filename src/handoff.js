@@ -11,12 +11,13 @@
 // What a session is started with, and what is recorded once it has been, come
 // from src/claude-session.js. The `todos` command gets exactly the same through
 // the local socket and runs `claude` itself. This file is the part only the
-// desktop app does: choosing the folder and opening the session.
+// Mac does: choosing the folder and opening the session. todosd runs it; the
+// folder is asked for in the app, which todosd asks over the socket.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSessions, sessionFor, tildify } from '../src/claude-session.js';
+import { createSessions, sessionFor, tildify } from './claude-session.js';
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
@@ -74,7 +75,7 @@ export function startInDesktop({ session }) {
 
 // What the server is given as `handoff`: the dashboard's "Start with Claude"
 // button (info and start), and the socket's claude-session routes (session and
-// started). The app supplies:
+// started). todosd supplies:
 //   settings       its settings: handoffTarget, projectFolders, lastFolder
 //   saveSettings   writes them
 //   pickFolder     (todo, startAt) asks the user for a folder; resolves to it, or to null if they cancel

@@ -20,7 +20,8 @@ const menu = () => {
   return line ? JSON.parse(line.slice(line.indexOf('menu=') + 'menu='.length)) : [];
 };
 const menuHas = (...labels) => until(() => labels.every((label) => menu().includes(label)), 5000);
-const settings = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'settings.json'), 'utf8'));
+// todosd's settings: the switches, and what it has already offered the app to show.
+const settings = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'service.json'), 'utf8'));
 const habit = async (id) => (await ask(app.socketPath, 'GET', `/api/v1/habits/${id}`)).body.habit;
 
 test('the menu bar item lists the habits left today', { skip }, async () => {

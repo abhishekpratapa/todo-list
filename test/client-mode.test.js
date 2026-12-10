@@ -21,7 +21,7 @@ process.env.TODOS_HANDOFF_DRY_RUN = '1';
 
 const { startServer } = await import('../src/server.js');
 const { HostError, MIN_HOST_REVISION, createHost, hostAddress, hostName, onTailnet, recordOnHost } = await import('../src/host.js');
-const { createHandoff } = await import('../electron/handoff.js');
+const { createHandoff } = await import('../src/handoff.js');
 const { tildify } = await import('../src/claude-session.js');
 const REPO = path.resolve(import.meta.dirname, '..');
 const LABEL = 'Test MacBook';

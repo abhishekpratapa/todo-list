@@ -3,9 +3,15 @@
 A Mac app for a todo list shared between you and your Claude sessions. You manage tasks in the app. Claude Code and Cowork sessions read and update the same list through an MCP server bundled inside the app. Changes from any session show up in the window immediately.
 
 ```
-electron/main.js     app shell: window, menus, Dock badge, menu bar item, quick capture, reminders
+src/todosd.js        todosd, the service: the list, the server, the socket, remote access, deciding when to remind
+src/launchd.js       the launchd agent that keeps todosd running, and the step that installs it
+src/local-api.js     the routes by which the app drives todosd, on the socket only
+src/notices.js, src/glance.js  what todosd offers the app to show: notifications, and the menu bar item
+src/access.js, src/host-list.js, src/service-settings.js  remote access, another Mac's list, and todosd's settings
+electron/main.js     the app: window, menus, Dock badge, menu bar item, quick capture, notifications, as a client of todosd
+electron/service.js  the app's line to todosd over the socket, and starting it when nothing answers
 electron/capture-preload.cjs   bridge for the quick-capture panel
-electron/handoff.js  "Start with Claude": chooses the folder and opens a Claude session on a task
+src/handoff.js       "Start with Claude": chooses the folder and opens a Claude session on a task
 electron/pairing.js  the "Pair iPhone" window
 electron/cli-install.js  "Install Command Line Tool": the link to the `todos` command inside the app
 electron/connect.js  the "Use Another Mac's List" window (public/connect.html)
@@ -13,7 +19,7 @@ src/quickadd.js      one-line entry parser ("Renew passport fri !high #personal"
 src/query.js         which tasks a list shows and in what order, and whether a task is ready (also the dashboard's /query.js)
 public/              dashboard UI (vanilla HTML/CSS/JS); markdown.js renders notes safely
 src/store.js         shared JSON store with file locking (safe for many concurrent sessions)
-src/server.js        dashboard server (REST API + live updates); embedded in the app or run via `npm start`
+src/server.js        dashboard server (REST API + live updates); run by todosd, or on its own via `npm start`
 src/api-v1.js        /api/v1, the API for your other devices and the `todos` command (see docs/openapi.json)
 src/socket.js        the local socket the `todos` command uses on this Mac
 src/claude-session.js  what a "Start with Claude" session is started with, for the app's button and the command
@@ -21,7 +27,7 @@ src/host.js          using another Mac's list: the connection to that Mac, which
 src/host-copy.js     copying this Mac's open tasks to the other Mac's list, when it is first used
 src/app-client.js    how the MCP server reaches the list through the app, when it is another Mac's
 src/auth.js          access token, session cookies, rate limits
-src/remote.js        remote-access state shared by the app and the server
+src/remote.js        remote-access state shared by todosd and the server
 src/tailscale.js     reads Tailscale's state; sets up and removes the `tailscale serve` mapping
 src/pairing.js       what the "Pair iPhone" QR code says, and the page that shows it
 src/qr.js            QR code generator (no dependencies)
@@ -198,7 +204,7 @@ At the network address and on port 7420, the API only exists while remote access
 
 ### Keeping the Mac reachable
 
-Other devices can only reach Todos while the app is running and the Mac is awake and on Tailscale. Turn on **Todos → Launch at Login**, let Tailscale start at login, and keep the Mac from sleeping (System Settings → Energy; a display that sleeps is fine). When the Mac can't be reached, the page shows "Offline" and reconnects by itself; scripts and Shortcuts should treat a timeout as "try again later".
+Other devices can only reach Todos while todosd is running (see [The service](#the-service-todosd)) and the Mac is awake and on Tailscale. Choose **Todos → Keep Todos Running in the Background**, let Tailscale start at login, and keep the Mac from sleeping (System Settings → Energy; a display that sleeps is fine). When the Mac can't be reached, the page shows "Offline" and reconnects by itself; scripts and Shortcuts should treat a timeout as "try again later".
 
 ## Using another Mac's list
 
@@ -230,7 +236,7 @@ Choose **Todos → Install Command Line Tool**. This links `~/.local/bin/todos` 
 
 ### On this Mac
 
-The command talks to the running app through a local socket, `~/Library/Application Support/Todos/todos.sock`, which only your user can open. It needs no access token and works whether or not remote access is on. (A socket's path can be at most 103 bytes. If your home folder's path is long enough to push it past that, the socket goes to `~/.todos/todos.sock` instead.)
+The command talks to todosd through a local socket, `~/Library/Application Support/Todos/todos.sock`, which only your user can open. It needs no access token and works whether or not remote access is on. (A socket's path can be at most 103 bytes. If your home folder's path is long enough to push it past that, the socket goes to `~/.todos/todos.sock` instead.)
 
 If the app isn't running, the command can start it for you, with:
 
@@ -238,7 +244,7 @@ If the app isn't running, the command can start it for you, with:
 open -g -a Todos --args --background
 ```
 
-Started this way, the server, the menu bar item, reminders and notifications all run, but no window opens and whatever app you were in stays in front. If the app is already running, nothing visible happens. Opening Todos in the usual way afterwards shows its window.
+Started this way, the menu bar item and notifications run, and todosd with them if it wasn't running, but no window opens and whatever app you were in stays in front. If the app is already running, nothing visible happens. Opening Todos in the usual way afterwards shows its window. With **Keep Todos Running in the Background** on, todosd answers even while the app is closed, so the command rarely needs this.
 
 ### From another machine
 
@@ -255,6 +261,39 @@ The command may also start the app on the Mac over SSH (`ssh your-mac open -g -a
 ```bash
 curl --unix-socket ~/Library/Application\ Support/Todos/todos.sock http://todos/health
 ```
+
+## The service (todosd)
+
+The list is kept by **todosd**, a small service with no window, and the Todos app is a window and a menu bar item onto it. todosd serves the dashboard and the API on port 7420, the `todos` command and Claude sessions on the local socket, and your other devices through Tailscale. It decides when a reminder, the 9 AM summary, a habit reminder or a pre-habit notice is due, and when Claude has updated a task. The app shows these as notifications. It is the same code the app ran inside itself before, moved out so that the list stays reachable while the app is closed (see [docs/SYNC.md](docs/SYNC.md), section 19).
+
+- **Todos → Keep Todos Running in the Background** has macOS keep todosd running with a launchd agent, `~/Library/LaunchAgents/com.abhishekpratapa.todosd.plist`, from login on and whether or not the app is open. It runs on the app's own binary, as the MCP server does, and writes its messages to `~/Library/Logs/Todos/todosd.log`.
+- With it off, the app starts todosd itself, and todosd stops when the app quits, as the server did before.
+- If todosd stops while the app is open, the app starts it again.
+- When there is something to show and the app isn't open, todosd opens it in the background (as `open -g -a Todos --args --background` does). What todosd decides to show is kept in `notices.json` until the app has shown it, so nothing is lost while the app is closed.
+- One todosd serves one data folder. A second one started on the same folder says so and exits.
+- todosd keeps its settings in `~/Library/Application Support/Todos/service.json`: the notification switches, remote access, another Mac's list, and Start with Claude's folders. It takes them from the app's `settings.json` the first time it starts, and leaves `settings.json` as it was. The app keeps only its window's settings there.
+
+Run it from source with `npm run todosd` (or `node src/todosd.js`), in the foreground. It takes the same environment variables as the app.
+
+### Updating to the service
+
+Before this version, the Mac may have had a launchd agent of its own, `com.abhishekpratapa.todos-keepalive`, which reopened the app every 30 seconds if it wasn't running. The service makes it unnecessary. The first time the installed app starts, it offers to set up the service in its place. Choosing **Keep Running** does this, in order:
+
+1. It writes `~/Library/LaunchAgents/com.abhishekpratapa.todosd.plist` and loads it with `launchctl bootstrap gui/$UID …`. Any todosd the app had started itself stops first.
+2. It waits up to 15 seconds for todosd to answer `/health` on the socket, and only then goes on.
+3. If `~/Library/LaunchAgents/com.abhishekpratapa.todos-keepalive.plist` is there, it unloads it (`launchctl bootout gui/$UID/com.abhishekpratapa.todos-keepalive`) and moves the plist to `~/Library/LaunchAgents/disabled/`. Its log is left where it is.
+
+If todosd doesn't answer in step 2, the new agent is unloaded and removed again, the keepalive agent is left exactly as it was, and the app runs todosd itself and says why. To do the same by hand:
+
+```bash
+launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.abhishekpratapa.todosd.plist
+curl --unix-socket ~/Library/Application\ Support/Todos/todos.sock http://todos/health
+launchctl bootout gui/$UID/com.abhishekpratapa.todos-keepalive
+mkdir -p ~/Library/LaunchAgents/disabled
+mv ~/Library/LaunchAgents/com.abhishekpratapa.todos-keepalive.plist ~/Library/LaunchAgents/disabled/
+```
+
+When a newer app starts and finds the agent running an older todosd, it restarts it (`launchctl kickstart -k`) on the new app's code. Turning **Keep Todos Running in the Background** off unloads the agent and removes its plist.
 
 ## Menu bar
 
@@ -307,7 +346,7 @@ Check-ins are only ever added. If your phone and the `todos` command both check 
 
 Habit reminders come from the iPhone: a notification at each time of day's reminder time with **Done** and **Snooze** buttons, a second reminder if it still isn't done, and no reminder at all once you have checked in. How they are scheduled within what iOS allows is in the [iPhone README](ios/README.md#reminders-on-the-iphone).
 
-The Mac stays quiet about habits unless you turn on **Todos → Habit Reminders on This Mac**. With it on, the Mac shows the same reminders at the same times, by its own clock, for whatever is still to do: from a reminder's time until its time of day's hours end (for two hours, where it has none), and each only once. One that came due while the Mac was asleep is shown when it wakes, if it is still in those hours. Clicking one opens the habit. They are plain notifications with no buttons, and like task reminders they need the app to be running.
+The Mac stays quiet about habits unless you turn on **Todos → Habit Reminders on This Mac**. With it on, the Mac shows the same reminders at the same times, by its own clock, for whatever is still to do: from a reminder's time until its time of day's hours end (for two hours, where it has none), and each only once. One that came due while the Mac was asleep is shown when it wakes, if it is still in those hours. Clicking one opens the habit. They are plain notifications with no buttons. Like task reminders, they are decided by todosd and shown by the app, which todosd opens if it isn't.
 
 ### Travel and clock changes
 
@@ -463,7 +502,7 @@ Changes are announced on `/events` as `aspirations`. Attempts and wishes take an
 - **Subtasks**: add a checklist to any task in its details. The card shows progress (for example 2/5), and Claude can add and check off subtasks too.
 - **Markdown notes**: notes render as Markdown (headings, bold, lists, task lists, code, quotes) with clickable links. Click the notes or **Edit** to change them. Links in comments are clickable too.
 - **Repeating tasks**: set **Repeat** to daily, every weekday, weekly, every 2 weeks, monthly, or yearly. Completing the task creates the next occurrence with the next due date and a fresh checklist. The finished one stays in Done as history.
-- **Reminders**: set **Remind me** to a date and time to get a Mac notification then. If you get your reminders on the iPhone app instead, turn off **Todos → Reminder Notifications on This Mac** so you aren't reminded twice; the reminder still shows in the Todos window. Click the notification to open the task. Reminders missed while the app was closed arrive when it next opens. Reminders only fire while the app is running, so turn on **Launch at Login** if you rely on them.
+- **Reminders**: set **Remind me** to a date and time to get a Mac notification then. If you get your reminders on the iPhone app instead, turn off **Todos → Reminder Notifications on This Mac** so you aren't reminded twice; the reminder still shows in the Todos window. Click the notification to open the task. Reminders missed while nothing was running arrive when todosd next starts. With **Keep Todos Running in the Background** on, todosd reminds you even while the app is closed: it opens the app in the background to show the notification.
 - **Daily summary**: at 9 AM (or when the app first opens after that) you get one notification listing what's due today and overdue, which [habits](#habits) and [pre-habits](#aspirations) today asks for, and any streak that can still be saved by logging yesterday. Turn it off with **Todos → Daily Summary at 9 AM**.
 - **Habits**: a strip above the board, once you have one. See [Habits, on the Mac](#on-the-mac).
 - **Pre-habits**: a strip under the habits, once you have one, and the quiet **Aspirations** entry at the foot of the window (or `A`) for wishes and Tuning. See [Aspirations, on the Mac](#on-the-mac-1).
@@ -478,11 +517,11 @@ Changes are announced on `/events` as `aspirations`. Attempts and wishes take an
   - **Todos → Daily Summary at 9 AM**
   - **Todos → Send Test Notification**: use this to check that macOS is allowing notifications from Todos. If nothing appears, allow them in System Settings → Notifications → Todos. Reminders also show as a banner inside the app window either way.
   - **Todos → Install Command Line Tool** and **Uninstall Command Line Tool**: see [The `todos` command](#the-todos-command).
-  - **File → Open in Browser**: the dashboard is also at http://127.0.0.1:7420 while the app runs.
+  - **File → Open in Browser**: the dashboard is also at http://127.0.0.1:7420 while todosd runs.
   - **File → Show Data File in Finder**
   - **File → Copy Claude Code Setup Command**
 
-Closing the window keeps the app running in the Dock (normal Mac behavior), so the badge stays current. Quit with `⌘Q`. Claude can read and update your todos even when the app isn't running. The app just shows the changes the next time you open it.
+Closing the window keeps the app running in the Dock (normal Mac behavior), so the badge stays current. Quit with `⌘Q`; with **Keep Todos Running in the Background** on, todosd goes on serving the list. Claude can read and update your todos even when the app isn't running. The app just shows the changes the next time you open it.
 
 ## Dependencies, start dates and waiting
 
@@ -585,7 +624,7 @@ You can ask Claude things like:
 
 ## Data
 
-Everything lives in `~/Library/Application Support/Todos/data/`. The app, the dev server, and every MCP process all use this folder, no matter where the code runs from.
+Everything lives in `~/Library/Application Support/Todos/data/`. todosd, the dev server, and every MCP process all use this folder, no matter where the code runs from.
 
 The list itself is a **history**, in `data/sync/`: every change is an event, appended to a log (`sync/logs/<device>.jsonl`, one event per line), and the list is worked out from the events. This is what lets the list be shared between devices later on (see [docs/SYNC.md](docs/SYNC.md)). Writes are appended under a lock (`sync/lock`), so the app and any number of Claude sessions can change the list at the same time safely. `sync/fold/` holds checkpoints of the worked-out list, so it needn't be worked out from the start each time; it can be deleted at any time.
 
@@ -605,6 +644,7 @@ Aspirations are in `aspirations.json`, beside them, under a lock of their own, w
 npm install        # Electron + electron-builder (dev only)
 npm run app        # run the app from source
 npm start          # run just the dashboard server, then open http://127.0.0.1:7420
+npm run todosd     # run todosd, the service, in the foreground (see The service)
 npm test           # the test suite (uses its own temporary data folder), with the sync conformance suite (spec/conformance/)
 node scripts/measure-fold.js  # how long working out the list from 100 000 events takes
 npm run test:app   # tests that run the real app, in the background, as a separate copy on port 7441
@@ -616,15 +656,16 @@ npm run dist:release  # the same, signed, notarized and stapled for other Macs (
 
 `npm run dist` first runs `cli/build.sh` and puts its result in the app bundle. It stops with a message if Go isn't installed or the build produces anything other than a macOS arm64 program.
 
-`npm run test:app` starts a copy of the app with its own settings, data, socket and port, so it can run while the installed app is open. It shows an icon in the Dock for a few seconds, and one test brings the copy to the front on purpose. If the app has been packaged in this checkout, the packaged copy is tested too.
+`npm run test:app` starts a copy of the app with its own settings, data, socket and port, so it can run while the installed app is open. The copy starts its own todosd, or uses one the test started first, as launchd would; launchd itself is never used by a copy run from source or by the tests. It shows an icon in the Dock for a few seconds, and one test brings the copy to the front on purpose. If the app has been packaged in this checkout, the packaged copy is tested too.
 
 | Env var | Default | Purpose |
 | --- | --- | --- |
 | `TODO_DATA_FILE` | `~/Library/Application Support/Todos/data/todos.json` | Use a different data file (handy for testing). The history goes in `sync/` beside it. |
 | `TODO_SYNC_CHECKPOINT_EVERY` | `2000` | How many events apart the history's checkpoints are. The tests make it small. |
-| `TODO_PORT` | `7420` | Dashboard port. If it's taken, the app falls back to a free port. |
+| `TODO_PORT` | `7420` | Dashboard port. If it's taken, todosd falls back to a free port. |
 | `TODOS_SOCKET` | `~/Library/Application Support/Todos/todos.sock` | Where the local socket goes. The path must be 103 bytes or shorter. `npm start` only opens a socket when this is set. |
-| `TODOS_USER_DATA` | `~/Library/Application Support/Todos` | The app's settings folder. Give a second copy of the app its own, or it will find the first one running and hand over to it. |
+| `TODOS_USER_DATA` | `~/Library/Application Support/Todos` | The settings folder the app and todosd share. Give a second copy of the app its own, or it will find the first one running and hand over to it. A copy with this set never uses the launchd agent. |
+| `TODOS_OPEN_APP` | none | The app todosd opens in the background when there is a notice to show and no app is listening (the agent passes `--open-app` instead). Unset, it opens nothing. |
 | `TODOS_BIN_DIR` | `~/.local/bin` | Where Install Command Line Tool puts the link. |
 | `TODOS_CLI_DIR` | `cli` | The command-line client that `npm run dist` builds into the app. |
 

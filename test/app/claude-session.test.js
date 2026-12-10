@@ -57,7 +57,7 @@ test('the running app gives the command line exactly what its own button would r
   const recorded = await ask(app.socketPath, 'POST', `/api/v1/tasks/${task.id}/claude-session`, { folder: elsewhere });
   assert.equal(recorded.status, 200);
   assert.match(recorded.body.task.activity.at(-1).text, /^Started with Claude from terminal in .+\.$/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(app.userData, 'settings.json'), 'utf8')).projectFolders.work, elsewhere);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(app.userData, 'service.json'), 'utf8')).projectFolders.work, elsewhere);
   assert.equal((await ask(app.socketPath, 'GET', `/api/v1/tasks/${task.id}/claude-session`)).body.folder, elsewhere);
   assert.equal(Object.values((await ask(PORT, 'GET', '/api/todos')).body.handoff.folders).length, 1, 'the dashboard shows the same folder next to its button');
 

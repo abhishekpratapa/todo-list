@@ -13,9 +13,10 @@ const PAIR_SECONDS = 60;
 
 let pairWin = null;
 
-// Opens the window (or brings it forward). `remote` is the remote-access state; the
-// window closes when its token is rotated or the setting is switched off.
-export function showPairing({ url, remote, dark, parent }) {
+// Opens the window (or brings it forward). `token` is the access token, which the
+// app has from todosd; `onChange(fn)` calls fn when the token is rotated or the
+// setting is switched, and the window then closes. It returns a function that stops.
+export function showPairing({ url, token, onChange, dark, parent }) {
   if (pairWin && !pairWin.isDestroyed()) return pairWin.focus();
   pairWin = new BrowserWindow({
     width: 380,
@@ -38,11 +39,11 @@ export function showPairing({ url, remote, dark, parent }) {
   pairWin.setContentProtection(true); // not in screenshots, recordings or screen sharing
   pairWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   pairWin.webContents.on('will-navigate', (e) => e.preventDefault());
-  pairWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(pairingPage({ url, token: remote.token, dark }))}`);
+  pairWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(pairingPage({ url, token, dark }))}`);
 
   const close = () => pairWin && !pairWin.isDestroyed() && pairWin.close();
   const timer = setTimeout(close, PAIR_SECONDS * 1000);
-  const unsubscribe = remote.onChange(close);
+  const unsubscribe = onChange(close);
   pairWin.on('closed', () => {
     clearTimeout(timer);
     unsubscribe();

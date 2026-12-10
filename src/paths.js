@@ -5,14 +5,19 @@
 import os from 'node:os';
 import path from 'node:path';
 
-function defaultDataFile() {
-  const base = process.platform === 'darwin'
-    ? path.join(os.homedir(), 'Library', 'Application Support', 'Todos')
-    : path.join(os.homedir(), '.todos');
-  return path.join(base, 'data', 'todos.json');
-}
+const appFolder = () => (process.platform === 'darwin'
+  ? path.join(os.homedir(), 'Library', 'Application Support', 'Todos')
+  : path.join(os.homedir(), '.todos'));
+
+const defaultDataFile = () => path.join(appFolder(), 'data', 'todos.json');
 
 export const DATA_FILE = process.env.TODO_DATA_FILE || defaultDataFile();
+
+// The settings folder the app and todosd share: the Electron app's userData. The
+// app keeps its window settings there, todosd its own (service.json), the access
+// tokens and the Start with Claude launchers. TODOS_USER_DATA moves it, for a
+// copy run from source or by the tests.
+export const USER_DATA = process.env.TODOS_USER_DATA ? path.resolve(process.env.TODOS_USER_DATA) : appFolder();
 export const DATA_DIR = path.dirname(DATA_FILE);
 export const HABITS_FILE = path.join(DATA_DIR, 'habits.json');
 export const ASPIRATIONS_FILE = path.join(DATA_DIR, 'aspirations.json');

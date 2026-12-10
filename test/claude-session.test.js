@@ -17,7 +17,7 @@ fs.writeFileSync(STUB, `#!/bin/sh\npwd -P > '${RAN}.cwd'\n: > '${RAN}.args'\nfor
 process.env.TODOS_CLAUDE_BIN = STUB;
 process.env.TODOS_HANDOFF_DRY_RUN = '1'; // launchers are written, never opened
 
-const { createHandoff, startInDesktop } = await import('../electron/handoff.js');
+const { createHandoff, startInDesktop } = await import('../src/handoff.js');
 const { tildify } = await import('../src/claude-session.js');
 const { createV1 } = await import('../src/api-v1.js');
 const REPO = path.resolve(import.meta.dirname, '..');

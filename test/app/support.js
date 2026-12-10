@@ -1,7 +1,9 @@
 // Support for the tests that run the real app (`npm run test:app`). They start
 // it the way the command-line client does, through `open`, as a copy of its own:
-// its own settings folder, data file, socket, and port 7441. The installed app,
-// its port and its socket are never touched.
+// its own settings folder, data file, socket, and port 7441. The copy starts a
+// todosd of its own with the same environment (or uses one the test started
+// first, as launchd would), and never uses launchd. The installed app, its port
+// and its socket are never touched.
 //
 // The copy runs from a temporary folder, sources included. An app started through
 // `open` answers to macOS for itself, and macOS would stop to ask whether this
@@ -10,7 +12,7 @@
 // These tests put an icon in the Dock for a few seconds, and one of them brings
 // the app to the front on purpose. That is why they are not part of `npm test`.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -129,7 +131,7 @@ export function sandbox({ settings = {}, env = {}, packaged = null } = {}) {
   let startsBefore = 0; // "started:" lines already in the log when this copy was last opened
 
   const app = {
-    root, userData, dataFile, socketPath, log, lines, sources, bundle,
+    root, userData, dataFile, socketPath, log, lines, sources, bundle, environment,
     get pid() {
       return pid;
     },
@@ -142,6 +144,16 @@ export function sandbox({ settings = {}, env = {}, packaged = null } = {}) {
       if (!launched) startsBefore = lines().filter((l) => l.startsWith('started: ')).length;
       launched = true;
       execFileSync('/usr/bin/open', [...flags, '-a', bundle, ...setup, '--args', ...(sources ? [sources] : []), ...args]);
+    },
+
+    // Starts todosd for this copy on its own, as launchd would, before or while the app
+    // runs. Its lines go to the same log. Resolves to the process once it answers.
+    async service() {
+      const out = fs.openSync(log, 'a');
+      const child = spawn(process.execPath, [path.join(sources, 'src', 'todosd.js')], { env: { ...process.env, ...environment }, stdio: ['ignore', out, out] });
+      fs.closeSync(out);
+      if (!(await until(async () => (await ask(socketPath, 'GET', '/health'))?.status === 200))) throw new Error(`todosd did not start:\n${lines().join('\n')}`);
+      return child;
     },
 
     // Waits until the app answers its health check on the socket, and learns its pid.

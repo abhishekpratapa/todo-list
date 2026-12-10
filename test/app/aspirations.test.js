@@ -13,7 +13,8 @@ import { ask, sandbox, skip, sleep, until } from './support.js';
 let app;
 after(() => app?.cleanup());
 
-const settings = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'settings.json'), 'utf8'));
+// todosd's settings: the switches, and what it has already offered the app to show.
+const settings = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'service.json'), 'utf8'));
 const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
 const say = (text) => ask(app.socketPath, 'POST', '/api/v1/aspirations', { text });
 

@@ -74,7 +74,8 @@ async function connect(addr, key) {
   await app.state();
   return until(() => app.lines().filter((l) => l.startsWith('connect: '))[before], 20_000);
 }
-const settingsNow = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'settings.json'), 'utf8'));
+// todosd's settings, where the list in use and the reminders shown from it are kept.
+const settingsNow = () => JSON.parse(fs.readFileSync(path.join(app.userData, 'service.json'), 'utf8'));
 
 after(async () => {
   await app?.cleanup();

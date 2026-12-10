@@ -782,6 +782,13 @@ The Electron app *shows* them, because only an app bundle can post macOS notific
 
 Dedupe state such as `aspirationNoticed`, `habitReminded` and `lastSummaryDate` moves from the app's `settings.json` to `todosd`.
 
+*As built in phase 3* (`src/notices.js`), with three differences from the above:
+- **The routes are the app's own, on the socket only:** `GET /api/v1/local/notices`, `POST /api/v1/local/notices/{id}/shown`, and a `notice` event on `GET /api/v1/local/events`, rather than on API v1's `/events`. Only this Mac's app shows these notices, and every other client has reminders of its own. Putting them in API v1 would have sent the phone and the CLI events they must ignore, and promised a route other clients could come to depend on.
+- **A reminder is marked delivered when `todosd` decides it, not when the app acknowledges it.** This is what the app did before (mark first, so a crash can't deliver it twice). The notice itself is kept in `notices.json` in the settings folder until the app acknowledges it, and offered again each time the app connects. So none is lost while the app is closed or `todosd` restarts, and none is shown twice. `task.reminded` written at once also reaches the other devices at the next sync, before the app has even been opened. A notice the app never shows is dropped after a day.
+- **Claude's updates are decided by `todosd` too**, as `claude` notices that the app drops while its window is in front, so they no longer depend on the app having been running when the change came.
+
+The app is opened for a notice only when `todosd` was told which app to open: `--open-app <bundle>` in the launchd agent, or `TODOS_OPEN_APP`. A `todosd` run from source or by the tests opens nothing.
+
 ## 19. The Mac's service
 
 `todosd` on the Mac is `src/todosd.js`, run by the app's own runtime as plain Node, as the MCP server is now. Its launchd agent is `~/Library/LaunchAgents/com.abhishekpratapa.todosd.plist`:
@@ -816,6 +823,18 @@ Dedupe state such as `aspirationNoticed`, `habitReminded` and `lastSummaryDate` 
 3. If the keepalive agent is there, `launchctl bootout gui/$UID/com.abhishekpratapa.todos-keepalive`, and move its plist to `~/Library/LaunchAgents/disabled/`. Leave its log.
 
 If step 2 fails, nothing is removed, and the app runs the server itself as today and says why. That step is written down in the README in phase 3 and **is not done on this machine** during this work.
+
+### As built in phase 3
+
+- **`src/todosd.js`** starts the server with everything the app used to give it: remote access (`src/access.js`), another Mac's list (`src/host-list.js`, which moved out of the app whole), Start with Claude (`src/handoff.js`, moved from `electron/`), the notices (`src/notices.js`) and what the menu bar shows (`src/glance.js`). Run directly, it is `todosd --open-app <bundle>`; `--foreground` is accepted and changes nothing, since it always runs in the foreground.
+- **One per data folder.** `todosd` writes its pid to `data/sync/todosd.pid` and refuses to start while that pid is a live `todosd`, and also when its socket already answers. `sync/lock` stays the log's append lock only: holding it for the life of the process would shut out the MCP servers, which append to the hub's log too. A refused start exits with 0, which the agent's `KeepAlive { SuccessfulExit: false }` leaves be; a crash exits non-zero and is restarted.
+- **Settings.** `todosd` keeps its settings in `service.json` in the settings folder it shares with the app: the switches, what was already shown, remote access, another Mac's list and Start with Claude's folders. It takes them from the app's `settings.json` once, the first time it starts, and leaves that file as it was, so an older app that is put back still finds its settings. Two processes writing one file would undo each other's changes.
+- **The app's routes** are `src/local-api.js`, under `/api/v1/local/` on the socket only (listed at the top of that file). The app reads `/local/app` for the server's address, its cookie, the switches and the state of remote access and of another Mac's list; follows `/local/events` (`state`, `change`, `notice`, `ask`); reads `/local/glance` for the menu bar item and the badge; and changes things through the rest. The confirmations stay in the app, which asks first and then calls `todosd`.
+- **The app is recognised on the socket by its cookie.** It sends the cookie `todosd` gave it, and the socket then counts its requests as the app's (`session.kind: 'app'`), unlabelled in the activity, as the window's always were. Without that, a habit checked in from the menu bar would have read "command line".
+- **Start with Claude asks the app for the folder.** `todosd` runs the session as the app did. When it needs a folder, it sends an `ask` event, and the app shows the folder picker and answers on `POST /local/asks/{id}`. With no app listening, the button's route says to open the app.
+- **Starting `todosd`** (`electron/service.js`): if nothing answers on the socket, the installed app asks launchd (`launchctl kickstart`) when the agent is installed, and otherwise starts `todosd` itself as a child, with `ELECTRON_RUN_AS_NODE=1`. Such a child stops when the app quits, and also when the app dies: its stdin is a pipe from the app. If `todosd` stops while the app is open, the app's event stream notices and starts it again. A copy with `TODOS_USER_DATA` set, as in every test, never uses launchd.
+- **The install step** is `src/launchd.js`. The installed app offers it once at its first start, and **Todos → Keep Todos Running in the Background** turns it on or off afterwards. It is tested against a stand-in for `launchctl` and a home folder of the test's own, and was not run on this machine. After an update, an app that finds the agent's `todosd` on an older version restarts it (`kickstart -k`).
+- **What stays in the app:** the window, the capture panel, the menus and their dialogs, the Dock badge, the menu bar item, the notifications, the folder picker, Pair iPhone (it now gets the token from `todosd`), Use Another Mac's List's window, Install Command Line Tool and Launch at Login. The app no longer imports the store: it reads the list only through `todosd`.
 
 ## 20. The second Mac
 
