@@ -15,6 +15,17 @@ process.env.TODO_DATA_FILE = path.join(tmp, 'data', 'todos.json'); // must be se
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 export const store = await import('../../src/store.js');
+
+// A clean slate for habits and aspirations, as a test starts from. Their files
+// are only a view of the history, so the history goes too (sync/, and the copy
+// of the files it was first made from); the next read makes it again from the
+// todo file that is left, with every task and number as it was.
+export function forget(...files) {
+  for (const file of files) fs.rmSync(file, { force: true });
+  const dir = path.dirname(process.env.TODO_DATA_FILE);
+  fs.rmSync(path.join(dir, 'sync'), { recursive: true, force: true });
+  fs.rmSync(path.join(dir, 'before-sync'), { recursive: true, force: true });
+}
 const { startServer } = await import('../../src/server.js');
 const { createRemote } = await import('../../src/remote.js');
 

@@ -1,0 +1,168 @@
+{
+  "hash": "36a068a28c7c05700e337bc2cf764f1b052c462c96a41f6fe6c10eaea9d45d91",
+  "about": "A wish said on the laptop and again on the phone while apart becomes one wish when they meet, as matching is done by the fold; said on a third day, on the hub, it becomes a pre-habit.",
+  "expect": {
+    "state": {
+      "aspirations.aspirations": [
+        {
+          "id": 1,
+          "title": "Type faster",
+          "phrasings": [
+            "type faster",
+            "I want to type faster",
+            "typing faster"
+          ],
+          "stage": "prehabit",
+          "note": null,
+          "plan": {
+            "schedule": {
+              "kind": "daily"
+            },
+            "length": 14,
+            "time": null,
+            "place": null,
+            "conditions": [],
+            "cue": null,
+            "minimum": null,
+            "bar": {
+              "minRate": 0.8,
+              "minAttempts": 10,
+              "anchor": "none",
+              "anchorShare": 0.7,
+              "windowMinutes": 30,
+              "maxWindows": 3
+            }
+          },
+          "habitId": null,
+          "rounds": [
+            {
+              "n": 1,
+              "plan": {
+                "schedule": {
+                  "kind": "daily"
+                },
+                "length": 14,
+                "time": null,
+                "place": null,
+                "conditions": [],
+                "cue": null,
+                "minimum": null,
+                "bar": {
+                  "minRate": 0.8,
+                  "minAttempts": 10,
+                  "anchor": "none",
+                  "anchorShare": 0.7,
+                  "windowMinutes": 30,
+                  "maxWindows": 3
+                }
+              },
+              "start": "2026-12-03",
+              "end": "2026-12-16",
+              "outcome": null,
+              "closedOn": null,
+              "stopped": null,
+              "why": null,
+              "tuning": {
+                "round.length": 14,
+                "round.perWeek": 7,
+                "bar.minRate": 0.8,
+                "bar.minAttempts": 10,
+                "count.unlogged": "missed",
+                "bar.anchor": "none",
+                "bar.anchorShare": 0.7,
+                "bar.windowMinutes": 30,
+                "bar.maxWindows": 3
+              }
+            }
+          ],
+          "since": null,
+          "queued": null,
+          "rev": 4,
+          "createdBy": "me",
+          "createdAt": "2026-12-01T16:00:00.000Z",
+          "updatedAt": "2026-12-03T18:00:00.000Z",
+          "keys": []
+        }
+      ],
+      "aspirations.events": [
+        {
+          "id": 1,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "type faster",
+          "day": "2026-12-01",
+          "at": "2026-12-01T16:00:00.000Z",
+          "zone": "America/New_York",
+          "by": "me",
+          "created": true
+        },
+        {
+          "id": 2,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "I want to type faster",
+          "day": "2026-12-02",
+          "at": "2026-12-02T16:00:00.000Z",
+          "zone": "Europe/London",
+          "by": "me",
+          "merged": {
+            "score": 1,
+            "with": "Type faster"
+          }
+        },
+        {
+          "id": 3,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "typing faster",
+          "day": "2026-12-03",
+          "at": "2026-12-03T18:00:00.000Z",
+          "zone": "America/Los_Angeles",
+          "by": "me",
+          "merged": {
+            "score": 1,
+            "with": "Type faster"
+          },
+          "promoted": true
+        },
+        {
+          "id": 4,
+          "aspiration": 1,
+          "kind": "promote",
+          "from": "wish",
+          "to": "prehabit",
+          "round": 1,
+          "auto": true,
+          "at": "2026-12-03T18:00:00.000Z",
+          "by": "me"
+        }
+      ],
+      "meta.aliases": {
+        "lap-two2:asp:-1": 1,
+        "lap-two2:aev:-1000": 1,
+        "iph-thr3:aev:-1000": 2
+      }
+    },
+    "outcomes": {
+      "mac-hub1:4": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796230800000,"c":0,"at":"2026-12-02T17:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"asp":1,"aev":1}}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796230800000,"c":1,"at":"2026-12-02T17:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"aev":2}}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796320800000,"c":0,"at":"2026-12-03T18:00:00.000Z","z":"America/Los_Angeles","k":"asp.express","p":{"text":"typing faster","at":"2026-12-03T18:00:00.000Z","zone":"America/Los_Angeles","num":{"aev":3}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/New_York","k":"asp.express","p":{"text":"type faster","prov":1,"at":"2026-12-01T16:00:00.000Z","zone":"America/New_York"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796227200000,"c":0,"at":"2026-12-02T16:00:00.000Z","z":"Europe/London","k":"asp.express","p":{"text":"I want to type faster","prov":1,"at":"2026-12-02T16:00:00.000Z","zone":"Europe/London"}}
+    ]
+  }
+}

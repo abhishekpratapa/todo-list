@@ -1,0 +1,53 @@
+{
+  "hash": "78634634c59694baa6c18dbd4ef832f90365910f622159f911c6d29f2a944208",
+  "about": "A check-in made on the phone for a habit deleted on the hub is inert, with the reason; a skip of the other habit made on the laptop meanwhile stands.",
+  "expect": {
+    "state": {
+      "habits.habits.length": 1,
+      "habits.habits.0.name": "Stretch",
+      "habits.events": [
+        {
+          "id": 1,
+          "habit": 2,
+          "kind": "skip",
+          "slot": null,
+          "day": "2026-12-01",
+          "at": "2026-12-01T17:20:00.000Z",
+          "zone": "America/New_York",
+          "by": "me",
+          "reason": "sore back"
+        }
+      ],
+      "meta.outcomes": {
+        "iph-thr3:2": {
+          "outcome": "inert",
+          "reason": "No habit with id #1"
+        }
+      }
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "mac-hub1:4": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "inert"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Floss","schedule":{"kind":"daily","slots":[{"id":"m","name":"Morning"},{"id":"e","name":"Evening"}]}},"num":{"habit":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796140860000,"c":0,"at":"2026-12-01T16:01:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Stretch","schedule":{"kind":"daily","slots":[{"id":"m","name":"Morning"},{"id":"e","name":"Evening"}]}},"num":{"habit":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796144400000,"c":0,"at":"2026-12-01T17:00:00.000Z","z":"America/Los_Angeles","k":"habit.delete","p":{"habit":1}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"hev":1}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796145600000,"c":0,"at":"2026-12-01T17:20:00.000Z","z":"America/New_York","k":"habit.skip","p":{"habit":2,"prov":1,"at":"2026-12-01T17:20:00.000Z","zone":"America/New_York","day":"2026-12-01","reason":"sore back"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796145000000,"c":0,"at":"2026-12-01T17:10:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-01T17:10:00.000Z","zone":"Europe/London","day":"2026-12-01","source":"manual","slot":"e"}}
+    ]
+  }
+}

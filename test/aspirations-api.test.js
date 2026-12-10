@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test, { after, before } from 'node:test';
-import { boot, store } from './support/helpers.js';
+import { boot, forget, store } from './support/helpers.js';
 
 const aspirations = await import('../src/aspirations.js');
 const habits = await import('../src/habits.js');
@@ -24,8 +24,7 @@ const phone = (method, p, { headers = {}, ...rest } = {}) => s.tailnet(method, `
 // The `todos` command on this Mac: the local socket, with no token.
 const cli = (method, p, options) => s.sock(method, `/api/v1${p}`, options);
 const fresh = () => {
-  fs.rmSync(aspirations.ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(aspirations.ASPIRATIONS_FILE, habits.HABITS_FILE);
 };
 const say = (text, extra = {}) => phone('POST', '/aspirations', { body: { text, zone: ZONE, ...extra } });
 // A wish said on three different days, so it is a pre-habit with round 1 starting today.

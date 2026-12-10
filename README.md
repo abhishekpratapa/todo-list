@@ -585,9 +585,15 @@ You can ask Claude things like:
 
 ## Data
 
-Everything lives in `~/Library/Application Support/Todos/data/todos.json`, a plain JSON file that's easy to back up or inspect. The app, the dev server, and every MCP process all use this file, no matter where the code runs from. Writes use a lock directory plus an atomic rename, so the app and any number of Claude sessions can write at the same time safely.
+Everything lives in `~/Library/Application Support/Todos/data/`. The app, the dev server, and every MCP process all use this folder, no matter where the code runs from.
 
-Habits and their check-ins are in `habits.json` in the same folder, written the same way under a lock of its own. Nothing about habits is ever written to `todos.json`, so a Claude session still running an older copy of the MCP server can neither see nor damage them. The first time a habit is saved, the todo list as it was is copied to `todos.json.before-habits`, once. Setting `TODO_DATA_FILE` moves both files, since `habits.json` goes wherever the todo file is.
+The list itself is a **history**, in `data/sync/`: every change is an event, appended to a log (`sync/logs/<device>.jsonl`, one event per line), and the list is worked out from the events. This is what lets the list be shared between devices later on (see [docs/SYNC.md](docs/SYNC.md)). Writes are appended under a lock (`sync/lock`), so the app and any number of Claude sessions can change the list at the same time safely. `sync/fold/` holds checkpoints of the worked-out list, so it needn't be worked out from the start each time; it can be deleted at any time.
+
+`todos.json`, `habits.json` and `aspirations.json` are still there, plain JSON files that are easy to back up or inspect, in the same shape as before. They are now written from the history after each change, rather than being the list itself. A Claude session still running an older copy of the MCP server reads and writes them directly, as it always did: what it changes is noticed and taken into the history, as changes from a device named "Claude session (older Todos)". If one of them can't be read (it isn't JSON, say), it is copied to `sync/unread/`, that part of the list answers with the same error as before until the file is put right, and the rest of the list goes on working. A file that is deleted is written again.
+
+The first time this version starts on a folder from an earlier one, the three files are copied to `data/before-sync/` and become the first events of the history, every task, number, revision and date as it was. The history is checked against the files before anything else happens, and nothing is changed if they differ. `before-sync/` is never written again; to start the history again from the files, move `sync/` and `before-sync/` away. A deleted task is kept in the history, with any change made to it afterwards, so it can be brought back.
+
+Habits and their check-ins are in `habits.json` in the same folder, under a lock of its own. Nothing about habits is ever written to `todos.json`, so a Claude session still running an older copy of the MCP server can neither see nor damage them. The first time a habit is saved, the todo list as it was is copied to `todos.json.before-habits`, once. Setting `TODO_DATA_FILE` moves both files, since `habits.json` goes wherever the todo file is.
 
 Aspirations are in `aspirations.json`, beside them, under a lock of their own, with their attempts and expressions as events that are only ever added, and the [settings](#tuning), their history and your answers in the same file. Nothing about aspirations is written to `todos.json` or `habits.json`; graduating makes its habit through the habits' own code, like any other habit. `TODO_DATA_FILE` moves it too.
 
@@ -599,7 +605,8 @@ Aspirations are in `aspirations.json`, beside them, under a lock of their own, w
 npm install        # Electron + electron-builder (dev only)
 npm run app        # run the app from source
 npm start          # run just the dashboard server, then open http://127.0.0.1:7420
-npm test           # the test suite (uses its own temporary data folder)
+npm test           # the test suite (uses its own temporary data folder), with the sync conformance suite (spec/conformance/)
+node scripts/measure-fold.js  # how long working out the list from 100 000 events takes
 npm run test:app   # tests that run the real app, in the background, as a separate copy on port 7441
 ios/scripts/test.sh     # the iPhone app's tests (see ios/README.md)
 ios/scripts/install.sh  # build the iPhone app and install it on a connected iPhone
@@ -613,7 +620,8 @@ npm run dist:release  # the same, signed, notarized and stapled for other Macs (
 
 | Env var | Default | Purpose |
 | --- | --- | --- |
-| `TODO_DATA_FILE` | `~/Library/Application Support/Todos/data/todos.json` | Use a different data file (handy for testing) |
+| `TODO_DATA_FILE` | `~/Library/Application Support/Todos/data/todos.json` | Use a different data file (handy for testing). The history goes in `sync/` beside it. |
+| `TODO_SYNC_CHECKPOINT_EVERY` | `2000` | How many events apart the history's checkpoints are. The tests make it small. |
 | `TODO_PORT` | `7420` | Dashboard port. If it's taken, the app falls back to a free port. |
 | `TODOS_SOCKET` | `~/Library/Application Support/Todos/todos.sock` | Where the local socket goes. The path must be 103 bytes or shorter. `npm start` only opens a socket when this is set. |
 | `TODOS_USER_DATA` | `~/Library/Application Support/Todos` | The app's settings folder. Give a second copy of the app its own, or it will find the first one running and hand over to it. |

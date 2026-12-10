@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const habits = await import('../src/habits.js');
 const text = await import('../src/habit-text.js');
@@ -18,7 +18,7 @@ const US = 'en-US';
 const at = (stamp) => zonedInstant(stamp.slice(0, 10), stamp.slice(11), CHICAGO);
 const on = (stamp, fn) => store.withClock(at(stamp), fn);
 function fresh() {
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(habits.HABITS_FILE);
   on('2026-01-01 12:00', () => habits.setZone(CHICAGO));
 }
 

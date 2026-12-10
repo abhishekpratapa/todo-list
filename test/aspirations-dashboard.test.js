@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test, { after, before } from 'node:test';
-import { boot } from './support/helpers.js';
+import { boot, forget } from './support/helpers.js';
 
 const aspirations = await import('../src/aspirations.js');
 const habits = await import('../src/habits.js');
@@ -25,8 +25,7 @@ after(() => {
 });
 
 function fresh() {
-  fs.rmSync(aspirations.ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(aspirations.ASPIRATIONS_FILE, habits.HABITS_FILE);
   habits.setZone('America/Chicago');
 }
 // A pre-habit with its round starting today, said on three days.

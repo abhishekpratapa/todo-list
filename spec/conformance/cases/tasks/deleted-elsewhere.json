@@ -1,0 +1,90 @@
+{
+  "hash": "ce55aa74b14e4e05763c9f82fae3c27b908633175a1de98c752e7ed42960cd7c",
+  "about": "A task deleted on the hub and edited on the phone without knowing: the edit is inert and kept with the deleted task, and restoring it on the laptop brings the task back with the edit. The task that depended on it no longer does, and stays that way.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Call the plumber",
+        "notes": "Ask about Tuesday",
+        "dependsOn": [],
+        "rev": 3
+      },
+      {
+        "id": 2,
+        "title": "Fix the sink",
+        "notes": "",
+        "dependsOn": [],
+        "rev": 2
+      }
+    ],
+    "activity": [
+      {
+        "id": 1,
+        "activity": [
+          {
+            "at": "2026-12-01T18:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "created this task"
+          },
+          {
+            "at": "2026-12-01T20:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "restored this task"
+          },
+          {
+            "at": "2026-12-01T19:10:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "edited notes"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "activity": [
+          {
+            "at": "2026-12-01T18:01:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "created this task"
+          },
+          {
+            "at": "2026-12-01T19:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "no longer depends on #1 \"Call the plumber\", which was deleted"
+          }
+        ]
+      }
+    ],
+    "state": {
+      "meta.deleted": {}
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "mac-hub1:4": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Call the plumber"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796148060000,"c":0,"at":"2026-12-01T18:01:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Fix the sink","dependsOn":[1]},"num":{"task":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"America/Los_Angeles","k":"task.delete","p":{"task":1}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796155200000,"c":0,"at":"2026-12-01T20:00:00.000Z","z":"America/New_York","k":"task.restore","p":{"task":1}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796152200000,"c":0,"at":"2026-12-01T19:10:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"notes":"Ask about Tuesday"},"base":{"notes":null}}}
+    ]
+  }
+}

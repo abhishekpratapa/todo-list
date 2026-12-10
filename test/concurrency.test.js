@@ -130,8 +130,10 @@ test('API, MCP and app writes at the same time lose nothing', async () => {
   assert.ok(task.activity.filter((a) => a.text.startsWith('api-2 comment')).every((a) => a.by === 'me' && a.via === 'phone-2'));
   assert.ok(task.activity.filter((a) => a.text.startsWith('app comment')).every((a) => a.by === 'me' && !a.via));
   assert.ok(task.activity.filter((a) => a.text.startsWith('mcp-a comment')).every((a) => a.by.startsWith('Claude')));
-  const leftovers = fs.readdirSync(path.dirname(process.env.TODO_DATA_FILE)).filter((f) => f !== 'todos.json');
+  const dir = path.dirname(process.env.TODO_DATA_FILE);
+  const leftovers = fs.readdirSync(dir).filter((f) => f !== 'todos.json' && f !== 'sync');
   assert.deepEqual(leftovers, [], 'no lock or temp files remain');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'sync')).filter((f) => f === 'lock' || f.endsWith('.tmp')), [], 'nor in the history beside it');
 });
 
 test('the same keyed change arriving many times at once is still made exactly once', async () => {

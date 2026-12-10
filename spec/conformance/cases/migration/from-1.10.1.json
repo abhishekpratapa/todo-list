@@ -1,0 +1,615 @@
+{
+  "hash": "01c562d9245bc8f6a8095b02603edc174ce7c856c07a040af30da866f3b18c70",
+  "about": "Todos 1.10.1's three files, made by its own code, become the hub's first events: every task, habit, check-in, wish, tuning change and number as the files have them, and every part's version and updatedAt. The files written back from the fold are the files.",
+  "files": {
+    "todos.json": {
+      "version": 8,
+      "nextId": 6,
+      "updatedAt": "2026-12-10T00:37:09.966Z",
+      "todos": [
+        {
+          "id": 1,
+          "title": "Renew passport",
+          "notes": "",
+          "status": "todo",
+          "priority": "high",
+          "due": "2026-11-20",
+          "project": "Home",
+          "tags": [
+            "errands"
+          ],
+          "assignee": "me",
+          "subtasks": [],
+          "repeat": null,
+          "remindAt": null,
+          "remindedAt": null,
+          "dependsOn": [],
+          "startDate": null,
+          "estimateMinutes": null,
+          "waitingOn": null,
+          "waitingSince": null,
+          "links": [],
+          "rev": 1,
+          "createdBy": "me",
+          "createdAt": "2026-12-10T00:37:09.962Z",
+          "updatedAt": "2026-12-10T00:37:09.962Z",
+          "completedAt": null,
+          "activity": [
+            {
+              "at": "2026-12-10T00:37:09.962Z",
+              "by": "me",
+              "kind": "event",
+              "text": "created this task"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Write report",
+          "notes": "",
+          "status": "in_progress",
+          "priority": "medium",
+          "due": null,
+          "project": null,
+          "tags": [],
+          "assignee": "claude",
+          "subtasks": [
+            {
+              "id": 1,
+              "title": "Gather numbers",
+              "done": true
+            },
+            {
+              "id": 2,
+              "title": "Draft",
+              "done": false
+            }
+          ],
+          "repeat": null,
+          "remindAt": null,
+          "remindedAt": null,
+          "dependsOn": [
+            1
+          ],
+          "startDate": null,
+          "estimateMinutes": 90,
+          "waitingOn": null,
+          "waitingSince": null,
+          "links": [],
+          "rev": 2,
+          "createdBy": "claude",
+          "createdAt": "2026-12-10T00:37:09.963Z",
+          "updatedAt": "2026-12-10T00:37:09.964Z",
+          "completedAt": null,
+          "activity": [
+            {
+              "at": "2026-12-10T00:37:09.963Z",
+              "by": "claude",
+              "kind": "event",
+              "text": "created this task",
+              "via": "Claude Code"
+            },
+            {
+              "at": "2026-12-10T00:37:09.964Z",
+              "by": "claude",
+              "kind": "event",
+              "text": "now depends on #1 \"Renew passport\" · moved To do → In progress · checked off \"Gather numbers\"",
+              "via": "Claude Code",
+              "key": "k-1"
+            },
+            {
+              "at": "2026-12-10T00:37:09.964Z",
+              "by": "claude",
+              "kind": "comment",
+              "text": "Started",
+              "via": "Claude Code",
+              "key": "k-1"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Water plants",
+          "notes": "",
+          "status": "done",
+          "priority": "medium",
+          "due": "2026-11-02",
+          "project": null,
+          "tags": [],
+          "assignee": "me",
+          "subtasks": [],
+          "repeat": null,
+          "remindAt": "2026-11-02T17:00:00.000Z",
+          "remindedAt": null,
+          "dependsOn": [],
+          "startDate": null,
+          "estimateMinutes": null,
+          "waitingOn": null,
+          "waitingSince": null,
+          "links": [],
+          "rev": 2,
+          "createdBy": "me",
+          "createdAt": "2026-12-10T00:37:09.964Z",
+          "updatedAt": "2026-12-10T00:37:09.965Z",
+          "completedAt": "2026-12-10T00:37:09.965Z",
+          "activity": [
+            {
+              "at": "2026-12-10T00:37:09.964Z",
+              "by": "me",
+              "kind": "event",
+              "text": "created this task",
+              "via": "iPhone"
+            },
+            {
+              "at": "2026-12-10T00:37:09.965Z",
+              "by": "me",
+              "kind": "event",
+              "text": "moved To do → Done · next occurrence is #4, due 2026-11-09"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Call the bank",
+          "notes": "",
+          "status": "todo",
+          "priority": "medium",
+          "due": null,
+          "project": null,
+          "tags": [],
+          "assignee": "me",
+          "subtasks": [],
+          "repeat": null,
+          "remindAt": null,
+          "remindedAt": "2026-12-10T00:37:09.966Z",
+          "dependsOn": [],
+          "startDate": null,
+          "estimateMinutes": null,
+          "waitingOn": "Raguram's reply",
+          "waitingSince": "2026-12-10T00:37:09.965Z",
+          "links": [
+            "https://example.com/a"
+          ],
+          "rev": 1,
+          "createdBy": "me",
+          "createdAt": "2026-12-10T00:37:09.965Z",
+          "updatedAt": "2026-12-10T00:37:09.965Z",
+          "completedAt": null,
+          "activity": [
+            {
+              "at": "2026-12-10T00:37:09.965Z",
+              "by": "me",
+              "kind": "event",
+              "text": "created this task"
+            }
+          ]
+        }
+      ],
+      "schema": 2
+    },
+    "habits.json": {
+      "schema": 1,
+      "version": 8,
+      "nextId": 3,
+      "nextEventId": 6,
+      "updatedAt": "2026-11-05T16:00:00.000Z",
+      "zone": null,
+      "habits": [
+        {
+          "id": 1,
+          "name": "Floss",
+          "icon": "🦷",
+          "color": "indigo",
+          "dayStart": "03:00",
+          "schedule": {
+            "kind": "daily",
+            "slots": [
+              {
+                "id": "morning",
+                "name": "Morning",
+                "remind": null,
+                "from": null,
+                "until": null,
+                "nudge": null
+              },
+              {
+                "id": "evening",
+                "name": "Evening",
+                "remind": "21:00",
+                "from": null,
+                "until": null,
+                "nudge": null
+              }
+            ]
+          },
+          "retired": [],
+          "history": [
+            {
+              "from": "2026-11-03",
+              "days": null,
+              "slots": [
+                "morning",
+                "evening"
+              ]
+            }
+          ],
+          "pauses": [],
+          "archivedAt": null,
+          "archivedDay": null,
+          "rev": 1,
+          "createdBy": "me",
+          "createdAt": "2026-11-04T16:00:00.000Z",
+          "updatedAt": "2026-11-04T16:00:00.000Z",
+          "keys": []
+        },
+        {
+          "id": 2,
+          "name": "Gym",
+          "icon": null,
+          "color": "indigo",
+          "dayStart": "03:00",
+          "schedule": {
+            "kind": "weekly",
+            "target": 3,
+            "remind": null
+          },
+          "retired": [],
+          "history": [
+            {
+              "from": "2026-11-04",
+              "target": 3
+            }
+          ],
+          "pauses": [
+            {
+              "from": "2026-11-05",
+              "to": null
+            }
+          ],
+          "archivedAt": null,
+          "archivedDay": null,
+          "rev": 2,
+          "createdBy": "me",
+          "createdAt": "2026-11-04T16:00:00.000Z",
+          "updatedAt": "2026-11-05T16:00:00.000Z",
+          "keys": []
+        }
+      ],
+      "events": [
+        {
+          "id": 1,
+          "habit": 1,
+          "kind": "done",
+          "slot": "morning",
+          "day": "2026-11-04",
+          "at": "2026-11-04T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "via": "iPhone",
+          "source": "manual",
+          "key": "c-1"
+        },
+        {
+          "id": 2,
+          "habit": 1,
+          "kind": "done",
+          "slot": "morning",
+          "day": "2026-11-03",
+          "at": "2026-11-04T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "source": "manual",
+          "backfilled": true
+        },
+        {
+          "id": 3,
+          "habit": 1,
+          "kind": "skip",
+          "slot": null,
+          "day": "2026-11-05",
+          "at": "2026-11-05T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "reason": "dentist"
+        },
+        {
+          "id": 4,
+          "habit": 2,
+          "kind": "done",
+          "slot": null,
+          "day": "2026-11-05",
+          "at": "2026-11-05T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "source": "manual"
+        },
+        {
+          "id": 5,
+          "habit": 2,
+          "kind": "undo",
+          "targets": [
+            4
+          ],
+          "at": "2026-11-05T16:00:00.000Z",
+          "by": "me"
+        }
+      ]
+    },
+    "aspirations.json": {
+      "schema": 1,
+      "version": 6,
+      "nextId": 3,
+      "nextEventId": 7,
+      "updatedAt": "2026-11-07T16:00:00.000Z",
+      "zone": null,
+      "aspirations": [
+        {
+          "id": 1,
+          "title": "Type faster",
+          "phrasings": [
+            "type faster",
+            "I want to type faster",
+            "typing faster"
+          ],
+          "stage": "prehabit",
+          "note": null,
+          "plan": {
+            "schedule": {
+              "kind": "daily"
+            },
+            "length": 14,
+            "time": null,
+            "place": null,
+            "conditions": [],
+            "cue": null,
+            "minimum": null,
+            "bar": {
+              "minRate": 0.8,
+              "minAttempts": 10,
+              "anchor": "none",
+              "anchorShare": 0.7,
+              "windowMinutes": 30,
+              "maxWindows": 3
+            }
+          },
+          "habitId": null,
+          "rounds": [
+            {
+              "n": 1,
+              "plan": {
+                "schedule": {
+                  "kind": "daily"
+                },
+                "length": 14,
+                "time": null,
+                "place": null,
+                "conditions": [],
+                "cue": null,
+                "minimum": null,
+                "bar": {
+                  "minRate": 0.8,
+                  "minAttempts": 10,
+                  "anchor": "none",
+                  "anchorShare": 0.7,
+                  "windowMinutes": 30,
+                  "maxWindows": 3
+                }
+              },
+              "start": "2026-11-07",
+              "end": "2026-11-20",
+              "outcome": null,
+              "closedOn": null,
+              "stopped": null,
+              "why": null,
+              "tuning": {
+                "round.length": 14,
+                "round.perWeek": 7,
+                "bar.minRate": 0.8,
+                "bar.minAttempts": 10,
+                "count.unlogged": "missed",
+                "bar.anchor": "none",
+                "bar.anchorShare": 0.7,
+                "bar.windowMinutes": 30,
+                "bar.maxWindows": 3
+              }
+            }
+          ],
+          "since": null,
+          "queued": null,
+          "rev": 4,
+          "createdBy": "me",
+          "createdAt": "2026-11-05T16:00:00.000Z",
+          "updatedAt": "2026-11-07T16:00:00.000Z",
+          "keys": []
+        },
+        {
+          "id": 2,
+          "title": "Learn piano",
+          "phrasings": [
+            "learn piano"
+          ],
+          "stage": "wish",
+          "note": null,
+          "plan": null,
+          "habitId": null,
+          "rounds": [],
+          "since": null,
+          "queued": null,
+          "rev": 1,
+          "createdBy": "me",
+          "createdAt": "2026-11-07T16:00:00.000Z",
+          "updatedAt": "2026-11-07T16:00:00.000Z",
+          "keys": []
+        }
+      ],
+      "tuning": {
+        "values": {
+          "round.length": 21
+        },
+        "history": [
+          {
+            "id": 1,
+            "key": "round.length",
+            "from": 14,
+            "to": 21,
+            "reason": "longer rounds",
+            "source": "owner",
+            "by": "me",
+            "at": "2026-11-07T16:00:00.000Z"
+          }
+        ],
+        "nextChange": 2
+      },
+      "events": [
+        {
+          "id": 1,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "type faster",
+          "day": "2026-11-05",
+          "at": "2026-11-05T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "created": true
+        },
+        {
+          "id": 2,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "I want to type faster",
+          "day": "2026-11-06",
+          "at": "2026-11-06T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "via": "iPhone",
+          "merged": {
+            "score": 1,
+            "with": "Type faster"
+          }
+        },
+        {
+          "id": 3,
+          "aspiration": 1,
+          "kind": "express",
+          "text": "typing faster",
+          "day": "2026-11-07",
+          "at": "2026-11-07T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "claude",
+          "via": "Claude Code",
+          "merged": {
+            "score": 1,
+            "with": "Type faster"
+          },
+          "promoted": true
+        },
+        {
+          "id": 4,
+          "aspiration": 1,
+          "kind": "promote",
+          "from": "wish",
+          "to": "prehabit",
+          "round": 1,
+          "auto": true,
+          "at": "2026-11-07T16:00:00.000Z",
+          "by": "claude",
+          "via": "Claude Code"
+        },
+        {
+          "id": 5,
+          "aspiration": 2,
+          "kind": "express",
+          "text": "learn piano",
+          "day": "2026-11-07",
+          "at": "2026-11-07T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me",
+          "created": true
+        },
+        {
+          "id": 6,
+          "aspiration": 1,
+          "kind": "attempt",
+          "round": 1,
+          "outcome": "done",
+          "day": "2026-11-07",
+          "at": "2026-11-07T16:00:00.000Z",
+          "zone": "America/Chicago",
+          "by": "me"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "rev": 1,
+        "status": "todo",
+        "dependsOn": [],
+        "updatedAt": "2026-12-10T00:37:09.962Z"
+      },
+      {
+        "id": 2,
+        "rev": 2,
+        "status": "in_progress",
+        "dependsOn": [
+          1
+        ],
+        "updatedAt": "2026-12-10T00:37:09.964Z"
+      },
+      {
+        "id": 3,
+        "rev": 2,
+        "status": "done",
+        "dependsOn": [],
+        "updatedAt": "2026-12-10T00:37:09.965Z"
+      },
+      {
+        "id": 5,
+        "rev": 1,
+        "status": "todo",
+        "dependsOn": [],
+        "updatedAt": "2026-12-10T00:37:09.965Z"
+      }
+    ],
+    "state": {
+      "todos.nextId": 6,
+      "todos.version": 8,
+      "todos.updatedAt": "2026-12-10T00:37:09.966Z",
+      "todos.schema": 2,
+      "habits.version": 8,
+      "habits.nextEventId": 6,
+      "aspirations.version": 6,
+      "aspirations.nextEventId": 7,
+      "aspirations.tuning.nextChange": 2
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796839200000,"c":0,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796839200000,"c":1,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.meta","p":{"from":"migration","todos":{"version":8,"nextId":6,"updatedAt":"2026-12-10T00:37:09.966Z","schema":2,"todos":[]}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796839200000,"c":2,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":1,"title":"Renew passport","notes":"","status":"todo","priority":"high","due":"2026-11-20","project":"Home","tags":["errands"],"assignee":"me","subtasks":[],"repeat":null,"remindAt":null,"remindedAt":null,"dependsOn":[],"startDate":null,"estimateMinutes":null,"waitingOn":null,"waitingSince":null,"links":[],"rev":1,"createdBy":"me","createdAt":"2026-12-10T00:37:09.962Z","updatedAt":"2026-12-10T00:37:09.962Z","completedAt":null,"activity":[{"at":"2026-12-10T00:37:09.962Z","by":"me","kind":"event","text":"created this task"}]}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796839200000,"c":3,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":2,"title":"Write report","notes":"","status":"in_progress","priority":"medium","due":null,"project":null,"tags":[],"assignee":"claude","subtasks":[{"id":1,"title":"Gather numbers","done":true},{"id":2,"title":"Draft","done":false}],"repeat":null,"remindAt":null,"remindedAt":null,"dependsOn":[1],"startDate":null,"estimateMinutes":90,"waitingOn":null,"waitingSince":null,"links":[],"rev":2,"createdBy":"claude","createdAt":"2026-12-10T00:37:09.963Z","updatedAt":"2026-12-10T00:37:09.964Z","completedAt":null,"activity":[{"at":"2026-12-10T00:37:09.963Z","by":"claude","kind":"event","text":"created this task","via":"Claude Code"},{"at":"2026-12-10T00:37:09.964Z","by":"claude","kind":"event","text":"now depends on #1 \"Renew passport\" · moved To do → In progress · checked off \"Gather numbers\"","via":"Claude Code","key":"k-1"},{"at":"2026-12-10T00:37:09.964Z","by":"claude","kind":"comment","text":"Started","via":"Claude Code","key":"k-1"}]}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796839200000,"c":4,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":3,"title":"Water plants","notes":"","status":"done","priority":"medium","due":"2026-11-02","project":null,"tags":[],"assignee":"me","subtasks":[],"repeat":null,"remindAt":"2026-11-02T17:00:00.000Z","remindedAt":null,"dependsOn":[],"startDate":null,"estimateMinutes":null,"waitingOn":null,"waitingSince":null,"links":[],"rev":2,"createdBy":"me","createdAt":"2026-12-10T00:37:09.964Z","updatedAt":"2026-12-10T00:37:09.965Z","completedAt":"2026-12-10T00:37:09.965Z","activity":[{"at":"2026-12-10T00:37:09.964Z","by":"me","kind":"event","text":"created this task","via":"iPhone"},{"at":"2026-12-10T00:37:09.965Z","by":"me","kind":"event","text":"moved To do → Done · next occurrence is #4, due 2026-11-09"}]}}},
+      {"v":1,"d":"mac-hub1","s":6,"t":1796839200000,"c":5,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":5,"title":"Call the bank","notes":"","status":"todo","priority":"medium","due":null,"project":null,"tags":[],"assignee":"me","subtasks":[],"repeat":null,"remindAt":null,"remindedAt":"2026-12-10T00:37:09.966Z","dependsOn":[],"startDate":null,"estimateMinutes":null,"waitingOn":"Raguram's reply","waitingSince":"2026-12-10T00:37:09.965Z","links":["https://example.com/a"],"rev":1,"createdBy":"me","createdAt":"2026-12-10T00:37:09.965Z","updatedAt":"2026-12-10T00:37:09.965Z","completedAt":null,"activity":[{"at":"2026-12-10T00:37:09.965Z","by":"me","kind":"event","text":"created this task"}]}}},
+      {"v":1,"d":"mac-hub1","s":7,"t":1796839200000,"c":6,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.meta","p":{"from":"migration","habits":{"schema":1,"version":8,"nextId":3,"nextEventId":6,"updatedAt":"2026-11-05T16:00:00.000Z","zone":null,"habits":[],"events":[]}}},
+      {"v":1,"d":"mac-hub1","s":8,"t":1796839200000,"c":7,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit","p":{"from":"migration","habit":{"id":1,"name":"Floss","icon":"🦷","color":"indigo","dayStart":"03:00","schedule":{"kind":"daily","slots":[{"id":"morning","name":"Morning","remind":null,"from":null,"until":null,"nudge":null},{"id":"evening","name":"Evening","remind":"21:00","from":null,"until":null,"nudge":null}]},"retired":[],"history":[{"from":"2026-11-03","days":null,"slots":["morning","evening"]}],"pauses":[],"archivedAt":null,"archivedDay":null,"rev":1,"createdBy":"me","createdAt":"2026-11-04T16:00:00.000Z","updatedAt":"2026-11-04T16:00:00.000Z","keys":[]}}},
+      {"v":1,"d":"mac-hub1","s":9,"t":1796839200000,"c":8,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit","p":{"from":"migration","habit":{"id":2,"name":"Gym","icon":null,"color":"indigo","dayStart":"03:00","schedule":{"kind":"weekly","target":3,"remind":null},"retired":[],"history":[{"from":"2026-11-04","target":3}],"pauses":[{"from":"2026-11-05","to":null}],"archivedAt":null,"archivedDay":null,"rev":2,"createdBy":"me","createdAt":"2026-11-04T16:00:00.000Z","updatedAt":"2026-11-05T16:00:00.000Z","keys":[]}}},
+      {"v":1,"d":"mac-hub1","s":10,"t":1796839200000,"c":9,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit-event","p":{"from":"migration","event":{"id":1,"habit":1,"kind":"done","slot":"morning","day":"2026-11-04","at":"2026-11-04T16:00:00.000Z","zone":"America/Chicago","by":"me","via":"iPhone","source":"manual","key":"c-1"}}},
+      {"v":1,"d":"mac-hub1","s":11,"t":1796839200000,"c":10,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit-event","p":{"from":"migration","event":{"id":2,"habit":1,"kind":"done","slot":"morning","day":"2026-11-03","at":"2026-11-04T16:00:00.000Z","zone":"America/Chicago","by":"me","source":"manual","backfilled":true}}},
+      {"v":1,"d":"mac-hub1","s":12,"t":1796839200000,"c":11,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit-event","p":{"from":"migration","event":{"id":3,"habit":1,"kind":"skip","slot":null,"day":"2026-11-05","at":"2026-11-05T16:00:00.000Z","zone":"America/Chicago","by":"me","reason":"dentist"}}},
+      {"v":1,"d":"mac-hub1","s":13,"t":1796839200000,"c":12,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit-event","p":{"from":"migration","event":{"id":4,"habit":2,"kind":"done","slot":null,"day":"2026-11-05","at":"2026-11-05T16:00:00.000Z","zone":"America/Chicago","by":"me","source":"manual"}}},
+      {"v":1,"d":"mac-hub1","s":14,"t":1796839200000,"c":13,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.habit-event","p":{"from":"migration","event":{"id":5,"habit":2,"kind":"undo","targets":[4],"at":"2026-11-05T16:00:00.000Z","by":"me"}}},
+      {"v":1,"d":"mac-hub1","s":15,"t":1796839200000,"c":14,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.meta","p":{"from":"migration","aspirations":{"schema":1,"version":6,"nextId":3,"nextEventId":7,"updatedAt":"2026-11-07T16:00:00.000Z","zone":null,"tuning":{"values":{"round.length":21},"history":[{"id":1,"key":"round.length","from":14,"to":21,"reason":"longer rounds","source":"owner","by":"me","at":"2026-11-07T16:00:00.000Z"}],"nextChange":2},"aspirations":[],"events":[]}}},
+      {"v":1,"d":"mac-hub1","s":16,"t":1796839200000,"c":15,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.aspiration","p":{"from":"migration","aspiration":{"id":1,"title":"Type faster","phrasings":["type faster","I want to type faster","typing faster"],"stage":"prehabit","note":null,"plan":{"schedule":{"kind":"daily"},"length":14,"time":null,"place":null,"conditions":[],"cue":null,"minimum":null,"bar":{"minRate":0.8,"minAttempts":10,"anchor":"none","anchorShare":0.7,"windowMinutes":30,"maxWindows":3}},"habitId":null,"rounds":[{"n":1,"plan":{"schedule":{"kind":"daily"},"length":14,"time":null,"place":null,"conditions":[],"cue":null,"minimum":null,"bar":{"minRate":0.8,"minAttempts":10,"anchor":"none","anchorShare":0.7,"windowMinutes":30,"maxWindows":3}},"start":"2026-11-07","end":"2026-11-20","outcome":null,"closedOn":null,"stopped":null,"why":null,"tuning":{"round.length":14,"round.perWeek":7,"bar.minRate":0.8,"bar.minAttempts":10,"count.unlogged":"missed","bar.anchor":"none","bar.anchorShare":0.7,"bar.windowMinutes":30,"bar.maxWindows":3}}],"since":null,"queued":null,"rev":4,"createdBy":"me","createdAt":"2026-11-05T16:00:00.000Z","updatedAt":"2026-11-07T16:00:00.000Z","keys":[]}}},
+      {"v":1,"d":"mac-hub1","s":17,"t":1796839200000,"c":16,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.aspiration","p":{"from":"migration","aspiration":{"id":2,"title":"Learn piano","phrasings":["learn piano"],"stage":"wish","note":null,"plan":null,"habitId":null,"rounds":[],"since":null,"queued":null,"rev":1,"createdBy":"me","createdAt":"2026-11-07T16:00:00.000Z","updatedAt":"2026-11-07T16:00:00.000Z","keys":[]}}},
+      {"v":1,"d":"mac-hub1","s":18,"t":1796839200000,"c":17,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":1,"aspiration":1,"kind":"express","text":"type faster","day":"2026-11-05","at":"2026-11-05T16:00:00.000Z","zone":"America/Chicago","by":"me","created":true}}},
+      {"v":1,"d":"mac-hub1","s":19,"t":1796839200000,"c":18,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":2,"aspiration":1,"kind":"express","text":"I want to type faster","day":"2026-11-06","at":"2026-11-06T16:00:00.000Z","zone":"America/Chicago","by":"me","via":"iPhone","merged":{"score":1,"with":"Type faster"}}}},
+      {"v":1,"d":"mac-hub1","s":20,"t":1796839200000,"c":19,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":3,"aspiration":1,"kind":"express","text":"typing faster","day":"2026-11-07","at":"2026-11-07T16:00:00.000Z","zone":"America/Chicago","by":"claude","via":"Claude Code","merged":{"score":1,"with":"Type faster"},"promoted":true}}},
+      {"v":1,"d":"mac-hub1","s":21,"t":1796839200000,"c":20,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":4,"aspiration":1,"kind":"promote","from":"wish","to":"prehabit","round":1,"auto":true,"at":"2026-11-07T16:00:00.000Z","by":"claude","via":"Claude Code"}}},
+      {"v":1,"d":"mac-hub1","s":22,"t":1796839200000,"c":21,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":5,"aspiration":2,"kind":"express","text":"learn piano","day":"2026-11-07","at":"2026-11-07T16:00:00.000Z","zone":"America/Chicago","by":"me","created":true}}},
+      {"v":1,"d":"mac-hub1","s":23,"t":1796839200000,"c":22,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.asp-event","p":{"from":"migration","event":{"id":6,"aspiration":1,"kind":"attempt","round":1,"outcome":"done","day":"2026-11-07","at":"2026-11-07T16:00:00.000Z","zone":"America/Chicago","by":"me"}}}
+    ]
+  }
+}

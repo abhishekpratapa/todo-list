@@ -1,0 +1,54 @@
+{
+  "hash": "762e3c95d97af884233585e0c1af6cdff4ab1acfad443ad580d83d71c077d5fc",
+  "about": "Two devices rename one task from the same title while apart: the later rename stands, and the title it replaced without knowing of it is kept as a conflict copy, the same on every device.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Paint door",
+        "rev": 3
+      }
+    ],
+    "state": {
+      "meta.conflicts": {
+        "1": [
+          {
+            "id": 1,
+            "field": "title",
+            "value": "Paint fence",
+            "by": "me",
+            "device": "lap-two2",
+            "at": "2026-12-01T19:00:00.000Z",
+            "uid": "lap-two2:2"
+          }
+        ]
+      },
+      "meta.setBy": {
+        "1.title": {
+          "uid": "iph-thr3:2",
+          "by": "me",
+          "at": "2026-12-01T19:30:00.000Z"
+        }
+      }
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Paint"},"num":{"task":1}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"America/New_York","k":"task.set","p":{"task":1,"fields":{"title":"Paint fence"},"base":{"title":"mac-hub1:2"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796153400000,"c":0,"at":"2026-12-01T19:30:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"title":"Paint door"},"base":{"title":"mac-hub1:2"}}}
+    ]
+  }
+}

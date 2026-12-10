@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test, { after, before } from 'node:test';
-import { boot, store } from './support/helpers.js';
+import { boot, forget, store } from './support/helpers.js';
 
 const habits = await import('../src/habits.js');
 const { HABITS_FILE } = habits;
@@ -26,7 +26,7 @@ const phone = (method, p, { headers = {}, ...rest } = {}) => s.tailnet(method, `
 // The `todos` command on this Mac: the local socket, with no token.
 const cli = (method, p, options) => s.sock(method, `/api/v1${p}`, options);
 const fresh = async () => {
-  fs.rmSync(HABITS_FILE, { force: true });
+  forget(HABITS_FILE);
   assert.equal((await phone('POST', '/habits/zone', { body: { zone: 'America/Chicago' } })).status, 200);
 };
 const make = async (body = { name: 'Brush teeth', icon: '🪥', color: 'blue', schedule: TWICE }) => (await phone('POST', '/habits', { body })).body.habit;
@@ -256,11 +256,13 @@ test('a habits file put back with a version seen before is still announced', asy
   await new Promise((r) => setTimeout(r, 200));
   const live = await s.stream(s.sock, '/api/v1/events');
   assert.equal(await live.sawEvent('hello'), true);
-  // Two more changes took the version to 4. Now the earlier file comes back, and then changes twice: version 4 again.
+  // Two more changes took the version to 4. Now the earlier file comes back, and then changes twice. The file
+  // is only a view of the history (docs/SYNC.md), which a copy put back can't take changes out of: the
+  // version goes on from 4, and the changes are announced all the same.
   fs.writeFileSync(HABITS_FILE, copy);
   await phone('POST', '/habits/1/checkins', { body: { slot: 'evening' } });
   await phone('POST', '/habits/1/checkins', { body: { slot: 'morning' } });
-  assert.equal((await phone('GET', '/habits')).body.version, 4);
+  assert.equal((await phone('GET', '/habits')).body.version, 6);
   assert.equal(await live.sawEvent('habits', 5000), true);
   live.close();
 });

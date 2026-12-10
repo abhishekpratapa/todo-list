@@ -1,0 +1,81 @@
+{
+  "hash": "ded88120f0ab9af27ef339676b288399751d5ddf2179d525e8d1554563052a86",
+  "about": "A task made and changed on the hub: fields, a checklist, who and through what, and the activity each change writes.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Paint fence",
+        "notes": "White, not cream",
+        "status": "done",
+        "due": "2026-12-05",
+        "startDate": null,
+        "dependsOn": [],
+        "rev": 3,
+        "repeat": null,
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Buy paint",
+            "done": true
+          }
+        ],
+        "priority": "high",
+        "completedAt": "2026-12-01T18:10:00.000Z",
+        "createdAt": "2026-12-01T18:00:00.000Z",
+        "updatedAt": "2026-12-01T18:10:00.000Z",
+        "activity": [
+          {
+            "at": "2026-12-01T18:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "created this task"
+          },
+          {
+            "at": "2026-12-01T18:05:00.000Z",
+            "by": "claude",
+            "kind": "event",
+            "text": "edited notes · moved To do → In progress · checked off \"Buy paint\"",
+            "via": "Claude Code"
+          },
+          {
+            "at": "2026-12-01T18:10:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "moved In progress → Done"
+          },
+          {
+            "at": "2026-12-01T18:10:00.000Z",
+            "by": "me",
+            "kind": "comment",
+            "text": "Two coats"
+          }
+        ]
+      }
+    ],
+    "state": {
+      "todos.nextId": 2,
+      "todos.version": 3,
+      "todos.schema": 2
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "mac-hub1:4": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Paint fence","priority":"high","due":"2026-12-05"},"subtasks":["Buy paint"],"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796148300000,"c":0,"at":"2026-12-01T18:05:00.000Z","z":"America/Los_Angeles","k":"task.set","by":"claude","via":"Claude Code","p":{"task":1,"fields":{"notes":"White, not cream","status":"in_progress"},"subs":{"check_subtasks":[1]},"base":{"notes":null}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796148600000,"c":0,"at":"2026-12-01T18:10:00.000Z","z":"America/Los_Angeles","k":"task.set","p":{"task":1,"fields":{"status":"done"},"comment":"Two coats"}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}}
+    ]
+  }
+}

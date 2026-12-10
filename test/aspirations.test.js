@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const asp = await import('../src/aspirations.js');
 const habits = await import('../src/habits.js');
@@ -23,8 +23,7 @@ const version = () => asp.aspirationsVersion();
 
 // A clean slate, with the user in Chicago since before anything happens.
 function fresh() {
-  fs.rmSync(ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(HABITS_FILE, { force: true });
+  forget(ASPIRATIONS_FILE, HABITS_FILE);
   on('2026-01-01 12:00', () => habits.setZone(CHICAGO));
 }
 

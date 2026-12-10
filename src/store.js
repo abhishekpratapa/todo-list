@@ -1,40 +1,42 @@
-// Shared todo store: a single JSON file that the dashboard server and every
-// MCP server process (one per Claude session) read and write concurrently.
-// Writes go through a mkdir-based lock and an atomic rename, so readers never
-// see a half-written file and concurrent writers never clobber each other.
+// The todo store: tasks, and the rules for changing them.
+//
+// The list is worked out from a history of events (history.js): every change here
+// is an event, checked by the rules below and then appended to this device's log,
+// and every read is from the fold of the history. The rules for each kind of event
+// are here too, as `defineKind`s: they run when a change is asked for, and again
+// whenever the history is folded, on this Mac or any other device, and must reach
+// the same answer each time (see kinds.js). todos.json is written after each
+// change, in the shape it has always had, for Claude sessions still running an
+// older MCP server; see docs/SYNC.md.
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ConflictError, NotFoundError, TodoError } from './errors.js';
+import { DATA_FILE } from './paths.js';
+import { inZone, nowMs, realNow, withClock } from './clock.js';
+import { Unchanged, defineKind, ref } from './kinds.js';
+import { applyEvent } from './fold.js';
+import { commit, current, edit, part } from './history.js';
+import { view as fileView } from './projection.js';
 import {
   DEFAULT_SORT, QueryError, addDays as dayAfter, blockedBy, formatEstimate, isReady, isWaiting, parseEstimate,
   selectTasks, sortTasks, taskIndex, todayView, withReadiness,
 } from './query.js';
 
+export { ConflictError, DATA_FILE, NotFoundError, TodoError, nowMs, withClock };
+
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// One canonical location shared by the app, the dev server, and every MCP process,
-// regardless of where the code itself lives. Matches the Electron app's userData dir.
-function defaultDataFile() {
-  const base = process.platform === 'darwin'
-    ? path.join(os.homedir(), 'Library', 'Application Support', 'Todos')
-    : path.join(os.homedir(), '.todos');
-  return path.join(base, 'data', 'todos.json');
-}
-
-export const DATA_FILE = process.env.TODO_DATA_FILE || defaultDataFile();
 export const PORT = Number(process.env.TODO_PORT || 7420);
 export const DASHBOARD_URL = `http://127.0.0.1:${PORT}`;
 
-const LOCK_DIR = `${DATA_FILE}.lock`;
-
 // The data file's shape. 2 added dependencies, start dates, estimates, waiting and
-// links. Each of their fields has an empty default that load() fills in, so an
-// older file needs no change to be read, and an older copy of this code (an MCP
+// links. Each of their fields has an empty default that is filled in on reading, so
+// an older file needs no change to be read, and an older copy of this code (an MCP
 // server that a Claude session started before the update) keeps the new fields
 // when it writes. Still, the first time the newer shape is written, the file as it
-// was is kept beside it, and never overwritten.
+// was is kept beside it, and never overwritten (see projection.js).
 export const SCHEMA = 2;
 export const BACKUP_FILE = path.join(path.dirname(DATA_FILE), `${path.basename(DATA_FILE, '.json')}.backup-before-dependencies.json`);
 const LOCK_STALE_MS = 10_000;
@@ -47,53 +49,14 @@ export const STATUS_LABELS = { todo: 'To do', in_progress: 'In progress', blocke
 export const REPEATS = ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'yearly'];
 export const REPEAT_LABELS = { daily: 'daily', weekdays: 'every weekday', weekly: 'weekly', biweekly: 'every 2 weeks', monthly: 'monthly', yearly: 'yearly' };
 
-export class TodoError extends Error {}
-export class NotFoundError extends TodoError {}
+// The wall clock, for the times a change is stamped with. While an event is
+// folded it is the event's own.
+const now = () => new Date(realNow()).toISOString();
 
-// A write named the revision it was based on, and the todo has changed since.
-export class ConflictError extends TodoError {
-  constructor(todo) {
-    super(`Todo #${todo.id} has changed since you loaded it (it is now at revision ${todo.rev})`);
-    this.current = todo;
-  }
-}
-
-const emptyDb = () => ({ version: 0, nextId: 1, updatedAt: null, todos: [] });
-const now = () => new Date().toISOString();
-
+// The list as todos.json has it: { version, nextId, updatedAt, todos, schema }.
+// A copy: the caller may change it freely.
 export function load() {
-  let raw;
-  try {
-    raw = fs.readFileSync(DATA_FILE, 'utf8');
-  } catch (e) {
-    if (e.code === 'ENOENT') return emptyDb();
-    throw e;
-  }
-  let db;
-  try {
-    db = JSON.parse(raw);
-  } catch {
-    throw new TodoError(`Todo data file is not valid JSON: ${DATA_FILE}`);
-  }
-  // Fill in fields added after a todo was created (older versions, older MCP processes).
-  for (const t of db.todos) {
-    t.subtasks ??= [];
-    t.repeat ??= null;
-    t.remindAt ??= null;
-    t.remindedAt ??= null;
-    t.rev ??= 1;
-    t.dependsOn ??= [];
-    t.startDate ??= null;
-    t.estimateMinutes ??= null;
-    t.waitingOn ??= null;
-    t.waitingSince ??= null;
-    t.links ??= [];
-  }
-  // A todo deleted by an older copy of this code is still named by the ones that
-  // depended on it. It holds nothing up, and is gone from them at the next write.
-  const ids = new Set(db.todos.map((t) => t.id));
-  for (const t of db.todos) if (t.dependsOn.some((id) => !ids.has(id))) t.dependsOn = t.dependsOn.filter((id) => ids.has(id));
-  return db;
+  return structuredClone(fileView('todos', { todos: part('todos') }));
 }
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
@@ -107,7 +70,7 @@ function sleep(ms) {
   }
 }
 
-function acquireLock(lockDir = LOCK_DIR) {
+function acquireLock(lockDir) {
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   for (;;) {
     try {
@@ -129,8 +92,8 @@ function acquireLock(lockDir = LOCK_DIR) {
   }
 }
 
-// Runs fn() while holding the lock at `lockDir`. Habits keep their own file and
-// lock (see habits.js) and take it the same way the todo store takes its own.
+// Runs fn() while holding the lock at `lockDir`, a folder made to take it and
+// removed to give it back, as every copy of this app has taken its locks.
 export function withLock(lockDir, fn) {
   acquireLock(lockDir);
   try {
@@ -140,39 +103,12 @@ export function withLock(lockDir, fn) {
   }
 }
 
-// What a mutation returns when it turned out there was nothing to do: the value
-// is handed back and the file is left alone, so no change is announced.
-class Unchanged {
-  constructor(value) {
-    this.value = value;
-  }
-}
-
-// Before the first write in the current shape: a copy of the file as it was.
-function migrate(db) {
-  if ((db.schema ?? 1) >= SCHEMA) return;
-  if (fs.existsSync(DATA_FILE) && !fs.existsSync(BACKUP_FILE)) fs.copyFileSync(DATA_FILE, BACKUP_FILE);
-  db.schema = SCHEMA;
-}
-
-// Run fn(db) under the lock and persist the result. If fn throws, nothing is written.
+// Changes the list the way an older copy of this app would have: fn(db) edits
+// todos.json's contents as it likes, and what it changed is taken in as events,
+// as a write to the file by an older MCP server would be. For tests, and for
+// repairs by hand. If fn throws, nothing is written.
 export function mutate(fn) {
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  acquireLock();
-  try {
-    const db = load();
-    const result = fn(db);
-    if (result instanceof Unchanged) return result.value;
-    migrate(db);
-    db.version += 1;
-    db.updatedAt = now();
-    const tmp = `${DATA_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2) + '\n');
-    fs.renameSync(tmp, DATA_FILE);
-    return result;
-  } finally {
-    fs.rmdirSync(LOCK_DIR);
-  }
+  return edit('todos', fn);
 }
 
 // One watcher per folder, however many of its files are being watched: the system
@@ -215,24 +151,7 @@ export const watchStore = (onChange) => watchFile(DATA_FILE, onChange);
 
 // ---------- dates ----------
 
-// "Now", for everything that reads a date relative to today. It is the real time
-// unless withClock() has pinned it, which the API does while reading a line that
-// was captured earlier: "tomorrow" then means the day after it was typed, not the
-// day after it reached this Mac.
-let pinnedNow = null;
-export const nowMs = () => pinnedNow ?? Date.now();
 const nowDate = () => new Date(nowMs());
-
-// Runs fn() with "now" pinned to `at` (a Date or milliseconds). fn must not be async.
-export function withClock(at, fn) {
-  const before = pinnedNow;
-  pinnedNow = at instanceof Date ? at.getTime() : at;
-  try {
-    return fn();
-  } finally {
-    pinnedNow = before;
-  }
-}
 
 export function ymd(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -531,6 +450,21 @@ function checkDependencies(db, todo, ids) {
   }
 }
 
+// While folding, a dependency that no longer fits (its todo was deleted on
+// another device, or two devices together made a loop) is left out, and the
+// todo's activity says why. Returns the ids that fit.
+function dependenciesThatFit(db, todo, ids, notes) {
+  return ids.filter((id) => {
+    try {
+      checkDependencies(db, todo, [id]);
+      return true;
+    } catch (e) {
+      notes.push(`#${todo.id} depends on #${id} not added: ${e.message.replace(/^Can't[^:]*: /, '')}`);
+      return false;
+    }
+  });
+}
+
 // "#7 "Buy paint"", or "#7" for a todo that is no longer there.
 function named(db, id) {
   const t = db.todos.find((x) => x.id === id);
@@ -546,8 +480,10 @@ function describeDependencies(db, from, to) {
   ].filter(Boolean);
 }
 
+const numberOf = (id) => Number(String(id).replace(/^#/, ''));
+
 function findIn(db, id) {
-  const n = Number(String(id).replace(/^#/, ''));
+  const n = ref('task', numberOf(id));
   const todo = db.todos.find((t) => t.id === n);
   if (!todo) throw new NotFoundError(`No todo with id #${id}`);
   return todo;
@@ -571,6 +507,31 @@ function entry(at, by, kind, text, via, key) {
 // and a second request with the same key changes nothing.
 const alreadyDone = (todo, key) => !!key && todo.activity.some((a) => a.key === key);
 
+// Who last set a todo's title or notes, and when: a change from another device
+// that didn't know of it keeps the value it replaces as a conflict copy.
+const setByKey = (n, field) => `${n}.${field}`;
+function noteSetter(meta, n, field, ctx) {
+  meta.setBy[setByKey(n, field)] = { uid: ctx.uid, by: ctx.by, ...(ctx.via ? { via: ctx.via } : {}), at: ctx.at };
+}
+
+// A todo that was deleted is kept, to be restored, with the changes that came
+// after it from devices that didn't know. Folding such a change keeps it there.
+function findOrKeep(state, id, ctx) {
+  const db = state.todos;
+  const n = ref('task', numberOf(id));
+  const todo = db.todos.find((t) => t.id === n);
+  if (todo) return todo;
+  const gone = state.meta.deleted[n];
+  if (gone && !ctx.live) {
+    // Kept with the numbers the hub gave it, to be applied again as it was.
+    const ev = ctx.num && !ctx.ev.p?.num ? { ...ctx.ev, p: { ...ctx.ev.p, num: ctx.num } } : ctx.ev;
+    gone.after.push(structuredClone(ev));
+    const where = state.meta.names[ctx.device] ?? ctx.device;
+    throw new NotFoundError(`Changed on ${where} after #${n} was deleted${gone.where ? ` on ${gone.where}` : ''}.`);
+  }
+  throw new NotFoundError(`No todo with id #${id}`);
+}
+
 // ---------- operations ----------
 
 export function getTodo(id) {
@@ -583,9 +544,18 @@ export function createTodo(input, by, { via, key } = {}) {
   if (!('title' in input)) throw new TodoError('Title is required');
   const fields = cleanFields(input);
   const subtasks = cleanSubtaskTitles(input.subtasks ?? []);
-  return mutate((db) => {
+  const comment = cleanText(input.comment);
+  return commit('task.create', { fields, ...(subtasks.length ? { subtasks } : {}), ...(comment ? { comment } : {}) }, { by, via, key });
+}
+
+defineKind('task.create', {
+  domains: ['todos'],
+  apply(state, p, ctx) {
+    const db = state.todos;
+    const { by, via, key } = ctx;
     const repeated = key && db.todos.find((t) => alreadyDone(t, key));
     if (repeated) return new Unchanged(repeated);
+    const fields = structuredClone(p.fields);
     const ts = now();
     const todo = {
       id: db.nextId++,
@@ -597,7 +567,7 @@ export function createTodo(input, by, { via, key } = {}) {
       project: null,
       tags: [],
       assignee: 'me',
-      subtasks: subtasks.map((title, i) => ({ id: i + 1, title, done: false })),
+      subtasks: (p.subtasks ?? []).map((title, i) => ({ id: i + 1, title, done: false })),
       repeat: null,
       remindAt: null,
       remindedAt: null,
@@ -617,14 +587,20 @@ export function createTodo(input, by, { via, key } = {}) {
     };
     if (todo.status === 'done') todo.completedAt = ts;
     if (todo.waitingOn) todo.waitingSince = ts;
-    checkDependencies(db, todo, todo.dependsOn);
-    checkDates(todo);
-    const comment = cleanText(input.comment);
-    if (comment) todo.activity.push(entry(ts, by, 'comment', comment, via, key));
+    if (ctx.live) {
+      checkDependencies(db, todo, todo.dependsOn);
+      checkDates(todo);
+    } else {
+      const notes = [];
+      todo.dependsOn = dependenciesThatFit(db, todo, todo.dependsOn, notes);
+      if (notes.length) todo.activity.push(entry(ts, by, 'event', notes.join(' · '), via));
+    }
+    if (p.comment) todo.activity.push(entry(ts, by, 'comment', p.comment, via, key));
     db.todos.push(todo);
+    for (const f of ['title', 'notes']) if (f in fields) noteSetter(state.meta, todo.id, f, ctx);
     return todo;
-  });
-}
+  },
+});
 
 function describeChange(key, from, to) {
   switch (key) {
@@ -662,28 +638,30 @@ function dependenciesAfter(todo, fields, ops) {
   return ids;
 }
 
-// Subtask edits, applied inside a mutation. Keys on the patch:
+const SUBTASK_OPS = ['add_subtasks', 'rename_subtask', 'check_subtasks', 'uncheck_subtasks', 'remove_subtasks'];
+
+// Subtask edits, applied inside a change. Keys on the patch:
 //   add_subtasks: [titles]   check_subtasks / uncheck_subtasks / remove_subtasks: [ids]
 //   rename_subtask: { id, title }
-function applySubtaskOps(todo, patch, changes) {
+// While folding, an edit to a subtask that another device removed is left out.
+function applySubtaskOps(todo, patch, changes, live) {
   const quoted = (list) => list.map((s) => `"${s.title}"`).join(', ');
-  const pick = (ids) => (Array.isArray(ids) ? ids : [ids]).map((id) => {
+  const pick = (ids) => (Array.isArray(ids) ? ids : [ids]).flatMap((id) => {
     const sub = todo.subtasks.find((s) => s.id === Number(id));
-    if (!sub) throw new TodoError(`Todo #${todo.id} has no subtask ${id}`);
-    return sub;
+    if (!sub && live) throw new TodoError(`Todo #${todo.id} has no subtask ${id}`);
+    return sub ? [sub] : [];
   });
 
   if (patch.add_subtasks) {
     let nextId = Math.max(0, ...todo.subtasks.map((s) => s.id)) + 1;
-    const added = cleanSubtaskTitles(patch.add_subtasks).map((title) => ({ id: nextId++, title, done: false }));
+    const added = patch.add_subtasks.map((title) => ({ id: nextId++, title, done: false }));
     todo.subtasks.push(...added);
     if (added.length) changes.push(`added subtask${added.length > 1 ? 's' : ''} ${quoted(added)}`);
   }
   if (patch.rename_subtask) {
     const [sub] = pick(patch.rename_subtask.id);
-    const title = cleanText(patch.rename_subtask.title).slice(0, 300);
-    if (!title) throw new TodoError('Subtask title cannot be empty');
-    if (title !== sub.title) {
+    const { title } = patch.rename_subtask;
+    if (sub && title !== sub.title) {
       changes.push(`renamed subtask "${sub.title}" to "${title}"`);
       sub.title = title;
     }
@@ -701,19 +679,33 @@ function applySubtaskOps(todo, patch, changes) {
   }
 }
 
+// The subtask edits of a patch, cleaned, as an event carries them.
+function cleanSubtaskOps(patch) {
+  const out = {};
+  if (patch.add_subtasks) out.add_subtasks = cleanSubtaskTitles(patch.add_subtasks);
+  if (patch.rename_subtask) {
+    const title = cleanText(patch.rename_subtask.title).slice(0, 300);
+    if (!title) throw new TodoError('Subtask title cannot be empty');
+    out.rename_subtask = { id: patch.rename_subtask.id, title };
+  }
+  for (const key of ['check_subtasks', 'uncheck_subtasks', 'remove_subtasks']) if (patch[key]) out[key] = patch[key];
+  return out;
+}
+
 // Creates the next occurrence of a repeating todo that was just completed. The
 // completed one stops repeating (it stays in Done as history); the copy carries
 // the repeat forward with a fresh checklist, and its reminder and start date move
 // as far as its due date did. It keeps the estimate and the links, and starts
 // out depending on nothing and waiting on nothing.
-function spawnNext(db, todo, ts, by, via) {
+function spawnNext(state, todo, ts, by, via) {
+  const db = state.todos;
   const due = nextDue(todo.due, todo.repeat);
   const days = Math.round((parseYmd(due) - parseYmd(todo.due || today())) / 864e5);
   let remindAt = null;
   if (todo.remindAt) {
     const shifted = new Date(todo.remindAt);
     shifted.setDate(shifted.getDate() + days);
-    if (shifted.getTime() > Date.now()) remindAt = shifted.toISOString();
+    if (shifted.getTime() > realNow()) remindAt = shifted.toISOString();
   }
   const next = {
     ...structuredClone(todo),
@@ -734,6 +726,11 @@ function spawnNext(db, todo, ts, by, via) {
     activity: [entry(ts, by, 'event', `created this task (repeats ${REPEAT_LABELS[todo.repeat]}, follows #${todo.id})`, via)],
   };
   db.todos.push(next);
+  state.meta.nextOf[todo.id] = next.id;
+  for (const f of ['title', 'notes']) {
+    const setter = state.meta.setBy[setByKey(todo.id, f)];
+    if (setter) state.meta.setBy[setByKey(next.id, f)] = setter;
+  }
   todo.repeat = null;
   return next;
 }
@@ -752,49 +749,151 @@ export function updateTodo(id, patch, by, { ifRev, via, key } = {}) {
   const fields = cleanFields(patch);
   const comment = cleanText(patch.comment);
   const ops = {
-    add: 'add_depends_on' in patch ? cleanIds(patch.add_depends_on, 'add_depends_on') : null,
-    remove: 'remove_depends_on' in patch ? cleanIds(patch.remove_depends_on, 'remove_depends_on') : null,
+    ...('add_depends_on' in patch ? { add: cleanIds(patch.add_depends_on, 'add_depends_on') } : {}),
+    ...('remove_depends_on' in patch ? { remove: cleanIds(patch.remove_depends_on, 'remove_depends_on') } : {}),
   };
-  return mutate((db) => {
-    const todo = findIn(db, id);
+  const subs = cleanSubtaskOps(patch);
+  const p = { task: numberOf(id), fields, ...(comment ? { comment } : {}), ...(Object.keys(subs).length ? { subs } : {}), ...(Object.keys(ops).length ? { ops } : {}) };
+  if (Number.isNaN(p.task)) throw new NotFoundError(`No todo with id #${id}`);
+  return commit('task.set', p, { by, via, key, ifRev });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+defineKind('task.set', {
+  domains: ['todos'],
+  apply(state, p, ctx) {
+    const db = state.todos;
+    const { by, via, key } = ctx;
+    const todo = findOrKeep(state, p.task, ctx);
     if (alreadyDone(todo, key)) return new Unchanged({ todo, next: null, unblocked: [] });
-    checkRev(todo, ifRev);
+    checkRev(todo, ctx.ifRev);
+    if (p.files) return applyFromFile(state, todo, p, ctx);
     const ts = now();
     const changes = [];
-    const becameDone = fields.status === 'done' && todo.status !== 'done';
-    const dependsOn = dependenciesAfter(todo, fields, ops);
-    checkDependencies(db, todo, dependsOn.filter((d) => !todo.dependsOn.includes(d)));
-    changes.push(...describeDependencies(db, todo.dependsOn, dependsOn));
-    todo.dependsOn = dependsOn;
+    const fields = structuredClone(p.fields);
     delete fields.dependsOn;
-    for (const [key, value] of Object.entries(fields)) {
-      if (JSON.stringify(todo[key]) === JSON.stringify(value)) continue;
-      changes.push(describeChange(key, todo[key], value));
-      if (key === 'status') todo.completedAt = value === 'done' ? ts : null;
-      if (key === 'remindAt') todo.remindedAt = null;
-      if (key === 'waitingOn' && !(value && todo.waitingOn)) todo.waitingSince = value ? ts : null; // a new wait starts now; rewording one doesn't
-      todo[key] = value;
+    const becameDone = fields.status === 'done' && todo.status !== 'done';
+
+    // Dependencies are kept per pair: what this change added and took away, as its
+    // writer saw the list, so that another device's additions meanwhile stay.
+    if (ctx.live && ('dependsOn' in p.fields || p.ops)) {
+      const list = dependenciesAfter(todo, p.fields, p.ops ?? {});
+      checkDependencies(db, todo, list.filter((d) => !todo.dependsOn.includes(d)));
+      p.deps = { add: list.filter((d) => !todo.dependsOn.includes(d)), remove: todo.dependsOn.filter((d) => !list.includes(d)), list };
     }
-    checkDates(todo);
-    applySubtaskOps(todo, patch, changes);
+    const notes = [];
+    if (p.deps) {
+      let list = todo.dependsOn.filter((d) => !p.deps.remove.includes(d));
+      const adding = p.deps.add.filter((d) => !list.includes(d));
+      list = [...list, ...(ctx.live ? adding : dependenciesThatFit(db, todo, adding, notes))];
+      if (same([...list].sort(), [...p.deps.list].sort())) list = [...p.deps.list];
+      changes.push(...describeDependencies(db, todo.dependsOn, list));
+      todo.dependsOn = list;
+    }
+
+    // Each field takes the value of the change that set it last. A title or notes
+    // set by a device that didn't know of the last change keeps the value it
+    // replaces as a conflict copy.
+    if (ctx.live) {
+      for (const f of ['title', 'notes']) {
+        if (f in fields) (p.base ??= {})[f] = state.meta.setBy[setByKey(todo.id, f)]?.uid ?? null;
+      }
+    }
+    for (const [field, value] of Object.entries(fields)) {
+      if (same(todo[field], value)) continue;
+      if (field === 'title' || field === 'notes') keepCopy(state, todo, field, p.base?.[field] ?? null, ctx);
+      // A reminder's time is written in the activity as a local time: the writer's.
+      changes.push(field === 'remindAt' ? inZone(ctx.zone, () => describeChange(field, todo[field], value)) : describeChange(field, todo[field], value));
+      if (field === 'status') todo.completedAt = value === 'done' ? ts : null;
+      if (field === 'remindAt') todo.remindedAt = null;
+      if (field === 'waitingOn' && !(value && todo.waitingOn)) todo.waitingSince = value ? ts : null; // a new wait starts now; rewording one doesn't
+      todo[field] = value;
+    }
+    for (const f of ['title', 'notes']) if (f in fields) noteSetter(state.meta, todo.id, f, ctx);
+    if (ctx.live) checkDates(todo);
+    else crossedDates(todo, fields, changes, ctx);
+    applySubtaskOps(todo, p.subs ?? {}, changes, ctx.live);
     let next = null;
     if (becameDone && todo.repeat) {
-      next = spawnNext(db, todo, ts, by, via);
+      next = inZone(ctx.zone, () => spawnNext(state, todo, ts, by, via)); // its dates are the writer's local ones
       changes.push(`next occurrence is #${next.id}, due ${next.due}`);
     }
+    changes.push(...notes);
     if (changes.length) todo.activity.push(entry(ts, by, 'event', changes.join(' · '), via, key));
-    if (comment) todo.activity.push(entry(ts, by, 'comment', comment, via, key));
-    if (changes.length || comment) {
+    if (p.comment) todo.activity.push(entry(ts, by, 'comment', p.comment, via, key));
+    if (changes.length || p.comment) {
       todo.updatedAt = ts;
       todo.rev += 1;
     }
     let unblocked = [];
-    if (becameDone) {
+    if (becameDone && ctx.live) {
       const index = taskIndex(db.todos);
       unblocked = db.todos.filter((t) => t.status !== 'done' && t.dependsOn.includes(todo.id) && !blockedBy(t, index).length);
     }
     return { todo, next, unblocked };
+  },
+});
+
+// A start date after the due date, from two devices that each moved one: the
+// later change stands, and the other date is cleared, so no device is left with
+// a todo the API would refuse.
+function crossedDates(todo, fields, changes, ctx) {
+  if (!(todo.startDate && todo.due && todo.startDate > todo.due)) return;
+  const where = ctx.state.meta.names[ctx.device] ?? ctx.device;
+  if ('startDate' in fields && !('due' in fields)) {
+    changes.push(`due date ${todo.due} cleared: it was before the start date set on ${where}`);
+    todo.due = null;
+  } else {
+    changes.push(`start date ${todo.startDate} cleared: it was after the due date set on ${where}`);
+    todo.startDate = null;
+  }
+}
+
+// Keeps the value a change replaces when the change didn't know of it: its writer
+// based it on another change to the same field. Every device keeps the same
+// copies, to be shown and settled (see settleConflict).
+function keepCopy(state, todo, field, base, ctx) {
+  const setter = state.meta.setBy[setByKey(todo.id, field)];
+  if ((setter?.uid ?? null) === base) return;
+  const copies = (state.meta.conflicts[todo.id] ??= []);
+  if (copies.some((c) => c.field === field && c.value === todo[field])) return;
+  copies.push({
+    id: Math.max(0, ...copies.map((c) => c.id)) + 1,
+    field,
+    value: todo[field],
+    by: setter?.by ?? null,
+    ...(setter?.via ? { via: setter.via } : {}),
+    device: setter?.uid ? setter.uid.slice(0, setter.uid.lastIndexOf(':')) : null,
+    at: setter?.at ?? null,
+    uid: setter?.uid ?? null,
   });
+}
+
+// A change an older copy of the app wrote to todos.json directly: its fields as
+// it left them, its subtasks, the dependencies it added and took away, and the
+// activity entries it wrote, word for word.
+function applyFromFile(state, todo, p, ctx) {
+  const db = state.todos;
+  const notes = [];
+  for (const [field, value] of Object.entries(p.fields)) {
+    if (field === 'title' || field === 'notes') {
+      keepCopy(state, todo, field, p.base?.[field] ?? null, ctx);
+      noteSetter(state.meta, todo.id, field, ctx);
+    }
+    todo[field] = structuredClone(value);
+  }
+  if (p.subtasks) todo.subtasks = structuredClone(p.subtasks);
+  if (p.deps) {
+    const kept = todo.dependsOn.filter((d) => !p.deps.remove.includes(d));
+    const adding = p.deps.add.filter((d) => !kept.includes(d));
+    todo.dependsOn = [...kept, ...dependenciesThatFit(db, todo, adding, notes)];
+  }
+  for (const e of p.entries ?? []) todo.activity.push(structuredClone(e));
+  if (notes.length) todo.activity.push(entry(now(), ctx.by, 'event', notes.join(' · '), ctx.via));
+  todo.updatedAt = now();
+  todo.rev += 1;
+  return { todo, next: null, unblocked: [] };
 }
 
 // ---------- reminders ----------
@@ -804,31 +903,146 @@ export function pendingReminders(todos, at = Date.now()) {
   return todos.filter((t) => t.status !== 'done' && t.remindAt && !t.remindedAt && Date.parse(t.remindAt) <= at);
 }
 
-// Records that reminders were delivered. Deliberately leaves updatedAt and the activity log alone.
+// Records that reminders were delivered. Deliberately leaves updatedAt and the
+// activity log alone. Each names the reminder time it was for: a reminder changed
+// meanwhile, on another device, fires again.
 export function markReminded(ids) {
-  return mutate((db) => {
-    const ts = now();
-    for (const t of db.todos) if (ids.includes(t.id)) t.remindedAt = ts;
+  const todos = part('todos').todos;
+  const tasks = ids.map((id) => {
+    const t = todos.find((x) => x.id === id);
+    return { task: id, remindAt: t?.remindAt ?? null };
   });
+  return commit('task.reminded', { tasks });
 }
 
+defineKind('task.reminded', {
+  domains: ['todos'],
+  apply(state, p) {
+    const ts = now();
+    for (const { task, remindAt } of p.tasks) {
+      const t = state.todos.todos.find((x) => x.id === ref('task', task));
+      if (t && t.remindAt === remindAt) t.remindedAt = ts;
+    }
+  },
+});
+
 // Todos that depended on the deleted one no longer do, and say so in their
-// activity, credited to `by` (and `via`) as the deletion was.
+// activity, credited to `by` (and `via`) as the deletion was. The todo itself is
+// kept in the history, and can be restored (restoreTodo).
 export function deleteTodo(id, { ifRev, by = 'me', via } = {}) {
-  return mutate((db) => {
-    const todo = findIn(db, id);
-    checkRev(todo, ifRev);
+  const task = numberOf(id);
+  if (Number.isNaN(task)) throw new NotFoundError(`No todo with id #${id}`);
+  return commit('task.delete', { task }, { by, via, ifRev });
+}
+
+defineKind('task.delete', {
+  domains: ['todos'],
+  apply(state, p, ctx) {
+    const db = state.todos;
+    const todo = findIn(db, p.task);
+    checkRev(todo, ctx.ifRev);
     db.todos = db.todos.filter((t) => t !== todo);
     const ts = now();
+    state.meta.deleted[todo.id] = {
+      task: structuredClone(todo), at: ts, by: ctx.by, ...(ctx.via ? { via: ctx.via } : {}), uid: ctx.uid,
+      where: state.meta.names[ctx.device] ?? null, after: [],
+    };
     for (const t of db.todos.filter((x) => x.dependsOn.includes(todo.id))) {
       t.dependsOn = t.dependsOn.filter((d) => d !== todo.id);
-      t.activity.push(entry(ts, by, 'event', `no longer depends on #${todo.id} "${todo.title}", which was deleted`, via));
+      t.activity.push(entry(ts, ctx.by, 'event', `no longer depends on #${todo.id} "${todo.title}", which was deleted`, ctx.via));
       t.updatedAt = ts;
       t.rev += 1;
     }
     return todo;
-  });
+  },
+});
+
+// The todos deleted, newest first: { id, title, deletedAt, by, via, edits }, where
+// `edits` counts the changes made to it elsewhere after it was deleted.
+export function deletedTodos() {
+  const gone = current().meta.deleted;
+  return Object.values(gone)
+    .map((d) => ({ id: d.task.id, title: d.task.title, deletedAt: d.at, by: d.by, ...(d.via ? { via: d.via } : {}), edits: d.after.length }))
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || b.id - a.id);
 }
+
+// Brings a deleted todo back, with the changes made to it elsewhere after it was
+// deleted, in the order they were made. The todos that depended on it don't
+// depend on it again: that was a change to them, and it stands.
+export function restoreTodo(id, by = 'me', { via, key } = {}) {
+  const task = numberOf(id);
+  if (Number.isNaN(task)) throw new NotFoundError(`No deleted todo #${id}`);
+  return commit('task.restore', { task }, { by, via, key });
+}
+
+defineKind('task.restore', {
+  domains: ['todos'],
+  apply(state, p, ctx) {
+    const db = state.todos;
+    const n = ref('task', p.task);
+    const gone = state.meta.deleted[n];
+    if (!gone) throw new NotFoundError(`No deleted todo #${p.task}`);
+    if (db.todos.some((t) => t.id === n)) throw new TodoError(`#${n} is not deleted.`);
+    delete state.meta.deleted[n];
+    const todo = gone.task;
+    const ts = now();
+    todo.activity.push(entry(ts, ctx.by, 'event', 'restored this task', ctx.via, ctx.key));
+    todo.rev += 1;
+    todo.updatedAt = ts;
+    const i = db.todos.findIndex((t) => t.id > n);
+    db.todos.splice(i < 0 ? db.todos.length : i, 0, todo);
+    for (const ev of gone.after) applyEvent(state, ev, {});
+    return db.todos.find((t) => t.id === n);
+  },
+});
+
+// ---------- conflict copies ----------
+
+// The conflict copies a todo has: [{ id, field, value, by, via, device, at }].
+export function conflictsOf(id) {
+  const state = current();
+  const todo = findIn(state.todos, id);
+  return structuredClone(state.meta.conflicts[todo.id] ?? []);
+}
+
+// Settles a field's copies: `keep` is a copy's id (that value becomes the field's)
+// or "current" (the value stays); `drop` lists copies to drop and leaves the rest.
+export function settleConflict(id, { field, keep, drop } = {}, by = 'me', { via, key } = {}) {
+  const task = numberOf(id);
+  if (Number.isNaN(task)) throw new NotFoundError(`No todo with id #${id}`);
+  if (keep === undefined && !Array.isArray(drop)) throw new TodoError('Say which copy to keep ("keep": its id, or "current"), or which to drop ("drop": [ids]).');
+  return commit('task.settle', { task, ...(field ? { field } : {}), ...(keep !== undefined ? { keep } : {}), ...(drop ? { drop } : {}) }, { by, via, key });
+}
+
+defineKind('task.settle', {
+  domains: ['todos'],
+  apply(state, p, ctx) {
+    const todo = findOrKeep(state, p.task, ctx);
+    const copies = state.meta.conflicts[todo.id] ?? [];
+    const ts = now();
+    let left = copies;
+    if (p.keep !== undefined && p.keep !== 'current') {
+      const copy = copies.find((c) => c.id === Number(p.keep));
+      if (!copy) throw new NotFoundError(`#${todo.id} has no conflict copy ${p.keep}.`);
+      left = copies.filter((c) => c.field !== copy.field);
+      if (todo[copy.field] !== copy.value) {
+        todo.activity.push(entry(ts, ctx.by, 'event', `${describeChange(copy.field, todo[copy.field], copy.value)} (kept the copy from ${state.meta.names[copy.device] ?? copy.device ?? 'another device'})`, ctx.via, ctx.key));
+        todo[copy.field] = copy.value;
+        noteSetter(state.meta, todo.id, copy.field, ctx);
+        todo.rev += 1;
+        todo.updatedAt = ts;
+      }
+    } else if (p.keep === 'current') {
+      if (!p.field) throw new TodoError('Say which field\'s copies to settle: "title" or "notes".');
+      left = copies.filter((c) => c.field !== p.field);
+    }
+    if (p.drop) left = left.filter((c) => !p.drop.map(Number).includes(c.id));
+    if (left.length === copies.length && p.keep === undefined) return new Unchanged(structuredClone(copies));
+    if (left.length) state.meta.conflicts[todo.id] = left;
+    else delete state.meta.conflicts[todo.id];
+    return left;
+  },
+});
 
 // ---------- queries ----------
 

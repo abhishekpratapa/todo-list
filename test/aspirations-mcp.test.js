@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import test, { after, before } from 'node:test';
-import { boot, tmp } from './support/helpers.js';
+import { boot, forget, tmp } from './support/helpers.js';
 
 const aspirations = await import('../src/aspirations.js');
 const habits = await import('../src/habits.js');
@@ -53,8 +53,7 @@ let mcp;
 let hello;
 const phone = (method, p, { headers = {}, ...rest } = {}) => s.tailnet(method, `/api/v1${p}`, { ...rest, headers: { ...s.bearer(), 'x-todos-client': 'iPhone', ...headers } });
 const fresh = () => {
-  fs.rmSync(aspirations.ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(aspirations.ASPIRATIONS_FILE, habits.HABITS_FILE);
   habits.setZone(ZONE);
 };
 // A pre-habit, said on three days from the phone.

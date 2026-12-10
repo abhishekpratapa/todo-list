@@ -1,0 +1,80 @@
+{
+  "hash": "a82b0369d757c4c23c14c24f667e11d4f49e92605aa1e1e07ceadc9da0836cb1",
+  "about": "One slot checked in on two devices while apart keeps both check-ins; the phone's undo takes back only the check-in it saw (its own), so the laptop's stands. Each check-in is for the day where it was made: the hub's evening check-in is still the 1st in Los Angeles.",
+  "expect": {
+    "state": {
+      "habits.events": [
+        {
+          "id": 2,
+          "habit": 1,
+          "kind": "done",
+          "slot": "m",
+          "day": "2026-12-01",
+          "at": "2026-12-01T16:30:00.000Z",
+          "zone": "America/New_York",
+          "by": "me",
+          "source": "manual"
+        },
+        {
+          "id": 3,
+          "habit": 1,
+          "kind": "done",
+          "slot": "m",
+          "day": "2026-12-01",
+          "at": "2026-12-01T16:40:00.000Z",
+          "zone": "Europe/London",
+          "by": "me",
+          "source": "manual"
+        },
+        {
+          "id": 4,
+          "habit": 1,
+          "kind": "undo",
+          "targets": [
+            3
+          ],
+          "at": "2026-12-01T16:41:00.000Z",
+          "by": "me"
+        },
+        {
+          "id": 1,
+          "habit": 1,
+          "kind": "done",
+          "slot": "m",
+          "day": "2026-12-01",
+          "at": "2026-12-02T03:00:00.000Z",
+          "zone": "America/Los_Angeles",
+          "by": "me",
+          "source": "manual"
+        }
+      ],
+      "habits.nextEventId": 5,
+      "habits.zone": null
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied",
+      "iph-thr3:3": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796140800000,"c":0,"at":"2026-12-01T16:00:00.000Z","z":"America/Los_Angeles","k":"habit.create","p":{"fields":{"name":"Floss","schedule":{"kind":"daily","slots":[{"id":"m","name":"Morning"},{"id":"e","name":"Evening"}]}},"num":{"habit":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796180400000,"c":0,"at":"2026-12-02T03:00:00.000Z","z":"America/Los_Angeles","k":"habit.checkin","p":{"habit":1,"at":"2026-12-02T03:00:00.000Z","zone":"America/Los_Angeles","day":"2026-12-01","source":"manual","slot":"m","num":{"hev":1}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796184000000,"c":0,"at":"2026-12-02T04:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"lap-two2:2":{"hev":2}}}},
+      {"v":1,"d":"mac-hub1","s":5,"t":1796184000000,"c":1,"at":"2026-12-02T04:00:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"hev":3},"iph-thr3:3":{"hev":4}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796142600000,"c":0,"at":"2026-12-01T16:30:00.000Z","z":"America/New_York","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-01T16:30:00.000Z","zone":"America/New_York","day":"2026-12-01","source":"manual","slot":"m"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796143200000,"c":0,"at":"2026-12-01T16:40:00.000Z","z":"Europe/London","k":"habit.checkin","p":{"habit":1,"prov":1,"at":"2026-12-01T16:40:00.000Z","zone":"Europe/London","day":"2026-12-01","source":"manual","slot":"m"}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796143260000,"c":0,"at":"2026-12-01T16:41:00.000Z","z":"Europe/London","k":"habit.undo","p":{"habit":1,"prov":2,"at":"2026-12-01T16:41:00.000Z","targets":[-1000]}}
+    ]
+  }
+}

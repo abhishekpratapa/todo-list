@@ -17,11 +17,13 @@
 // automatically" is on.
 
 import { addDays, summarize } from './streaks.js';
-import { loadHabits } from './habits.js';
-import { NotFoundError, TodoError, nowMs } from './store.js';
+import { NotFoundError, TodoError } from './errors.js';
+import { nowMs } from './clock.js';
+import { Unchanged, defineKind, stateOf } from './kinds.js';
+import { commit, part } from './history.js';
 import { analyzeRound, perWeek, planLine, unloggedRule } from './trials.js';
 import {
-  Unchanged, loadAspirations, logInto, mutateAspirations, roundEventsIn, splitPhrasing, todayIn, viewIn,
+  logInto, roundEventsIn, splitPhrasing, todayIn, viewIn,
 } from './aspirations.js';
 import { PARAMS, changeParam, formatValue, paramOf, settingsOf, settingsView, stepFrom } from './tuning.js';
 
@@ -140,7 +142,7 @@ export function survival(asp, graduation, habitsDb, today) {
 
 // What questions and proposals are worked out against: today, and how the
 // graduated habits have held up.
-export function contextIn(db, habitsDb = readHabits()) {
+export function contextIn(db, habitsDb = readHabits(db)) {
   const today = todayIn(db);
   const kept = [];
   for (const asp of db.aspirations) {
@@ -151,9 +153,9 @@ export function contextIn(db, habitsDb = readHabits()) {
   return { today, survival: kept };
 }
 
-function readHabits() {
+function readHabits(db) {
   try {
-    return loadHabits();
+    return stateOf(db)?.habits ?? part('habits');
   } catch {
     return { habits: [], events: [] }; // an unreadable habits file says nothing about how they are going
   }
@@ -391,13 +393,6 @@ export function proposals(db, ctx) {
   return out;
 }
 
-// Applies every proposal on its own when the owner has asked for that. Inside a
-// change under the lock. Returns the changes made.
-function applyAutomatically(db, ctx, by, via) {
-  if (!settingsOf(db)['tuning.auto']) return [];
-  return proposals(db, ctx).map((p) => changeParam(db, p.key, p.to, { reason: p.evidence, source: 'feedback', by, via, evidence: { proposal: p.id, answers: p.answers, cases: p.cases }, auto: true })).filter(Boolean);
-}
-
 // ---------- answering ----------
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -415,48 +410,77 @@ const findOpen = (db, ctx, id) => {
   return q;
 };
 
+// The proposals "Apply small changes automatically" would apply now, as they are
+// recorded with the change that applies them.
+function automatic(db, ctx) {
+  if (!settingsOf(db)['tuning.auto']) return [];
+  return proposals(db, ctx).map((p) => ({ key: p.key, to: p.to, reason: p.evidence, evidence: { proposal: p.id, answers: p.answers, cases: p.cases } }));
+}
+
+function applyEach(db, list, by, via) {
+  return list.map((a) => changeParam(db, a.key, a.to, { reason: a.reason, source: 'feedback', by, via, evidence: a.evidence, auto: true })).filter(Boolean);
+}
+
 // Answers a question. Some answers also fix the data: "No, split them" takes the
 // wording out into a wish of its own, and "Did it" or "Didn't" for an empty day
 // logs that day. The answer keeps the setting's value as it was, and the
 // aspiration and round it was about. Returns { answer, effect, applied, next }.
+// The question, and what it applies automatically, are decided where it is
+// answered, and recorded with it.
 export function answer(id, choice, by = 'me', { via, key, habitsDb } = {}) {
-  return mutateAspirations((db) => {
+  return commit('feedback.answer', { question: String(id), choice: String(choice) }, { by, via, key, habitsDb });
+}
+
+defineKind('feedback.answer', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key, habitsDb } = ctx;
     const repeated = key && (db.feedback ?? []).find((f) => f.key === key);
     if (repeated) return new Unchanged({ answer: repeated, effect: null, applied: [], next: null });
-    const ctx = contextIn(db, habitsDb);
-    const q = findOpen(db, ctx, String(id));
+    if (ctx.live) p.q = findOpen(db, contextIn(db, habitsDb), p.question);
+    const { q } = p;
     if ((db.feedback ?? []).some((f) => f.kind === 'answer' && f.question === q.id)) throw new FeedbackError('answered', 'That question has been answered already.');
     const spec = QUESTIONS[q.ask];
-    const picked = spec.choices.find((c) => c.id === String(choice));
+    const picked = spec.choices.find((c) => c.id === p.choice);
     if (!picked) throw new FeedbackError('bad_choice', `Answer one of: ${spec.choices.map((c) => c.id).join(', ')}.`);
     const asp = db.aspirations.find((a) => a.id === q.aspiration);
     let effect = null;
     if (q.ask === 'merge' && picked.id === 'split') {
+      if (!asp) throw new NotFoundError(`No aspiration with id #${q.aspiration}`);
       const wish = splitPhrasing(db, asp, q.wording, by, via);
       effect = { split: viewIn(db, wish) };
     }
     if (q.ask === 'empty' && (picked.id === 'done' || picked.id === 'missed')) {
-      const logged = logInto(db, asp, { outcome: picked.id, date: q.day }, by, { via });
+      if (!asp) throw new NotFoundError(`No aspiration with id #${q.aspiration}`);
+      const logged = logInto(db, asp, { input: { outcome: picked.id, date: q.day } }, by, { via });
       effect = { attempt: logged.attempt };
     }
     const event = record(db, 'answer', {
       question: q.id, ask: q.ask, choice: picked.id, param: q.param, vote: picked.vote, values: q.values,
       aspiration: q.aspiration, round: q.round,
     }, by, via, key);
-    const applied = applyAutomatically(db, contextIn(db, habitsDb), by, via);
+    if (ctx.live) p.auto = automatic(db, contextIn(db, habitsDb));
+    const applied = applyEach(db, p.auto, by, via);
     return { answer: event, effect, applied, next: schedule(db, contextIn(db, habitsDb)).due[0] ?? null };
-  });
-}
+  },
+});
 
 // "Not now" (Esc, a swipe): it comes back another day; dismissed twice, in a week.
 export function dismiss(id, by = 'me', { via, key, habitsDb } = {}) {
-  return mutateAspirations((db) => {
-    const ctx = contextIn(db, habitsDb);
-    const q = findOpen(db, ctx, String(id));
-    const event = record(db, 'dismiss', { question: q.id, ask: q.ask, aspiration: q.aspiration }, by, via, key);
-    return { dismissed: event, next: schedule(db, contextIn(db, habitsDb)).due[0] ?? null };
-  });
+  return commit('feedback.notnow', { question: String(id) }, { by, via, key, habitsDb });
 }
+
+defineKind('feedback.notnow', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    if (ctx.live) p.q = findOpen(db, contextIn(db, ctx.habitsDb), p.question);
+    const { q } = p;
+    const event = record(db, 'dismiss', { question: q.id, ask: q.ask, aspiration: q.aspiration }, ctx.by, ctx.via, ctx.key);
+    return { dismissed: event, next: schedule(db, contextIn(db, ctx.habitsDb)).due[0] ?? null };
+  },
+});
 
 function checkAsk(ask) {
   if (!QUESTIONS[ask]) throw new FeedbackError('bad_question', `No question "${ask}". Questions: ${ASKS.join(', ')}.`);
@@ -465,53 +489,81 @@ function checkAsk(ask) {
 // "Stop asking this": no more questions of this kind, until resumed from the settings.
 export function stopAsking(ask, by = 'me', { via } = {}) {
   checkAsk(ask);
-  return mutateAspirations((db) => {
-    if (stoppedAsks(db.feedback ?? []).has(ask)) return new Unchanged({ stopped: [...stoppedAsks(db.feedback ?? [])] });
-    record(db, 'stop', { ask }, by, via);
-    return { stopped: [...stoppedAsks(db.feedback)] };
-  });
+  return commit('feedback.ask', { ask, asking: false }, { by, via });
 }
 
 export function resumeAsking(ask, by = 'me', { via } = {}) {
   checkAsk(ask);
-  return mutateAspirations((db) => {
-    if (!stoppedAsks(db.feedback ?? []).has(ask)) return new Unchanged({ stopped: [...stoppedAsks(db.feedback ?? [])] });
-    record(db, 'resume', { ask }, by, via);
-    return { stopped: [...stoppedAsks(db.feedback)] };
-  });
+  return commit('feedback.ask', { ask, asking: true }, { by, via });
 }
+
+defineKind('feedback.ask', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const stopped = stoppedAsks(db.feedback ?? []).has(p.ask);
+    if (stopped !== p.asking) return new Unchanged({ stopped: [...stoppedAsks(db.feedback ?? [])] });
+    record(db, p.asking ? 'resume' : 'stop', { ask: p.ask }, ctx.by, ctx.via);
+    return { stopped: [...stoppedAsks(db.feedback)] };
+  },
+});
 
 // Applies a proposal ("Apply" on its card). The change carries its evidence.
 export function acceptProposal(id, by = 'me', { via, source = 'feedback', habitsDb } = {}) {
-  return mutateAspirations((db) => {
-    const ctx = contextIn(db, habitsDb);
-    const p = proposals(db, ctx).find((x) => x.id === String(id));
-    if (!p) throw new NotFoundError(`No proposal "${id}" now. The evidence may have changed.`);
-    const change = changeParam(db, p.key, p.to, { reason: p.evidence, source, by, via, evidence: { proposal: p.id, answers: p.answers, cases: p.cases } });
-    record(db, 'accept', { proposal: p.id, key: p.key, from: p.from, to: p.to, change: change.id }, by, via);
-    return { change, settings: settingsOf(db) };
-  });
+  return commit('feedback.accept', { proposal: String(id), source }, { by, via, habitsDb });
 }
+
+defineKind('feedback.accept', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    if (ctx.live) {
+      const found = proposals(db, contextIn(db, ctx.habitsDb)).find((x) => x.id === p.proposal);
+      if (!found) throw new NotFoundError(`No proposal "${p.proposal}" now. The evidence may have changed.`);
+      p.p = { id: found.id, key: found.key, from: found.from, to: found.to, evidence: found.evidence, answers: found.answers, cases: found.cases };
+    }
+    const found = p.p;
+    const change = changeParam(db, found.key, found.to, { reason: found.evidence, source: p.source, by: ctx.by, via: ctx.via, evidence: { proposal: found.id, answers: found.answers, cases: found.cases } });
+    record(db, 'accept', { proposal: found.id, key: found.key, from: found.from, to: found.to, change: change.id }, ctx.by, ctx.via);
+    return { change, settings: settingsOf(db) };
+  },
+});
 
 // Keeps the setting as it is ("Keep 14 days"): the proposal rests for a fortnight.
 export function declineProposal(id, by = 'me', { via, habitsDb } = {}) {
-  return mutateAspirations((db) => {
-    const ctx = contextIn(db, habitsDb);
-    const p = proposals(db, ctx).find((x) => x.id === String(id));
-    if (!p) throw new NotFoundError(`No proposal "${id}" now.`);
-    const event = record(db, 'decline', { proposal: p.id, key: p.key, from: p.from, to: p.to }, by, via);
-    return { declined: event };
-  });
+  return commit('feedback.decline', { proposal: String(id) }, { by, via, habitsDb });
 }
 
+defineKind('feedback.decline', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    if (ctx.live) {
+      const found = proposals(db, contextIn(db, ctx.habitsDb)).find((x) => x.id === p.proposal);
+      if (!found) throw new NotFoundError(`No proposal "${p.proposal}" now.`);
+      p.p = { id: found.id, key: found.key, from: found.from, to: found.to };
+    }
+    const event = record(db, 'decline', { proposal: p.p.id, key: p.p.key, from: p.p.from, to: p.p.to }, ctx.by, ctx.via);
+    return { declined: event };
+  },
+});
+
 // Applies what is proposed, when "Apply small changes automatically" is on. For
-// a daily tick; answering a question does it too. Returns the changes.
+// a daily tick, on the hub only (two devices doing it would each record it);
+// answering a question does it too. Returns the changes.
 export function applyProposals(by = 'me', { via, habitsDb } = {}) {
-  return mutateAspirations((db) => {
-    const changes = applyAutomatically(db, contextIn(db, habitsDb), by, via);
-    return changes.length ? { changes } : new Unchanged({ changes });
-  });
+  return commit('feedback.apply', {}, { by, via, habitsDb });
 }
+
+defineKind('feedback.apply', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    if (ctx.live) p.auto = automatic(db, contextIn(db, ctx.habitsDb));
+    const changes = applyEach(db, p.auto, ctx.by, ctx.via);
+    return changes.length ? { changes } : new Unchanged({ changes });
+  },
+});
 
 // ---------- what clients show ----------
 
@@ -520,13 +572,13 @@ export function applyProposals(by = 'me', { via, habitsDb } = {}) {
 // switches; recent answers; and changes made automatically lately (a notice with
 // an undo).
 export function tuningView({ habitsDb } = {}) {
-  const db = loadAspirations();
+  const db = part('aspirations');
   const ctx = contextIn(db, habitsDb);
   const waiting = proposals(db, ctx);
   const history = db.tuning?.history ?? [];
   const undone = new Set(history.map((h) => h.undoes).filter(Boolean));
   const feedback = db.feedback ?? [];
-  return {
+  return structuredClone({
     settings: settingsView(db).map((s) => ({ ...s, proposal: waiting.find((p) => p.key === s.key) ?? null })),
     proposals: waiting,
     questions: { ...schedule(db, ctx), kinds: ASKS.map((ask) => ({ ask, what: QUESTIONS[ask].what, param: QUESTIONS[ask].param, stopped: stoppedAsks(feedback).has(ask) })) },
@@ -535,11 +587,11 @@ export function tuningView({ habitsDb } = {}) {
     history,
     survival: ctx.survival,
     today: ctx.today,
-  };
+  });
 }
 
 // The questions to show now, for a card in the Aspirations area.
 export function questionsDue({ habitsDb } = {}) {
-  const db = loadAspirations();
-  return schedule(db, contextIn(db, habitsDb));
+  const db = part('aspirations');
+  return structuredClone(schedule(db, contextIn(db, habitsDb)));
 }

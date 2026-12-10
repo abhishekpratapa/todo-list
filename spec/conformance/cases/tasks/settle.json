@@ -1,0 +1,71 @@
+{
+  "hash": "7fd72df7636fa80f7a82ca564d80a4b21f0ba64553c1876594dfd4292ad2c5be",
+  "about": "Conflict copies settled: keeping a copy makes its value the field's, and keeping the current value drops that field's copies.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Paint fence",
+        "notes": "three coats",
+        "rev": 4
+      }
+    ],
+    "state": {
+      "meta.conflicts": {}
+    },
+    "activity": [
+      {
+        "id": 1,
+        "activity": [
+          {
+            "at": "2026-12-01T18:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "created this task"
+          },
+          {
+            "at": "2026-12-01T19:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "renamed to \"Paint fence\" · edited notes"
+          },
+          {
+            "at": "2026-12-01T19:30:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "renamed to \"Paint door\" · edited notes"
+          },
+          {
+            "at": "2026-12-01T21:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "renamed to \"Paint fence\" (kept the copy from laptop)"
+          }
+        ]
+      }
+    ],
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "mac-hub1:4": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Paint","notes":"one coat"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796158800000,"c":0,"at":"2026-12-01T21:00:00.000Z","z":"America/Los_Angeles","k":"task.settle","p":{"task":1,"keep":1}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796158860000,"c":0,"at":"2026-12-01T21:01:00.000Z","z":"America/Los_Angeles","k":"task.settle","p":{"task":1,"field":"notes","keep":"current"}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"America/New_York","k":"task.set","p":{"task":1,"fields":{"title":"Paint fence","notes":"two coats"},"base":{"title":"mac-hub1:2","notes":"mac-hub1:2"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796153400000,"c":0,"at":"2026-12-01T19:30:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"title":"Paint door","notes":"three coats"},"base":{"title":"mac-hub1:2","notes":"mac-hub1:2"}}}
+    ]
+  }
+}

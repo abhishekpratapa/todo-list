@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import test, { after, before } from 'node:test';
-import { boot, tmp } from './support/helpers.js';
+import { boot, forget, tmp } from './support/helpers.js';
 
 const habits = await import('../src/habits.js');
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -62,7 +62,7 @@ let hello;
 const phone = (method, p, { headers = {}, ...rest } = {}) => s.tailnet(method, `/api/v1${p}`, { ...rest, headers: { ...s.bearer(), 'x-todos-client': 'iPhone', ...headers } });
 const cli = (method, p, options) => s.sock(method, `/api/v1${p}`, options);
 const fresh = () => {
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(habits.HABITS_FILE);
   habits.setZone('America/Chicago');
 };
 

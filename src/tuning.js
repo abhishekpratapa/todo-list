@@ -16,9 +16,12 @@
 // never to one already running, as a habit's new schedule counts from the day it
 // changes.
 
-import { TodoError, nowMs } from './store.js';
+import { TodoError } from './errors.js';
+import { nowMs } from './clock.js';
+import { Unchanged, defineKind } from './kinds.js';
+import { commit, part } from './history.js';
 import { ANCHORS, RULES, UNLOGGED } from './trials.js';
-import { Unchanged, loadAspirations, mutateAspirations, startQueued } from './aspirations.js';
+import { startQueued } from './aspirations.js';
 
 export const SOURCES = ['owner', 'feedback', 'claude'];
 
@@ -265,47 +268,68 @@ export function settingsView(db) {
 }
 
 export function getSettings() {
-  return settingsOf(loadAspirations());
+  return settingsOf(part('aspirations'));
 }
 
 // Changes a setting. Options: `reason` (said in the history), `source`: "owner",
 // "feedback" or "claude", `key` to make it safe to repeat. Returns
-// { change, settings } (change is null when it already had that value).
+// { change, settings } (change is null when it already had that value). The
+// value stated last, on any device, holds on all.
 export function setParam(key, value, { reason, source = 'owner', by = 'me', via, key: idem } = {}) {
   checkValue(key, value);
-  return mutateAspirations((db) => {
+  return commit('setting.set', { key, value, ...(reason !== undefined && reason !== null ? { reason } : {}), source }, { by, via, key: idem });
+}
+
+defineKind('setting.set', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
     const t = tuningOf(db);
+    const idem = ctx.key;
     const repeated = idem && t.history.find((h) => h.idem === idem);
     if (repeated) return new Unchanged({ change: repeated, settings: settingsOf(db) });
-    const change = changeParam(db, key, value, { reason, source, by, via });
+    const change = changeParam(db, p.key, p.value, { reason: p.reason, source: p.source, by: ctx.by, via: ctx.via });
     if (!change) return new Unchanged({ change: null, settings: settingsOf(db) });
     if (idem) change.idem = idem;
     return { change, settings: settingsOf(db) };
-  });
-}
+  },
+});
 
 // Puts one setting back to its default.
 export const resetParam = (key, options = {}) => setParam(key, paramOf(key).default, { reason: 'Reset to default', ...options });
 
 // Puts every setting back to its default, one history entry each.
 export function resetAll({ by = 'me', via, source = 'owner' } = {}) {
-  return mutateAspirations((db) => {
-    const changes = PARAMS.map((p) => changeParam(db, p.key, p.default, { reason: 'Reset all to default', source, by, via })).filter(Boolean);
+  return commit('setting.reset', { source }, { by, via });
+}
+
+defineKind('setting.reset', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const changes = PARAMS.map((x) => changeParam(db, x.key, x.default, { reason: 'Reset all to default', source: p.source, by: ctx.by, via: ctx.via })).filter(Boolean);
     if (!changes.length) return new Unchanged({ changes, settings: settingsOf(db) });
     return { changes, settings: settingsOf(db) };
-  });
-}
+  },
+});
 
 // Takes a change back: the setting returns to what it was before, if it still
 // has the value the change gave it. The undo is itself in the history.
 export function undoChange(id, { by = 'me', via } = {}) {
-  return mutateAspirations((db) => {
+  if (Number.isNaN(Number(id))) throw new TodoError(`No settings change #${id}.`);
+  return commit('setting.undo', { change: Number(id) }, { by, via });
+}
+
+defineKind('setting.undo', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
     const t = tuningOf(db);
-    const entry = t.history.find((h) => h.id === Number(id));
-    if (!entry) throw new TodoError(`No settings change #${id}.`);
+    const entry = t.history.find((h) => h.id === p.change);
+    if (!entry) throw new TodoError(`No settings change #${p.change}.`);
     if (t.history.some((h) => h.undoes === entry.id)) return new Unchanged({ change: null, settings: settingsOf(db) });
     if (settingsOf(db)[entry.key] !== entry.to) throw new TodoError(`"${entry.key}" has changed again since change #${entry.id}; change it directly instead.`);
-    const change = changeParam(db, entry.key, entry.from, { reason: `Undid change #${entry.id}`, source: 'owner', by, via, undoes: entry.id });
+    const change = changeParam(db, entry.key, entry.from, { reason: `Undid change #${entry.id}`, source: 'owner', by: ctx.by, via: ctx.via, undoes: entry.id });
     return { change, settings: settingsOf(db) };
-  });
-}
+  },
+});

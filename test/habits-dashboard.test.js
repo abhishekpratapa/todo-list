@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test, { after, before } from 'node:test';
-import { boot } from './support/helpers.js';
+import { boot, forget } from './support/helpers.js';
 
 const habits = await import('../src/habits.js');
 
@@ -29,7 +29,7 @@ after(() => {
 });
 
 function fresh() {
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(habits.HABITS_FILE);
   habits.setZone('America/Chicago');
   const brush = habits.createHabit({ name: 'Brush teeth', icon: '🪥', color: 'blue', schedule: TWICE }, 'me');
   const gym = habits.createHabit({ name: 'Gym', schedule: { kind: 'weekly', target: 3 } }, 'me');

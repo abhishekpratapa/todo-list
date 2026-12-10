@@ -1,0 +1,35 @@
+{
+  "hash": "9ffb14814d3bff4db9b8a309809cbd81c47e14770b78fbc1a4edad67766762a3",
+  "about": "A request retried with the same key, from another device that hadn't heard of the first: the second changes nothing, and is \"already\".",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Pay rent",
+        "status": "done",
+        "rev": 2
+      }
+    ],
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "lap-two2:2": "already",
+      "iph-thr3:2": "already"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","key":"req-1","p":{"fields":{"title":"Pay rent"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796148600000,"c":0,"at":"2026-12-01T18:10:00.000Z","z":"America/Los_Angeles","k":"task.set","key":"req-2","p":{"task":1,"fields":{"status":"done"}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796148660000,"c":0,"at":"2026-12-01T18:11:00.000Z","z":"America/New_York","k":"task.set","key":"req-2","p":{"task":1,"fields":{"status":"done"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796148060000,"c":0,"at":"2026-12-01T18:01:00.000Z","z":"Europe/London","k":"task.create","key":"req-1","p":{"fields":{"title":"Pay rent"},"prov":1}}
+    ]
+  }
+}

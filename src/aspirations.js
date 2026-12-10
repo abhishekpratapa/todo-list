@@ -7,19 +7,22 @@
 // a real habit, made with createHabit; one that doesn't is revised and tried
 // again, and the rounds before are kept.
 //
-// They live in their own file beside the todo list, `aspirations.json`, under
-// their own lock, as habits do. Neither the todo file nor the habits file is
-// written from here, except that graduating makes a habit through createHabit.
+// Every change is an event in the history (history.js), and `aspirations.json`
+// is written from it in the shape it has always had, as habits.json is. Graduating
+// makes a habit in the same change.
 //
-// The file holds each aspiration (its title, stage, plan and rounds) and one
+// The list holds each aspiration (its title, stage, plan and rounds) and one
 // append-only list of events: each time it was said, each attempt, each undo,
 // and each change of stage. Nothing about how a round is going is stored:
 // trials.js works it out from the events each time someone asks.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { DATA_FILE, ConflictError, NotFoundError, TodoError, nowMs, watchFile, withLock } from './store.js';
-import { cleanDays, cleanTime, createHabit, getHabit, loadHabits } from './habits.js';
+import { ConflictError, NotFoundError, TodoError } from './errors.js';
+import { ASPIRATIONS_FILE } from './paths.js';
+import { SYSTEM_ZONE, nowMs } from './clock.js';
+import { Unchanged, current as applying, defineKind, folding, ref, stateOf } from './kinds.js';
+import { commit, edit, part } from './history.js';
+import { watchFile } from './store.js';
+import { cleanDays, cleanTime, getHabit, habitFields, makeHabit } from './habits.js';
 import { addDays, habitDay, isZone } from './streaks.js';
 import {
   ANCHORS, OUTCOMES, RULES, STAGES,
@@ -27,10 +30,9 @@ import {
 } from './trials.js';
 import { DEFAULTS, barFrom, planFrom, roundSnapshot, settingsOf } from './tuning.js';
 
-export const ASPIRATIONS_FILE = path.join(path.dirname(DATA_FILE), 'aspirations.json');
-const LOCK_DIR = `${ASPIRATIONS_FILE}.lock`;
-const SCHEMA = 1;
-const SERVER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+export { ASPIRATIONS_FILE, Unchanged };
+// Where this Mac is, or where the device was that made the change being folded.
+const fallbackZone = () => applying()?.zone ?? SYSTEM_ZONE;
 const KEYS_KEPT = 20;
 const MAX_PHRASINGS = 20;
 const MAX_CONDITIONS = 12;
@@ -54,75 +56,25 @@ export class AspirationConflictError extends ConflictError {
   }
 }
 
-// ---------- the file ----------
+// ---------- the list ----------
 
-const emptyDb = () => ({ schema: SCHEMA, version: 0, nextId: 1, nextEventId: 1, updatedAt: null, zone: null, aspirations: [], events: [] });
 const iso = (ms) => new Date(ms).toISOString();
 
+// The aspirations as aspirations.json has them. A copy: the caller may change it freely.
 export function loadAspirations() {
-  let raw;
-  try {
-    raw = fs.readFileSync(ASPIRATIONS_FILE, 'utf8');
-  } catch (e) {
-    if (e.code === 'ENOENT') return emptyDb();
-    throw e;
-  }
-  let db;
-  try {
-    db = JSON.parse(raw);
-  } catch {
-    throw new TodoError(`Aspirations data file is not valid JSON: ${ASPIRATIONS_FILE}`);
-  }
-  if (db.schema > SCHEMA) throw new TodoError(`The aspirations data file was written by a newer version of Todos: ${ASPIRATIONS_FILE}`);
-  return db;
+  return structuredClone(part('aspirations'));
 }
 
-// One event per line, as in habits.json; the feedback answers too.
-function serialize({ events, feedback, ...rest }) {
-  const block = (list) => {
-    const lines = list.map((e) => `    ${JSON.stringify(e)}`).join(',\n');
-    return `[${lines ? `\n${lines}\n  ` : ''}]`;
-  };
-  const tail = feedback ? { feedback: [], events: [] } : { events: [] };
-  let text = JSON.stringify({ ...rest, ...tail }, null, 2);
-  text = text.replace(/"events": \[\]\n\}$/, () => `"events": ${block(events)}\n}`);
-  if (feedback) text = text.replace(/"feedback": \[\],\n/, () => `"feedback": ${block(feedback)},\n`);
-  return `${text}\n`;
-}
-
-// What a change returns when there turned out to be nothing to do: the value is
-// handed back and the file is left alone, so no change is announced.
-export class Unchanged {
-  constructor(value) {
-    this.value = value;
-  }
-}
-
-// Run fn(db) under the lock and persist the result. If fn throws, nothing is written.
-// tuning.js and feedback.js change the file through this too.
+// Changes the aspirations the way an older copy of the app did, as store.mutate
+// does for todos: fn(db) edits the file's contents, and what changed is taken in.
 export function mutateAspirations(fn) {
-  return mutate(fn);
+  return edit('aspirations', fn);
 }
 
-function mutate(fn) {
-  fs.mkdirSync(path.dirname(ASPIRATIONS_FILE), { recursive: true });
-  return withLock(LOCK_DIR, () => {
-    const db = loadAspirations();
-    const result = fn(db);
-    if (result instanceof Unchanged) return result.value;
-    db.version += 1;
-    db.updatedAt = iso(Date.now());
-    const tmp = `${ASPIRATIONS_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, serialize(db));
-    fs.renameSync(tmp, ASPIRATIONS_FILE);
-    return result;
-  });
-}
-
-// The file's version and when it was last written, or null when it can't be read right now.
+// The list's version and when it last changed, or null when it can't be read right now.
 export function aspirationsState() {
   try {
-    const { version, updatedAt } = loadAspirations();
+    const { version, updatedAt } = part('aspirations');
     return { version, updatedAt };
   } catch {
     return null;
@@ -252,7 +204,7 @@ export function cleanPlan(input, base = defaultPlan()) {
 export const defaultPlan = (settings = DEFAULTS) => planFrom(settings);
 
 function findIn(db, id) {
-  const n = Number(String(id).replace(/^#/, ''));
+  const n = ref('asp', Number(String(id).replace(/^#/, '')));
   const asp = db.aspirations.find((a) => a.id === n);
   if (!asp) throw new NotFoundError(`No aspiration with id #${id}`);
   return asp;
@@ -268,19 +220,15 @@ const checkRev = (db, asp, ifRev) => {
 // The zone the user is in, as far as any device has said: the latest report
 // here or in the habits file, else this Mac's. Habits and aspirations then agree
 // on what day it is.
-const zones = new WeakMap(); // db -> its zone, worked out once per read
 function currentZone(db) {
-  if (zones.has(db)) return zones.get(db);
   let habitsZone = null;
   try {
-    habitsZone = loadHabits().zone;
+    habitsZone = (stateOf(db)?.habits ?? part('habits')).zone;
   } catch {
     // An unreadable habits file says nothing about where the user is.
   }
   const latest = [db.zone, habitsZone].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-  const zone = latest?.name ?? SERVER_ZONE;
-  zones.set(db, zone);
-  return zone;
+  return latest?.name ?? fallbackZone();
 }
 
 // When and where something happened: what the client says, or here and now.
@@ -303,7 +251,6 @@ function moment(db, { at, zone }) {
 function noteZone(db, zone, when) {
   if (db.zone && Date.parse(db.zone.at) > when) return;
   db.zone = { name: zone, at: iso(when) };
-  zones.delete(db);
 }
 
 const today = (db) => habitDay(nowMs(), currentZone(db), RULES.dayStart);
@@ -368,6 +315,7 @@ const summary = (a) => ({ ...Object.fromEntries(ROUND_SUMMARY.map((k) => [k, a[k
 // An aspiration as the API and the MCP tools show it. With `detail`, every round
 // worked out in full, and the attempts behind them.
 function view(db, asp, { detail = false } = {}) {
+  if (folding()) return { id: asp.id, title: asp.title, stage: asp.stage };
   const events = eventsOf(db, asp);
   const day = today(db);
   const settings = settingsOf(db);
@@ -432,7 +380,7 @@ function order(a, b) {
 // stage is "all"). `wishes` is always how many there are, faded ones aside, for
 // a quiet count, and `faded` how many have faded.
 export function listAspirations({ stage, faded = false } = {}) {
-  const db = loadAspirations();
+  const db = part('aspirations');
   const wanted = stage === undefined || stage === null || stage === '' ? ['prehabit', 'habit']
     : stage === 'all' ? STAGES
       : listOf(stage).flatMap((s) => String(s).split(',')).map((s) => cleanText(s).toLowerCase()).filter(Boolean);
@@ -441,12 +389,12 @@ export function listAspirations({ stage, faded = false } = {}) {
   const wishes = all.filter((a) => a.stage === 'wish');
   const withFaded = faded === true || faded === 'true' || stage === 'all';
   const shown = all.filter((a) => wanted.includes(a.stage) && (withFaded || !a.faded)).sort(order);
-  return { aspirations: shown, wishes: wishes.filter((a) => !a.faded).length, faded: wishes.filter((a) => a.faded).length, zone: currentZone(db), version: db.version };
+  return structuredClone({ aspirations: shown, wishes: wishes.filter((a) => !a.faded).length, faded: wishes.filter((a) => a.faded).length, zone: currentZone(db), version: db.version });
 }
 
 export function getAspiration(id) {
-  const db = loadAspirations();
-  return view(db, findIn(db, id), { detail: true });
+  const db = part('aspirations');
+  return structuredClone(view(db, findIn(db, id), { detail: true }));
 }
 
 const candidates = (db) => db.aspirations.map((a) => ({ id: a.id, stage: a.stage, texts: [a.title, ...a.phrasings] }));
@@ -456,7 +404,7 @@ const candidates = (db) => db.aspirations.map((a) => ({ id: a.id, stage: a.stage
 // and whether this would make it a pre-habit. For a capture box that says what
 // it will do as you type.
 export function previewExpress(text) {
-  const db = loadAspirations();
+  const db = part('aspirations');
   if (!wordsOf(text).size) return { match: null, days: 0, saidToday: false, promotes: false, line: null };
   const s = settingsOf(db);
   const found = bestMatch(text, candidates(db), s['match.similarity']);
@@ -567,20 +515,36 @@ export function express(text, by, { via, id, key, at, zone } = {}) {
   if ((id === undefined || id === null) && !wordsOf(said).size) {
     throw new TodoError(said ? `"${said}" doesn’t say what you’d like to do.` : 'Say what you’d like to do, for example "type faster".');
   }
-  return mutate((db) => {
+  const p = { text: said, ...(id !== undefined && id !== null ? { id: Number(String(id).replace(/^#/, '')) } : {}), ...(at !== undefined && at !== null ? { at } : {}), ...(zone !== undefined && zone !== null ? { zone } : {}) };
+  return commit('asp.express', p, { by, via, key });
+}
+
+// Which aspiration a wording counts towards is decided by the fold, against the
+// aspirations as they are by then: two devices that each heard "type faster"
+// while apart end up on one wish. When and where it was said are the writer's.
+defineKind('asp.express', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const said = p.text;
     const repeated = key && db.events.find((e) => e.key === key && e.kind === 'express');
     if (repeated) {
       const asp = findIn(db, repeated.aspiration);
       return new Unchanged(expressed(db, asp, repeated, !repeated.created));
     }
-    const moment_ = moment(db, { at, zone });
+    if (ctx.live) {
+      const m = moment(db, { at: p.at, zone: p.zone });
+      Object.assign(p, { at: iso(m.when), zone: m.zone, ...(m.named ? { named: true } : {}) });
+    }
+    const moment_ = { when: Date.parse(p.at), zone: p.zone, named: !!p.named };
     const day = habitDay(moment_.when, moment_.zone, RULES.dayStart);
     const settings = settingsOf(db);
     let asp;
     let matched = false;
     let found = null;
-    if (id !== undefined && id !== null) {
-      asp = findIn(db, id);
+    if (p.id !== undefined) {
+      asp = findIn(db, p.id);
       matched = true;
     } else {
       found = bestMatch(said, candidates(db), settings['match.similarity']);
@@ -603,7 +567,7 @@ export function express(text, by, { via, id, key, at, zone } = {}) {
       let changed = addPhrasing(asp, said);
       if (changed && found) merged = { score: found.score, with: found.text };
       if (changed && !found && said) {
-        const best = Math.max(0, ...[asp.title, ...asp.phrasings.filter((p) => p !== said)].map((t) => similarity(said, t, settings['match.similarity']).score));
+        const best = Math.max(0, ...[asp.title, ...asp.phrasings.filter((x) => x !== said)].map((t) => similarity(said, t, settings['match.similarity']).score));
         if (best > 0 && best < settings['match.similarity']) corrected = { score: best };
       }
       if (asp.stage === 'dropped') {
@@ -641,8 +605,8 @@ export function express(text, by, { via, id, key, at, zone } = {}) {
       }
     }
     return expressed(db, asp, event, matched);
-  });
-}
+  },
+});
 
 function newWish(db, said, by, via) {
   const ts = iso(nowMs());
@@ -687,6 +651,7 @@ export function splitPhrasing(db, asp, text, by, via) {
 export const viewIn = (db, asp) => view(db, asp);
 
 function expressed(db, asp, event, matched) {
+  if (folding()) return null;
   const aspiration = view(db, asp);
   const result = { aspiration, matched, created: !!event.created, revived: !!event.revived, promoted: !!event.promoted, queued: !!event.queued, days: aspiration.said.days };
   return { ...result, message: expressLine(aspiration, result) };
@@ -711,16 +676,27 @@ export function expressLine(asp, { created, revived, promoted, queued, days }) {
 // ---------- stages ----------
 
 // Makes a wish (or a dropped aspiration) a pre-habit now, whatever its count,
-// with `plan` over the plan it had or the default. Round 1 (or the next) starts today.
+// with `plan` over the plan it had or the default. Round 1 (or the next) starts
+// today. Folded after another device made it a pre-habit first, it changes nothing.
 export function promote(id, plan, by, { via, key, ifRev } = {}) {
-  return mutate((db) => {
-    const asp = findIn(db, id);
+  return commit('asp.promote', { aspiration: numberOf(id), ...(plan !== undefined && plan !== null ? { plan } : {}) }, { by, via, key, ifRev });
+}
+
+const numberOf = (id) => Number(String(id).replace(/^#/, ''));
+const checkLive = (db, asp, ctx) => checkRev(db, asp, ctx.ifRev);
+
+defineKind('asp.promote', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const asp = findIn(db, p.aspiration);
     if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
-    checkRev(db, asp, ifRev);
+    checkLive(db, asp, ctx);
     if (asp.stage === 'prehabit') throw new AspirationError('already', `"${asp.title}" is already a pre-habit. Revise its plan instead.`);
     if (asp.stage === 'habit') throw new AspirationError('already', `"${asp.title}" is already a habit.`);
     const settings = settingsOf(db);
-    const next = cleanPlan(plan, nextPlan(asp, settings));
+    const next = cleanPlan(p.plan, nextPlan(asp, settings));
     const from = asp.stage;
     const day = today(db);
     // How far it had got on its own: promoting by hand long after it was said
@@ -732,28 +708,35 @@ export function promote(id, plan, by, { via, key, ifRev } = {}) {
     lifecycle(db, asp, 'promote', { from, to: 'prehabit', round: n, said: saidNow }, nowMs(), by, via, key);
     touch(asp);
     return view(db, asp);
-  });
-}
+  },
+});
 
 // Closes the round under way as revised, and starts the next today with `plan`
 // over the one it had. The rounds before, and their attempts, are kept.
 export function revise(id, plan, why, by, { via, key, ifRev } = {}) {
-  return mutate((db) => {
-    const asp = findIn(db, id);
+  return commit('asp.revise', { aspiration: numberOf(id), ...(plan !== undefined && plan !== null ? { plan } : {}), ...(why ? { why } : {}) }, { by, via, key, ifRev });
+}
+
+defineKind('asp.revise', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const asp = findIn(db, p.aspiration);
     if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
-    checkRev(db, asp, ifRev);
+    checkLive(db, asp, ctx);
     if (asp.stage !== 'prehabit') throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so it has no round to revise.`);
     const settings = settingsOf(db);
-    const next = cleanPlan(plan, revisedBase(asp, settings));
+    const next = cleanPlan(p.plan, revisedBase(asp, settings));
     const day = today(db);
-    const reason = cleanText(why).slice(0, 300);
+    const reason = cleanText(p.why).slice(0, 300);
     closeRound(asp, 'revised', day, addDays(day, -1), reason);
     const n = startRound(asp, next, day, settings);
     lifecycle(db, asp, 'revise', { round: n, ...(reason ? { why: reason } : {}) }, nowMs(), by, via, key);
     touch(asp);
     return view(db, asp);
-  });
-}
+  },
+});
 
 // The plan a new round starts from: the one it last had (see revisedBase), or,
 // never tested, the settings' default. A dropped pre-habit promoted again takes
@@ -790,48 +773,78 @@ function madeBefore(id) {
 // Makes the pre-habit a habit. The round's bar must be met (refused with
 // "bar_not_met" and the checklist otherwise) unless `force` is given, which a
 // client offers only after saying what isn't met. The habit is the suggested one
-// (see suggestHabit in trials.js) with anything in `habit` over it, made by
-// createHabit; if that fails, nothing about the aspiration changes.
+// (see suggestHabit in trials.js) with anything in `habit` over it, made in the
+// same change; if it can't be made, nothing about the aspiration changes.
 // Returns { aspiration, habit }.
 export function graduate(id, habit, by, { via, key, ifRev, force = false } = {}) {
   const input = habit ?? {};
   if (!isObject(input)) throw new TodoError('The habit must be an object, for example { "name": "Typing" }.');
   onlyKeys('habit', input, HABIT_FIELDS);
-  return mutate((db) => {
-    const asp = findIn(db, id);
+  return commit('asp.graduate', { aspiration: numberOf(id), habit: input, ...(force ? { force: true } : {}) }, { by, via, key, ifRev });
+}
+
+defineKind('asp.graduate', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const asp = findIn(db, p.aspiration);
     const repeated = key && db.events.find((e) => e.key === key && e.kind === 'graduate');
     if (repeated) return new Unchanged({ aspiration: view(db, asp), habit: madeBefore(repeated.habit) });
-    checkRev(db, asp, ifRev);
+    checkLive(db, asp, ctx);
     const round = currentRound(asp);
-    if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to graduate.`);
     const day = today(db);
-    const a = analyzeRound(round, roundEvents(eventsOf(db, asp), round), day, asp.title);
-    const unmet = a.check.requirements.filter((r) => !r.met);
-    if (unmet.length && !force) {
-      throw new AspirationError('bar_not_met', `"${asp.title}" hasn’t met its bar yet: ${unmet.map((r) => r.text).join(' ')}`, { check: a.check });
+    // Whether the bar is met, and the habit it makes, are decided where it graduates.
+    if (ctx.live) {
+      if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to graduate.`);
+      const a = analyzeRound(round, roundEvents(eventsOf(db, asp), round), day, asp.title);
+      const unmet = a.check.requirements.filter((r) => !r.met);
+      if (unmet.length && !p.force) {
+        throw new AspirationError('bar_not_met', `"${asp.title}" hasn’t met its bar yet: ${unmet.map((r) => r.text).join(' ')}`, { check: a.check });
+      }
+      const suggested = a.suggestedHabit;
+      Object.assign(p, {
+        fields: habitFields({ name: suggested.name, schedule: suggested.schedule, ...p.habit }),
+        round: round.n,
+        note: suggested.note ?? null,
+        ...(unmet.length ? { unmet: unmet.map((r) => r.id) } : {}),
+      });
+      delete p.habit;
     }
-    const suggested = a.suggestedHabit;
-    const made = createHabit({ name: suggested.name, schedule: suggested.schedule, ...input }, by, { via, key: `aspiration-${asp.id}-round-${round.n}` });
-    closeRound(asp, 'graduated', day, day, suggested.note);
+    let made = makeHabit(state, p.fields, { by, via, key: `aspiration-${asp.id}-round-${p.round}` });
+    if (made instanceof Unchanged) made = made.value;
+    else ctx.touched.add('habits');
+    // Dropped or graduated on another device first: the habit made here stays,
+    // since a habit the owner made isn't taken away by a sync, and the
+    // aspiration is left as the other device left it.
+    if (!round || round.n !== p.round) return { aspiration: view(db, asp), habit: made };
+    closeRound(asp, 'graduated', day, day, p.note);
     asp.stage = 'habit';
     asp.habitId = made.id;
-    lifecycle(db, asp, 'graduate', { round: round.n, habit: made.id, day, ...(unmet.length ? { forced: unmet.map((r) => r.id) } : {}) }, nowMs(), by, via, key);
+    lifecycle(db, asp, 'graduate', { round: round.n, habit: made.id, day, ...(p.unmet ? { forced: p.unmet } : {}) }, nowMs(), by, via, key);
     touch(asp);
     const started = startQueued(db, by, via);
     return { aspiration: view(db, asp), habit: made, ...(started.length ? { started } : {}) };
-  });
-}
+  },
+});
 
 // Puts an aspiration away at any stage, keeping its history; saying it again
 // brings it back as a wish. A habit it graduated into is left as it is.
 export function drop(id, why, by, { via, key, ifRev } = {}) {
-  return mutate((db) => {
-    const asp = findIn(db, id);
+  return commit('asp.drop', { aspiration: numberOf(id), ...(why ? { why } : {}) }, { by, via, key, ifRev });
+}
+
+defineKind('asp.drop', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const asp = findIn(db, p.aspiration);
     if (key && db.events.some((e) => e.key === key)) return new Unchanged(view(db, asp));
-    checkRev(db, asp, ifRev);
+    checkLive(db, asp, ctx);
     if (asp.stage === 'dropped') return new Unchanged(view(db, asp));
     const day = today(db);
-    const reason = cleanText(why).slice(0, 300);
+    const reason = cleanText(p.why).slice(0, 300);
     if (asp.stage === 'prehabit') closeRound(asp, 'dropped', day, day, reason);
     lifecycle(db, asp, 'drop', { from: asp.stage, to: 'dropped', ...(reason ? { why: reason } : {}) }, nowMs(), by, via, key);
     asp.stage = 'dropped';
@@ -839,20 +852,26 @@ export function drop(id, why, by, { via, key, ifRev } = {}) {
     touch(asp);
     startQueued(db, by, via);
     return view(db, asp);
-  });
-}
+  },
+});
 
 // Deletes an aspiration and everything it recorded. Every client asks first.
 export function deleteAspiration(id, { ifRev, by = 'me', via } = {}) {
-  return mutate((db) => {
-    const asp = findIn(db, id);
-    checkRev(db, asp, ifRev);
+  return commit('asp.delete', { aspiration: numberOf(id) }, { by, via, ifRev });
+}
+
+defineKind('asp.delete', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const asp = findIn(db, p.aspiration);
+    checkLive(db, asp, ctx);
     db.aspirations = db.aspirations.filter((a) => a !== asp);
     db.events = db.events.filter((e) => e.aspiration !== asp.id);
-    if (asp.stage === 'prehabit') startQueued(db, by, via);
+    if (asp.stage === 'prehabit') startQueued(db, ctx.by, ctx.via);
     return { id: asp.id, title: asp.title };
-  });
-}
+  },
+});
 
 // Edits the title, the note, or the bar of the round under way (what has been
 // logged stays as it was; only what counts as graduating changes).
@@ -864,20 +883,30 @@ export function updateAspiration(id, patch, { ifRev, key } = {}) {
     if (!fields.title) throw new TodoError('An aspiration needs a title.');
   }
   if ('note' in patch) fields.note = cleanText(patch.note).slice(0, 1000) || null;
-  return mutate((db) => {
-    const asp = findIn(db, id);
-    if (key && asp.keys.includes(key)) return new Unchanged(view(db, asp));
-    checkRev(db, asp, ifRev);
-    let changed = false;
-    for (const field of ['title', 'note']) {
-      if (!(field in fields) || fields[field] === asp[field]) continue;
-      asp[field] = fields[field];
-      changed = true;
-    }
-    if ('bar' in patch) {
+  return commit('asp.set', { aspiration: numberOf(id), fields, ...('bar' in patch ? { bar: patch.bar } : {}) }, { key, ifRev });
+}
+
+defineKind('asp.set', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const asp = findIn(db, p.aspiration);
+    if (ctx.key && asp.keys.includes(ctx.key)) return new Unchanged(view(db, asp));
+    checkLive(db, asp, ctx);
+    let bar = null;
+    if ('bar' in p) {
       const round = currentRound(asp);
       if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so it has no bar to change.`);
-      const bar = cleanBar(patch.bar, round.plan.bar);
+      bar = cleanBar(p.bar, round.plan.bar);
+    }
+    let changed = false;
+    for (const field of ['title', 'note']) {
+      if (!(field in p.fields) || p.fields[field] === asp[field]) continue;
+      asp[field] = p.fields[field];
+      changed = true;
+    }
+    if (bar) {
+      const round = currentRound(asp);
       if (JSON.stringify(bar) !== JSON.stringify(round.plan.bar)) {
         round.plan = { ...round.plan, bar };
         asp.plan = round.plan;
@@ -886,10 +915,10 @@ export function updateAspiration(id, patch, { ifRev, key } = {}) {
     }
     if (!changed) return new Unchanged(view(db, asp));
     touch(asp);
-    remember(asp, key);
+    remember(asp, ctx.key);
     return view(db, asp);
-  });
-}
+  },
+});
 
 // ---------- attempts ----------
 
@@ -922,41 +951,59 @@ export function log(id, input, by, { via, key } = {}) {
   onlyKeys('attempt', input, ATTEMPT_FIELDS);
   const outcome = cleanText(input.outcome).toLowerCase();
   if (!OUTCOMES.includes(outcome)) throw new TodoError(`Invalid outcome "${input.outcome ?? ''}". Expected one of: ${OUTCOMES.join(', ')}`);
-  return mutate((db) => {
-    const asp = findIn(db, id);
-    const repeated = key && db.events.find((e) => e.key === key && e.kind === 'attempt');
-    if (repeated) return new Unchanged({ aspiration: view(db, asp), attempt: repeated });
-    return logInto(db, asp, input, by, { via, key });
-  });
+  return commit('asp.attempt', { aspiration: numberOf(id), input: { ...input } }, { by, via, key });
 }
 
-// Logs an attempt inside a change already under the lock (feedback.js uses this
-// when an answer says what happened on a day left empty).
-export function logInto(db, asp, input, by, { via, key } = {}) {
-  onlyKeys('attempt', input, ATTEMPT_FIELDS);
-  const outcome = cleanText(input.outcome).toLowerCase();
-  if (!OUTCOMES.includes(outcome)) throw new TodoError(`Invalid outcome "${input.outcome ?? ''}". Expected one of: ${OUTCOMES.join(', ')}`);
-  const place = cleanText(input.place).slice(0, 60) || null;
-  const conditions = cleanConditions(input.conditions);
-  const tags = cleanTags(input.tags);
-  const note = cleanText(input.note).slice(0, 500) || null;
-  const round = currentRound(asp);
-  if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to log.`);
-  const { when, zone, named } = moment(db, input);
-  const { day, backfilled } = countedDay(when, zone, input.date ?? input.day);
-  if (day < round.start || day > round.end) {
-    throw new AspirationError('outside_round', `Round ${round.n} of "${asp.title}" runs ${round.start} to ${round.end}; ${day} is outside it.`);
+defineKind('asp.attempt', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const asp = findIn(db, p.aspiration);
+    const repeated = ctx.key && db.events.find((e) => e.key === ctx.key && e.kind === 'attempt');
+    if (repeated) return new Unchanged({ aspiration: view(db, asp), attempt: repeated });
+    return logInto(db, asp, p, ctx.by, ctx);
+  },
+});
+
+// Logs an attempt inside a change (feedback.js uses this when an answer says what
+// happened on a day left empty). `p` is the event's payload: `input` as asked,
+// which is checked and recorded as the attempt's fields, live; folding, the
+// recorded fields. The round is the one the day falls in.
+export function logInto(db, asp, p, by, { via, key, live = true } = {}) {
+  if (live) {
+    const { input } = p;
+    onlyKeys('attempt', input, ATTEMPT_FIELDS);
+    const outcome = cleanText(input.outcome).toLowerCase();
+    if (!OUTCOMES.includes(outcome)) throw new TodoError(`Invalid outcome "${input.outcome ?? ''}". Expected one of: ${OUTCOMES.join(', ')}`);
+    const place = cleanText(input.place).slice(0, 60) || null;
+    const conditions = cleanConditions(input.conditions);
+    const tags = cleanTags(input.tags);
+    const note = cleanText(input.note).slice(0, 500) || null;
+    const round = currentRound(asp);
+    if (!round) throw new AspirationError('not_prehabit', `"${asp.title}" is not a pre-habit, so there is nothing to log.`);
+    const { when, zone, named } = moment(db, input);
+    const { day, backfilled } = countedDay(when, zone, input.date ?? input.day);
+    if (day < round.start || day > round.end) {
+      throw new AspirationError('outside_round', `Round ${round.n} of "${asp.title}" runs ${round.start} to ${round.end}; ${day} is outside it.`);
+    }
+    if (!asks(round.plan, day) && round.plan.schedule.kind !== 'weekly') {
+      throw new AspirationError('not_asked', `The plan for "${asp.title}" doesn’t ask for ${day}.`);
+    }
+    delete p.input;
+    Object.assign(p, {
+      outcome, day, at: iso(when), zone, ...(named ? { named: true } : {}), ...(backfilled ? { backfilled: true } : {}),
+      ...(place ? { place } : {}), ...(conditions ? { conditions } : {}), ...(tags.length ? { tags } : {}), ...(note ? { note } : {}),
+    });
   }
-  if (!asks(round.plan, day) && round.plan.schedule.kind !== 'weekly') {
-    throw new AspirationError('not_asked', `The plan for "${asp.title}" doesn’t ask for ${day}.`);
-  }
+  const round = asp.stage === 'prehabit' ? asp.rounds.findLast((r) => p.day >= r.start && p.day <= r.end) : null;
+  if (!round) throw new AspirationError('outside_round', `No round of "${asp.title}" takes in ${p.day}.`);
   const attempt = {
-    id: db.nextEventId++, aspiration: asp.id, kind: 'attempt', round: round.n, outcome, day, at: iso(when), zone,
-    ...(place ? { place } : {}), ...(conditions ? { conditions } : {}), ...(tags.length ? { tags } : {}), ...(note ? { note } : {}),
-    by, ...(via ? { via } : {}), ...(backfilled ? { backfilled: true } : {}), ...(key ? { key } : {}),
+    id: db.nextEventId++, aspiration: asp.id, kind: 'attempt', round: round.n, outcome: p.outcome, day: p.day, at: p.at, zone: p.zone,
+    ...(p.place ? { place: p.place } : {}), ...(p.conditions ? { conditions: p.conditions } : {}), ...(p.tags ? { tags: p.tags } : {}), ...(p.note ? { note: p.note } : {}),
+    by, ...(via ? { via } : {}), ...(p.backfilled ? { backfilled: true } : {}), ...(key ? { key } : {}),
   };
   db.events.push(attempt);
-  if (named) noteZone(db, zone, when);
+  if (p.named) noteZone(db, p.zone, Date.parse(p.at));
   return { aspiration: view(db, asp), attempt };
 }
 
@@ -964,28 +1011,43 @@ export function logInto(db, asp, input, by, { via, key } = {}) {
 //   { attempts: [ids], keys: [idempotency keys] }   exactly those
 //   { date }                                          every attempt that day ("today", "yesterday" or a date)
 // A device that was offline names what it saw, so its undo can't remove an
-// attempt logged somewhere else in the meantime.
+// attempt logged somewhere else in the meantime. The undo records exactly what it
+// took back.
 export function undo(id, input, by, { via, key } = {}) {
   if (!isObject(input)) throw new TodoError('Say what to take back, for example { "attempts": [12] } or { "date": "today" }.');
-  return mutate((db) => {
-    const asp = findIn(db, id);
+  return commit('asp.undo', { aspiration: numberOf(id), input: { ...input } }, { by, via, key });
+}
+
+defineKind('asp.undo', {
+  domains: ['aspirations'],
+  apply(state, p, ctx) {
+    const db = state.aspirations;
+    const { by, via, key } = ctx;
+    const asp = findIn(db, p.aspiration);
     if (key && db.events.some((e) => e.key === key)) return new Unchanged({ aspiration: view(db, asp), undone: [] });
-    const { when, zone } = moment(db, input);
     const events = eventsOf(db, asp);
     const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));
     const standing = events.filter((e) => e.kind === 'attempt' && !undone.has(e.id));
-    let targets;
-    if (input.attempts !== undefined || input.keys !== undefined) {
-      const ids = listOf(input.attempts).map(Number);
-      const keys = listOf(input.keys).map(String);
-      targets = standing.filter((e) => ids.includes(e.id) || (e.key && keys.includes(e.key)));
-    } else {
-      const round = currentRound(asp);
-      const { day } = countedDay(when, zone, input.date ?? input.day);
-      targets = standing.filter((e) => e.day === day && (!round || e.round === round.n));
+    if (ctx.live) {
+      const { input } = p;
+      const { when, zone } = moment(db, input);
+      let targets;
+      if (input.attempts !== undefined || input.keys !== undefined) {
+        const ids = listOf(input.attempts).map(Number);
+        const keys = listOf(input.keys).map(String);
+        targets = standing.filter((e) => ids.includes(e.id) || (e.key && keys.includes(e.key)));
+      } else {
+        const round = currentRound(asp);
+        const { day } = countedDay(when, zone, input.date ?? input.day);
+        targets = standing.filter((e) => e.day === day && (!round || e.round === round.n));
+      }
+      if (!targets.length) return new Unchanged({ aspiration: view(db, asp), undone: [] });
+      delete p.input;
+      Object.assign(p, { at: iso(when), targets: targets.map((e) => e.id) });
     }
+    const targets = p.targets.map((n) => ref('aev', n)).filter((n) => standing.some((e) => e.id === n));
     if (!targets.length) return new Unchanged({ aspiration: view(db, asp), undone: [] });
-    db.events.push({ id: db.nextEventId++, aspiration: asp.id, kind: 'undo', targets: targets.map((e) => e.id), at: iso(when), by, ...(via ? { via } : {}), ...(key ? { key } : {}) });
-    return { aspiration: view(db, asp), undone: targets.map((e) => e.id) };
-  });
-}
+    db.events.push({ id: db.nextEventId++, aspiration: asp.id, kind: 'undo', targets, at: p.at, by, ...(via ? { via } : {}), ...(key ? { key } : {}) });
+    return { aspiration: view(db, asp), undone: targets };
+  },
+});

@@ -1,32 +1,30 @@
 // Habits: routines to check in on (brush teeth morning and evening, the gym
 // three times a week) and the check-ins themselves.
 //
-// They live in their own file beside the todo list, `habits.json`, written under
-// its own lock the same way. The todo file is never written from here, so nothing
-// that reads or writes todos, including a Claude session still running an older
-// copy of the MCP server, can see, lose or damage a habit.
+// Every change is an event in the history (history.js), and `habits.json` is
+// written from it, in the shape it has always had, for a Claude session still
+// running an older copy of the MCP server. The todo file is never written for a
+// habit, so nothing that reads or writes todos can see, lose or damage one.
 //
-// The file holds each habit and one append-only list of events. A check-in is an
+// The list holds each habit and one append-only list of events. A check-in is an
 // event; so is a skipped day; undoing either is a third event naming what it
 // removes. Nothing is edited in place, which is what lets a phone that was
 // offline send its events late, in any order relative to other devices, and
 // arrive at the same answer. Streaks are never stored: streaks.js works them out
 // from the events each time someone asks.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { DATA_FILE, ConflictError, NotFoundError, TodoError, nowMs, watchFile, withLock } from './store.js';
+import { ConflictError, NotFoundError, TodoError } from './errors.js';
+import { HABITS_FILE } from './paths.js';
+import { SYSTEM_ZONE, nowMs } from './clock.js';
+import { Unchanged, current as applying, defineKind, folding, ref } from './kinds.js';
+import { commit, part } from './history.js';
+import { watchFile } from './store.js';
 import {
   SKIP_LIMITS, SKIP_WEEKS,
   addDays, calendar, dayState, habitDay, indexEvents, isWeekly, isZone, localParts, skipRoom, summarize, weekStart, weekState,
 } from './streaks.js';
 
-export const HABITS_FILE = path.join(path.dirname(DATA_FILE), 'habits.json');
-const LOCK_DIR = `${HABITS_FILE}.lock`;
-// The todo file as it was before this copy of the app first wrote a habit. Habits
-// never touch that file, so this is belt and braces.
-const BACKUP_FILE = `${DATA_FILE}.before-habits`;
-const SCHEMA = 1;
+export { HABITS_FILE };
 
 export const HABIT_KINDS = ['daily', 'days', 'weekly'];
 export const HABIT_COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'indigo', 'purple', 'pink', 'gray'];
@@ -36,8 +34,9 @@ const MAX_SLOTS = 6;
 const DAY_START = '03:00';
 const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const WEEK_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-// Where this Mac is. Used until a device says where the user is (see moment()).
-const SERVER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// Where this Mac is, or where the device was that made the change being folded.
+// Used until a device says where the user is (see moment()).
+const fallbackZone = () => applying()?.zone ?? SYSTEM_ZONE;
 
 // A refusal with a code a client can act on: "too_late", "skip_limit", "archived", ...
 export class HabitError extends TodoError {
@@ -55,63 +54,13 @@ export class HabitConflictError extends ConflictError {
   }
 }
 
-// ---------- the file ----------
+// ---------- the list ----------
 
-const emptyDb = () => ({ schema: SCHEMA, version: 0, nextId: 1, nextEventId: 1, updatedAt: null, zone: null, habits: [], events: [] });
 const iso = (ms) => new Date(ms).toISOString();
 
+// The habits as habits.json has them. A copy: the caller may change it freely.
 export function loadHabits() {
-  let raw;
-  try {
-    raw = fs.readFileSync(HABITS_FILE, 'utf8');
-  } catch (e) {
-    if (e.code === 'ENOENT') return emptyDb();
-    throw e;
-  }
-  let db;
-  try {
-    db = JSON.parse(raw);
-  } catch {
-    throw new TodoError(`Habit data file is not valid JSON: ${HABITS_FILE}`);
-  }
-  if (db.schema > SCHEMA) throw new TodoError(`The habit data file was written by a newer version of Todos: ${HABITS_FILE}`);
-  return db;
-}
-
-// One event per line: a long history stays readable, and the file stays small.
-function serialize({ events, ...rest }) {
-  const lines = events.map((e) => `    ${JSON.stringify(e)}`).join(',\n');
-  return JSON.stringify({ ...rest, events: [] }, null, 2).replace(/"events": \[\]\n\}$/, () => `"events": [${lines ? `\n${lines}\n  ` : ''}]\n}`) + '\n';
-}
-
-function backUpTodosOnce() {
-  if (fs.existsSync(HABITS_FILE) || fs.existsSync(BACKUP_FILE) || !fs.existsSync(DATA_FILE)) return;
-  fs.copyFileSync(DATA_FILE, BACKUP_FILE);
-}
-
-// What a change returns when there turned out to be nothing to do: the value is
-// handed back and the file is left alone, so no change is announced.
-class Unchanged {
-  constructor(value) {
-    this.value = value;
-  }
-}
-
-// Run fn(db) under the lock and persist the result. If fn throws, nothing is written.
-function mutate(fn) {
-  fs.mkdirSync(path.dirname(HABITS_FILE), { recursive: true });
-  return withLock(LOCK_DIR, () => {
-    const db = loadHabits();
-    const result = fn(db);
-    if (result instanceof Unchanged) return result.value;
-    backUpTodosOnce();
-    db.version += 1;
-    db.updatedAt = iso(Date.now());
-    const tmp = `${HABITS_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, serialize(db));
-    fs.renameSync(tmp, HABITS_FILE);
-    return result;
-  });
+  return structuredClone(part('habits'));
 }
 
 // The file's version, or null when it can't be read right now.
@@ -124,7 +73,7 @@ export function habitsVersion() {
 // copy can carry a version number seen before.
 export function habitsState() {
   try {
-    const { version, updatedAt } = loadHabits();
+    const { version, updatedAt } = part('habits');
     return { version, updatedAt };
   } catch {
     return null;
@@ -248,7 +197,7 @@ function cleanFields(input) {
 }
 
 function findIn(db, id) {
-  const n = Number(String(id).replace(/^#/, ''));
+  const n = ref('habit', Number(String(id).replace(/^#/, '')));
   const habit = db.habits.find((h) => h.id === n);
   if (!habit) throw new NotFoundError(`No habit with id #${id}`);
   return habit;
@@ -261,7 +210,7 @@ const eventsOf = (db, habit) => db.events.filter((e) => e.habit === habit.id);
 // The time zone the user is in, as far as anyone has said: the one named by the
 // most recent check-in or zone report, else this Mac's. Every client is shown
 // "today" by this one zone, so they all show the same day and the same numbers.
-const currentZone = (db) => db.zone?.name ?? SERVER_ZONE;
+const currentZone = (db) => db.zone?.name ?? fallbackZone();
 
 // When and where something happened: what the client says, or here and now. A
 // phone that was offline sends when its user actually tapped, and the change is
@@ -336,6 +285,7 @@ const sessionView = (d) => ({ day: d.day, done: d.done, checkins: d.checkins.map
 // A habit as the API and the MCP tools show it: what it is, how today stands,
 // and its streak. `checkins` are the ids an undo would name.
 function view(db, habit) {
+  if (folding()) return { id: habit.id, name: habit.name };
   const zone = currentZone(db);
   const s = summarize(habit, eventsOf(db, habit), habitDay(nowMs(), zone, habit.dayStart), zone);
   const shown = {
@@ -360,13 +310,13 @@ function view(db, habit) {
 
 // Options: `archived` includes habits that have been put away.
 export function listHabits({ archived = false } = {}) {
-  const db = loadHabits();
-  return { habits: db.habits.filter((h) => archived || !h.archivedAt).map((h) => view(db, h)), zone: currentZone(db), version: db.version };
+  const db = part('habits');
+  return structuredClone({ habits: db.habits.filter((h) => archived || !h.archivedAt).map((h) => view(db, h)), zone: currentZone(db), version: db.version });
 }
 
 export function getHabit(id) {
-  const db = loadHabits();
-  return view(db, findIn(db, id));
+  const db = part('habits');
+  return structuredClone(view(db, findIn(db, id)));
 }
 
 const MAX_HISTORY_DAYS = 800;
@@ -375,7 +325,7 @@ const MAX_HISTORY_DAYS = 800;
 // calendar() in streaks.js) and the check-ins and skips behind them. The last
 // 365 days unless `from` and `to` say otherwise.
 export function habitHistory(id, { from, to } = {}) {
-  const db = loadHabits();
+  const db = part('habits');
   const habit = findIn(db, id);
   const today = habitDay(nowMs(), currentZone(db), habit.dayStart);
   for (const [name, value] of [['from', from], ['to', to]]) {
@@ -387,13 +337,13 @@ export function habitHistory(id, { from, to } = {}) {
   if (addDays(start, MAX_HISTORY_DAYS) < end) throw new TodoError(`Ask for at most ${MAX_HISTORY_DAYS} days at a time.`);
   const events = eventsOf(db, habit);
   const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));
-  return {
+  return structuredClone({
     from: start,
     to: end,
     today,
     ...calendar(habit, events, start, end, today),
     events: events.filter((e) => e.kind !== 'undo' && e.day >= start && e.day <= end).map((e) => ({ ...e, undone: undone.has(e.id) })),
-  };
+  });
 }
 
 // ---------- habits ----------
@@ -406,47 +356,62 @@ const remember = (habit, key) => {
 // Options: `via` names the device or client; `key` makes the call safe to
 // repeat (a second call with the same key returns the habit already created).
 export function createHabit(input, by, { via, key } = {}) {
+  return commit('habit.create', { fields: habitFields(input) }, { by, via, key });
+}
+
+// The fields of a new habit, cleaned, or a refusal.
+export function habitFields(input) {
   const fields = cleanFields(input);
   if (!fields.name) throw new TodoError('A habit needs a name');
   if (!fields.schedule) throw new TodoError('A habit needs a schedule, for example { "kind": "daily", "slots": [{ "name": "Morning", "remind": "07:30" }] }.');
-  return mutate((db) => {
-    const repeated = key && db.habits.find((h) => h.keys.includes(key));
-    if (repeated) return new Unchanged(view(db, repeated));
-    const ts = iso(nowMs());
-    const dayStart = fields.dayStart ?? DAY_START;
-    const today = habitDay(nowMs(), currentZone(db), dayStart);
-    const habit = {
-      id: db.nextId++,
-      name: fields.name,
-      icon: fields.icon ?? null,
-      color: fields.color ?? 'indigo',
-      dayStart,
-      schedule: fields.schedule,
-      retired: [], // slots the schedule used to have, so the days they counted on still read properly
-      history: [{ from: today, ...counted(fields.schedule) }],
-      pauses: fields.paused ? [{ from: today, to: null }] : [],
-      archivedAt: null,
-      archivedDay: null,
-      rev: 1,
-      createdBy: by,
-      ...(via ? { createdVia: via } : {}),
-      createdAt: ts,
-      updatedAt: ts,
-      keys: key ? [key] : [],
-    };
-    db.habits.push(habit);
-    return view(db, habit);
-  });
+  return fields;
 }
+
+// Makes a habit from cleaned fields, inside a change: for habit.create, and for an
+// aspiration's graduation (aspirations.js). Returns it as clients see it.
+export function makeHabit(state, fields, { by, via, key }) {
+  const db = state.habits;
+  const repeated = key && db.habits.find((h) => h.keys.includes(key));
+  if (repeated) return new Unchanged(view(db, repeated));
+  const ts = iso(nowMs());
+  const dayStart = fields.dayStart ?? DAY_START;
+  const today = habitDay(nowMs(), currentZone(db), dayStart);
+  const habit = {
+    id: db.nextId++,
+    name: fields.name,
+    icon: fields.icon ?? null,
+    color: fields.color ?? 'indigo',
+    dayStart,
+    schedule: structuredClone(fields.schedule),
+    retired: [], // slots the schedule used to have, so the days they counted on still read properly
+    history: [{ from: today, ...counted(fields.schedule) }],
+    pauses: fields.paused ? [{ from: today, to: null }] : [],
+    archivedAt: null,
+    archivedDay: null,
+    rev: 1,
+    createdBy: by,
+    ...(via ? { createdVia: via } : {}),
+    createdAt: ts,
+    updatedAt: ts,
+    keys: key ? [key] : [],
+  };
+  db.habits.push(habit);
+  return view(db, habit);
+}
+
+defineKind('habit.create', {
+  domains: ['habits'],
+  apply: (state, p, ctx) => makeHabit(state, p.fields, ctx),
+});
+
+const kindChange = () => new HabitError('invalid', 'A habit counted in days can’t become one counted in weeks, or the other way round: its streak would mean nothing. Make a new habit instead.');
 
 // A changed schedule counts from today on; the days before keep the schedule
 // they had. A new weekly target counts from next week, so the week under way is
 // judged by the target it began with.
 function applySchedule(habit, next, today) {
   const was = habit.schedule;
-  if (isWeekly(habit) !== (next.kind === 'weekly')) {
-    throw new HabitError('invalid', 'A habit counted in days can’t become one counted in weeks, or the other way round: its streak would mean nothing. Make a new habit instead.');
-  }
+  if (isWeekly(habit) !== (next.kind === 'weekly')) throw kindChange();
   if (next.kind !== 'weekly') {
     const kept = new Set(next.slots.map((s) => s.id));
     habit.retired = [...habit.retired, ...was.slots].filter((s, i, all) => !kept.has(s.id) && all.findIndex((x) => x.id === s.id) === i);
@@ -486,11 +451,21 @@ function setArchived(habit, on, today, ts) {
 // Options: `ifRev` refuses the write (HabitConflictError) unless the habit is
 // still at that revision; `key` makes the call safe to repeat.
 export function updateHabit(id, patch, { ifRev, key } = {}) {
-  const fields = cleanFields(patch);
-  return mutate((db) => {
-    const habit = findIn(db, id);
-    if (key && habit.keys.includes(key)) return new Unchanged(view(db, habit));
-    if (ifRev !== undefined && ifRev !== null && Number(ifRev) !== habit.rev) throw new HabitConflictError(view(db, habit));
+  return commit('habit.set', { habit: numberOf(id), fields: cleanFields(patch) }, { key, ifRev });
+}
+
+const numberOf = (id) => Number(String(id).replace(/^#/, ''));
+
+defineKind('habit.set', {
+  domains: ['habits'],
+  apply(state, p, ctx) {
+    const db = state.habits;
+    const { fields } = p;
+    const habit = findIn(db, p.habit);
+    if (ctx.key && habit.keys.includes(ctx.key)) return new Unchanged(view(db, habit));
+    if (ctx.ifRev !== undefined && ctx.ifRev !== null && Number(ctx.ifRev) !== habit.rev) throw new HabitConflictError(view(db, habit));
+    // A schedule from the other kind (days, weeks) is refused before anything changes.
+    if (fields.schedule && isWeekly(habit) !== (fields.schedule.kind === 'weekly')) throw kindChange();
     let changed = false;
     for (const field of ['name', 'icon', 'color', 'dayStart']) {
       if (!(field in fields) || fields[field] === habit[field]) continue;
@@ -499,7 +474,7 @@ export function updateHabit(id, patch, { ifRev, key } = {}) {
     }
     const today = habitDay(nowMs(), currentZone(db), habit.dayStart);
     if (fields.schedule && JSON.stringify(fields.schedule) !== JSON.stringify(habit.schedule)) {
-      applySchedule(habit, fields.schedule, today);
+      applySchedule(habit, structuredClone(fields.schedule), today);
       changed = true;
     }
     if ('paused' in fields && setPaused(habit, fields.paused, today)) changed = true;
@@ -507,22 +482,29 @@ export function updateHabit(id, patch, { ifRev, key } = {}) {
     if (!changed) return new Unchanged(view(db, habit));
     habit.rev += 1;
     habit.updatedAt = iso(nowMs());
-    remember(habit, key);
+    remember(habit, ctx.key);
     return view(db, habit);
-  });
-}
+  },
+});
 
 // Deletes a habit and everything it recorded. To stop without losing the
-// history, archive it instead.
+// history, archive it instead. A check-in made for it elsewhere afterwards is
+// kept in the history, and changes nothing.
 export function deleteHabit(id, { ifRev } = {}) {
-  return mutate((db) => {
-    const habit = findIn(db, id);
-    if (ifRev !== undefined && ifRev !== null && Number(ifRev) !== habit.rev) throw new HabitConflictError(view(db, habit));
+  return commit('habit.delete', { habit: numberOf(id) }, { ifRev });
+}
+
+defineKind('habit.delete', {
+  domains: ['habits'],
+  apply(state, p, ctx) {
+    const db = state.habits;
+    const habit = findIn(db, p.habit);
+    if (ctx.ifRev !== undefined && ctx.ifRev !== null && Number(ctx.ifRev) !== habit.rev) throw new HabitConflictError(view(db, habit));
     db.habits = db.habits.filter((h) => h !== habit);
     db.events = db.events.filter((e) => e.habit !== habit.id);
     return { id: habit.id, name: habit.name };
-  });
-}
+  },
+});
 
 // ---------- check-ins ----------
 
@@ -534,32 +516,46 @@ export function deleteHabit(id, { ifRev } = {}) {
 // A slot that is checked in twice, by two devices that didn't know about each
 // other, keeps both check-ins and counts once.
 export function checkIn(id, input, by, { via, key } = {}) {
-  return mutate((db) => {
-    const habit = findIn(db, id);
+  return commit('habit.checkin', { habit: numberOf(id), input: { ...input } }, { by, via, key });
+}
+
+defineKind('habit.checkin', {
+  domains: ['habits'],
+  apply(state, p, ctx) {
+    const db = state.habits;
+    const { by, via, key } = ctx;
+    const habit = findIn(db, p.habit);
     const repeated = key && db.events.find((e) => e.key === key);
     if (repeated) return new Unchanged({ habit: view(db, habit), checkin: repeated });
     if (habit.archivedAt) throw new HabitError('archived', `"${habit.name}" is archived. Bring it back to check in.`);
-    const { when, zone, named } = moment(db, input);
-    const { day, backfilled } = countedDay(habit, when, zone, input.day);
-    const source = input.source === undefined || input.source === null ? 'manual' : oneOf('source', input.source, SOURCES);
-    let slot = null;
-    if (isWeekly(habit)) {
-      if (input.slot !== undefined && input.slot !== null) throw new HabitError('no_such_slot', `"${habit.name}" has no slots.`);
-    } else {
-      slot = pickSlot(habit, indexEvents(eventsOf(db, habit)), day, input.slot, when, zone);
-      if (slot === undefined) return new Unchanged({ habit: view(db, habit), checkin: null });
+    // What the check-in is for is decided where it is made, and recorded.
+    if (ctx.live) {
+      const { input } = p;
+      const { when, zone, named } = moment(db, input);
+      const { day, backfilled } = countedDay(habit, when, zone, input.day);
+      const source = input.source === undefined || input.source === null ? 'manual' : oneOf('source', input.source, SOURCES);
+      let slot = null;
+      if (isWeekly(habit)) {
+        if (input.slot !== undefined && input.slot !== null) throw new HabitError('no_such_slot', `"${habit.name}" has no slots.`);
+      } else {
+        slot = pickSlot(habit, indexEvents(eventsOf(db, habit)), day, input.slot, when, zone);
+        if (slot === undefined) return new Unchanged({ habit: view(db, habit), checkin: null });
+      }
+      delete p.input;
+      Object.assign(p, { at: iso(when), zone, ...(named ? { named } : {}), day, ...(backfilled ? { backfilled } : {}), source, slot });
     }
+    const { day, zone } = p;
     // Someone who starts a habit today and logs last night's brushing started yesterday.
     if (day < habit.history[0].from) habit.history[0].from = day;
     const checkin = {
-      id: db.nextEventId++, habit: habit.id, kind: 'done', slot, day, at: iso(when), zone, by,
-      ...(via ? { via } : {}), source, ...(backfilled ? { backfilled: true } : {}), ...(key ? { key } : {}),
+      id: db.nextEventId++, habit: habit.id, kind: 'done', slot: p.slot, day, at: p.at, zone, by,
+      ...(via ? { via } : {}), source: p.source, ...(p.backfilled ? { backfilled: true } : {}), ...(key ? { key } : {}),
     };
     db.events.push(checkin);
-    if (named) noteZone(db, zone, when);
+    if (p.named) noteZone(db, zone, Date.parse(p.at));
     return { habit: view(db, habit), checkin };
-  });
-}
+  },
+});
 
 const listOf = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
 
@@ -569,34 +565,50 @@ const listOf = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v
 //   { day }                                          every check-in that day
 //   { skip: true, day }                              that day's skip
 // A device that was offline names what it saw, so its undo can't remove a
-// check-in made somewhere else in the meantime.
+// check-in made somewhere else in the meantime. The undo records exactly what it
+// took back.
 export function undo(id, input, by, { via, key } = {}) {
-  return mutate((db) => {
-    const habit = findIn(db, id);
+  return commit('habit.undo', { habit: numberOf(id), input: { ...input } }, { by, via, key });
+}
+
+defineKind('habit.undo', {
+  domains: ['habits'],
+  apply(state, p, ctx) {
+    const db = state.habits;
+    const { by, via, key } = ctx;
+    const habit = findIn(db, p.habit);
     if (key && db.events.some((e) => e.key === key)) return new Unchanged({ habit: view(db, habit) });
-    const { when, zone } = moment(db, input);
     const events = eventsOf(db, habit);
     const undone = new Set(events.flatMap((e) => (e.kind === 'undo' ? e.targets : [])));
     const standing = events.filter((e) => e.kind !== 'undo' && !undone.has(e.id));
-    let targets;
-    if (input.checkins !== undefined || input.keys !== undefined) {
-      const ids = listOf(input.checkins).map(Number);
-      const keys = listOf(input.keys).map(String);
-      targets = standing.filter((e) => ids.includes(e.id) || (e.key && keys.includes(e.key)));
-    } else {
-      const { day } = countedDay(habit, when, zone, input.day);
-      if (input.skip) {
-        targets = standing.filter((e) => e.kind === 'skip' && e.day === (isWeekly(habit) ? weekStart(day) : day));
+    if (ctx.live) {
+      const { input } = p;
+      const { when, zone } = moment(db, input);
+      let targets;
+      if (input.checkins !== undefined || input.keys !== undefined) {
+        const ids = listOf(input.checkins).map(Number);
+        const keys = listOf(input.keys).map(String);
+        targets = standing.filter((e) => ids.includes(e.id) || (e.key && keys.includes(e.key)));
       } else {
-        const slot = input.slot === undefined || input.slot === null || isWeekly(habit) ? null : pickSlot(habit, indexEvents(events), day, input.slot, when, zone);
-        targets = standing.filter((e) => e.kind === 'done' && e.day === day && (slot === null || e.slot === slot));
+        const { day } = countedDay(habit, when, zone, input.day);
+        if (input.skip) {
+          targets = standing.filter((e) => e.kind === 'skip' && e.day === (isWeekly(habit) ? weekStart(day) : day));
+        } else {
+          const slot = input.slot === undefined || input.slot === null || isWeekly(habit) ? null : pickSlot(habit, indexEvents(events), day, input.slot, when, zone);
+          targets = standing.filter((e) => e.kind === 'done' && e.day === day && (slot === null || e.slot === slot));
+        }
       }
+      if (!targets.length) return new Unchanged({ habit: view(db, habit) });
+      delete p.input;
+      Object.assign(p, { at: iso(when), targets: targets.map((e) => e.id) });
     }
+    // Folding, only what is still standing is taken back: another device may have taken some back first.
+    const targets = p.targets.map((n) => ref('hev', n)).filter((n) => standing.some((e) => e.id === n));
     if (!targets.length) return new Unchanged({ habit: view(db, habit) });
-    db.events.push({ id: db.nextEventId++, habit: habit.id, kind: 'undo', targets: targets.map((e) => e.id), at: iso(when), by, ...(via ? { via } : {}), ...(key ? { key } : {}) });
+    db.events.push({ id: db.nextEventId++, habit: habit.id, kind: 'undo', targets, at: p.at, by, ...(via ? { via } : {}), ...(key ? { key } : {}) });
     return { habit: view(db, habit) };
-  });
-}
+  },
+});
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const skipLimit = (habit) => (isWeekly(habit)
@@ -606,38 +618,59 @@ const skipLimit = (habit) => (isWeekly(habit)
 // Marks a day (for a habit counted in weeks, a week) as a rest: it neither
 // breaks the streak nor adds to it. Today or yesterday only, and within the
 // limits in streaks.js. Returns { habit, skip }; `skip` is null when there was
-// nothing to skip (the day is done, off, or skipped already).
+// nothing to skip (the day is done, off, or skipped already). The limits are
+// judged where the skip is made: two devices that each skip a day while apart
+// both keep theirs, even if together they go over.
 export function skipDay(id, input, by, { via, key } = {}) {
-  return mutate((db) => {
-    const habit = findIn(db, id);
+  return commit('habit.skip', { habit: numberOf(id), input: { ...input } }, { by, via, key });
+}
+
+defineKind('habit.skip', {
+  domains: ['habits'],
+  apply(state, p, ctx) {
+    const db = state.habits;
+    const { by, via, key } = ctx;
+    const habit = findIn(db, p.habit);
     const repeated = key && db.events.find((e) => e.key === key);
     if (repeated) return new Unchanged({ habit: view(db, habit), skip: repeated });
     if (habit.archivedAt) throw new HabitError('archived', `"${habit.name}" is archived. Bring it back first.`);
-    const { when, zone, named } = moment(db, input);
-    const asked = countedDay(habit, when, zone, input.day);
-    const index = indexEvents(eventsOf(db, habit));
-    const day = isWeekly(habit) ? weekStart(asked.day) : asked.day;
-    const { state } = isWeekly(habit) ? weekState(habit, index, day, asked.today) : dayState(habit, index, day, asked.today);
-    if (state !== 'open') return new Unchanged({ habit: view(db, habit), skip: null });
-    if (!skipRoom(habit, index, day, asked.today)) throw new HabitError('skip_limit', skipLimit(habit));
-    const reason = cleanText(input.reason).slice(0, 200);
+    if (ctx.live) {
+      const { input } = p;
+      const { when, zone, named } = moment(db, input);
+      const asked = countedDay(habit, when, zone, input.day);
+      const index = indexEvents(eventsOf(db, habit));
+      const day = isWeekly(habit) ? weekStart(asked.day) : asked.day;
+      const { state: dayState_ } = isWeekly(habit) ? weekState(habit, index, day, asked.today) : dayState(habit, index, day, asked.today);
+      if (dayState_ !== 'open') return new Unchanged({ habit: view(db, habit), skip: null });
+      if (!skipRoom(habit, index, day, asked.today)) throw new HabitError('skip_limit', skipLimit(habit));
+      const reason = cleanText(input.reason).slice(0, 200);
+      delete p.input;
+      Object.assign(p, { at: iso(when), zone, ...(named ? { named } : {}), day, ...(reason ? { reason } : {}) });
+    }
     const skip = {
-      id: db.nextEventId++, habit: habit.id, kind: 'skip', slot: null, day, at: iso(when), zone, by,
-      ...(via ? { via } : {}), ...(reason ? { reason } : {}), ...(key ? { key } : {}),
+      id: db.nextEventId++, habit: habit.id, kind: 'skip', slot: null, day: p.day, at: p.at, zone: p.zone, by,
+      ...(via ? { via } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(key ? { key } : {}),
     };
     db.events.push(skip);
-    if (named) noteZone(db, zone, when);
+    if (p.named) noteZone(db, p.zone, Date.parse(p.at));
     return { habit: view(db, habit), skip };
-  });
-}
+  },
+});
 
 // A device reports the time zone it is in, so "today" follows the user when
 // they travel even before their next check-in.
 export function setZone(zone) {
   if (!isZone(zone)) throw new TodoError(`Unknown time zone "${zone}". Use a name like America/Chicago.`);
-  return mutate((db) => {
-    if (db.zone?.name === zone) return new Unchanged({ zone });
-    noteZone(db, zone, nowMs());
-    return { zone: currentZone(db) };
-  });
+  return commit('zone.set', { zone });
 }
+
+defineKind('zone.set', {
+  domains: ['habits'],
+  apply(state, p) {
+    const db = state.habits;
+    if (db.zone?.name === p.zone) return new Unchanged({ zone: p.zone });
+    noteZone(db, p.zone, nowMs());
+    return { zone: currentZone(db) };
+  },
+});
+

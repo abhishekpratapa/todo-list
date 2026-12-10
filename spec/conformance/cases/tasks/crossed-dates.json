@@ -1,0 +1,58 @@
+{
+  "hash": "533e0f06a7a92c92b1e55df4211318b927b14687a0fb4357b0b447115744886c",
+  "about": "A start date moved past the due date on one device while the due date moved on another: the later change stands and the other date is cleared, saying why.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "startDate": "2026-12-07",
+        "due": null,
+        "rev": 3
+      }
+    ],
+    "activity": [
+      {
+        "id": 1,
+        "activity": [
+          {
+            "at": "2026-12-01T18:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "created this task"
+          },
+          {
+            "at": "2026-12-01T18:30:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "set due to 2026-12-06"
+          },
+          {
+            "at": "2026-12-01T19:00:00.000Z",
+            "by": "me",
+            "kind": "event",
+            "text": "set the start date to 2026-12-07 · due date 2026-12-06 cleared: it was before the start date set on laptop"
+          }
+        ]
+      }
+    ],
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "lap-two2:2": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Ship the parcel","startDate":"2026-12-03","due":"2026-12-08"},"num":{"task":1}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}},
+      {"v":1,"d":"lap-two2","s":2,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"America/New_York","k":"task.set","p":{"task":1,"fields":{"startDate":"2026-12-07"}}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796149800000,"c":0,"at":"2026-12-01T18:30:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"due":"2026-12-06"}}}
+    ]
+  }
+}

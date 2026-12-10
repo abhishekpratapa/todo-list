@@ -1,0 +1,51 @@
+{
+  "hash": "9dbd9d5faef726424fa3f8c50a81a83924f359f6fa9dbcaf6d177840d5bdb046",
+  "about": "A task made on the phone while apart is ~1 there (id -1); the hub numbers it #2, after its own #1, and the phone's changes that still say ~1 reach #2.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 2,
+        "title": "Renew passport",
+        "priority": "high",
+        "due": "2026-12-20",
+        "rev": 3
+      },
+      {
+        "id": 1,
+        "title": "Book dentist",
+        "priority": "medium",
+        "due": null,
+        "rev": 1
+      }
+    ],
+    "state": {
+      "meta.aliases": {
+        "iph-thr3:task:-1": 2
+      },
+      "meta.unnumbered": {},
+      "todos.nextId": 3
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "iph-thr3:2": "applied",
+      "iph-thr3:3": "applied",
+      "iph-thr3:4": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148300000,"c":0,"at":"2026-12-01T18:05:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Book dentist"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796148600000,"c":0,"at":"2026-12-01T18:10:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"task":2}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"Europe/London","k":"task.create","p":{"fields":{"title":"Renew passport"},"prov":1}},
+      {"v":1,"d":"iph-thr3","s":3,"t":1796148060000,"c":0,"at":"2026-12-01T18:01:00.000Z","z":"Europe/London","k":"task.set","p":{"task":-1,"fields":{"priority":"high"}}},
+      {"v":1,"d":"iph-thr3","s":4,"t":1796149200000,"c":0,"at":"2026-12-01T18:20:00.000Z","z":"Europe/London","k":"task.set","p":{"task":-1,"fields":{"due":"2026-12-20"}}}
+    ]
+  }
+}

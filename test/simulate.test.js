@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const asp = await import('../src/aspirations.js');
 const tuning = await import('../src/tuning.js');
@@ -60,8 +60,7 @@ const summary = (year) => year.track.map((t) => [t.topic.key, t.first, t.promote
 test('the model decides as the real store does', () => {
   const settings = { ...DEFAULTS, 'promote.days': 2, 'round.length': 7, 'bar.minAttempts': 5, 'bar.minRate': 0.7 };
   for (const seed of [11, 12]) {
-    fs.rmSync(asp.ASPIRATIONS_FILE, { force: true });
-    fs.rmSync(habits.HABITS_FILE, { force: true });
+    forget(asp.ASPIRATIONS_FILE, habits.HABITS_FILE);
     on('2025-12-31', '12:00', () => habits.setZone('UTC'));
     for (const [key, value] of Object.entries(settings)) if (value !== DEFAULTS[key]) on('2025-12-31', '12:00', () => tuning.setParam(key, value));
     const person = sim.makePerson(seed);

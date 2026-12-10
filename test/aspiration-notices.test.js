@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const asp = await import('../src/aspirations.js');
 const habits = await import('../src/habits.js');
@@ -21,8 +21,7 @@ const list = (day, time) => on(day, time, () => asp.listAspirations().aspiration
 const notices = (day, time, shown = [], options) => dueNotices(list(day, time), local(day, time), shown, options);
 
 function fresh() {
-  fs.rmSync(asp.ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(asp.ASPIRATIONS_FILE, habits.HABITS_FILE);
   habits.setZone(ZONE);
 }
 

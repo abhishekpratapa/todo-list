@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const asp = await import('../src/aspirations.js');
 const tuning = await import('../src/tuning.js');
@@ -23,8 +23,7 @@ const on = (stamp, fn) => store.withClock(at(stamp), fn);
 const version = () => asp.aspirationsVersion();
 
 function fresh() {
-  fs.rmSync(ASPIRATIONS_FILE, { force: true });
-  fs.rmSync(habits.HABITS_FILE, { force: true });
+  forget(ASPIRATIONS_FILE, habits.HABITS_FILE);
   on('2026-01-01 12:00', () => habits.setZone(CHICAGO));
 }
 

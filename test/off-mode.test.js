@@ -48,8 +48,11 @@ const SEED = {
     todo(4, { status: 'done', completedAt: at }),
   ],
 };
+// The same starting data each time: for the current server, a history made from
+// it afresh, as on the day the update first starts on a file like it.
 const seed = (file) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (const made of ['sync', 'before-sync']) fs.rmSync(path.join(path.dirname(file), made), { recursive: true, force: true });
   fs.writeFileSync(file, JSON.stringify(SEED, null, 2));
 };
 

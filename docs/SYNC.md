@@ -83,7 +83,7 @@ The envelope:
 
 ```json
 {"v":1,"d":"lap-k3x9","s":42,"t":1765290000123,"c":0,"at":"2026-12-09T14:20:00.123Z","z":"America/Los_Angeles",
- "k":"task.set","by":"me","via":"todos on lap","key":"6f1c…","p":{"task":"hub-0001:17","fields":{"priority":"high"}}}
+ "k":"task.set","via":"todos on lap","key":"6f1c…","p":{"task":17,"fields":{"priority":"high"}}}
 ```
 
 | Field | What it is |
@@ -95,15 +95,17 @@ The envelope:
 | `at` | The device's wall clock when the event was written. It is shown in the activity log and is never used for order. |
 | `z` | The device's time zone (IANA) when the event was written. Rules that need a local date use it, for example the due date of a repeating task's next occurrence. |
 | `k` | The kind ([§7](#7-event-kinds)). |
-| `by`, `via` | Who and through what, as today's activity entries have them: `by` is `me`, `claude`, or a session name such as `Claude Code · my-repo`; `via` is the client, such as `iPhone`, `todos on lap` or `Shortcut`. |
+| `by`, `via` | Who and through what, as today's activity entries have them: `by` is `me`, `claude`, or a session name such as `Claude Code · my-repo`; `via` is the client, such as `iPhone`, `todos on lap` or `Shortcut`. `by` is left out when it is `me`. |
 | `key` | The `Idempotency-Key` of the request that made it, if it had one. |
+| `pin` | Milliseconds: the moment the change was judged as of, when it isn't `at`. The API pins "now" while it reads a line captured earlier ("tomorrow" then means the day after it was typed); the fold applies the event as of `pin`, and stamps it with `at`. |
 | `p` | The payload, which depends on the kind. |
 
-**Uids for things.** An object made by an event takes that event's uid as its own:
-- a task made by event `lap-k3x9:42` is task `lap-k3x9:42`;
-- a subtask made by the same event is `lap-k3x9:42/1`, `lap-k3x9:42/2`, and so on.
+**Numbers for things.** *(Changed in phase 2, from uids.)* Payloads name tasks, habits, aspirations, their events and tuning changes by **number**, the number API v1 shows:
+- The hub numbers what it makes as it makes it, and records the numbers each event took in the event (`p.num: { "task": 23 }`), so that folding it again anywhere gives the same numbers.
+- A device that makes something before the hub has numbered it numbers it provisionally, with negative numbers of its own (`p.prov`: [§4](#4-task-numbers)). The hub's `hub.number` event gives the real numbers; the fold keeps an alias from the device's `-n` to the real number, so that device's later events that still say `-n` reach the right thing.
+- Since a device pulls the hub's log first, every foreign thing it sees already has its real number. Only its own things can be provisional.
 
-Objects made by the fold itself get a uid derived from the object that caused them, the same on every device. For example, the next occurrence of repeating task `X` is `X/next`. Events always refer to objects by uid. Numbers (`#19`) are for people and for API v1 ([§4](#4-task-numbers)).
+The design first gave every object its creating event's uid, and kept numbers as a view. Numbers were chosen instead because every rule, every file and every client already works in numbers: the fold's state is then exactly today's three files, the projection is a plain rendering of it, and the rules in `src/` run unchanged as the fold. The uid of an event (`d:s`) still names events: in `hub.number`, `base`, conflict copies and outcomes.
 
 **Events are facts, not requests.** The device that writes an event has already checked it against its own fold. For example:
 - a title can't be empty;
@@ -314,6 +316,14 @@ Some settings are not synced, because they are per device:
 
 Every change the API can make today maps to one of these. "From" names the routes and functions that write it. The routes are those of `/api/v1`, of the dashboard's own `/api/*` (which call the same functions), and the MCP tools.
 
+**As built in phase 2.** [`spec/conformance/kinds.json`](../spec/conformance/kinds.json) is the list of kinds and their payloads, and is checked against every event the API writes. It differs from the tables below in these ways:
+- **One request is one event.** `task.set` carries the fields, the dependencies added and removed (`deps`, per pair), the subtask edits (`subs`) and the comment. `task.complete`, `task.deps`, `task.comment` and `sub.*` are not separate kinds: they were the same request's parts, and one event keeps them one change, as today's activity entry is one line. Completing is `task.set` with `status: done`; "already done" is answered from the fold before anything is written.
+- **Payloads name things by number** ([§2](#2-events)), not by uid.
+- **Each event carries what was decided where it was made** (`decided` in kinds.json): a check-in's `slot`, `day`, `at`, `zone`; an undo's `targets`; a graduation's habit `fields` and `round`; the question an answer was for (`q`); the settings an answer changed by itself (`auto`); the proposal accepted (`p`).
+- **More kinds:** `setting.reset` and `setting.undo` (one event for the request, rather than one per key), `feedback.accept` and `feedback.apply`. `asp.split` is part of the `feedback.answer` that asks for it.
+- **The next occurrence** of a repeating task is made by the fold, as below, but numbered like anything else made: the completing event's numbers. A second completion of the same task, from another device, finds it done and makes nothing.
+- **Local dates** (a next occurrence's due date, a reminder's time in the activity) are worked out in the event's zone `z`; everything else in the rules already takes its zone as an argument.
+
 ### Tasks
 
 | Kind | Payload | From | Fold |
@@ -380,13 +390,13 @@ Two devices completing the same task make the same `uid/next`, so their later ed
 | Kind | Written by | Payload |
 | --- | --- | --- |
 | `device.name` | each device, at setup and on rename | `name`: what attribution shows ("laptop") |
-| `hub.number` | the hub only | `tasks: { uid: n }`, `subs: { uid: n }`, `habits`, `aspirations`, `events: [{ device, from, to, first, seq: "habit" \| "asp" \| "change" }]` |
-| `import.meta` | the hub, once | today's `nextId`, `version`, `schema`, `zone`, `nextEventId` and `nextChange` of each file |
+| `hub.number` | the hub only | `for: { uid: { type: first } }`: for each event a device made things in provisionally, the first number of each type it made (`task`, `habit`, `hev` for habit events, `asp`, `aev` for aspiration events, `change`). The fold reads these ahead of the events they number |
+| `import.meta` | the hub, once (`from: "migration"`); the files device, when an older session moved a counter or the zone | each file's top-level fields, with empty lists |
 | `import.task` | the hub, once per task | the task exactly as in `todos.json`, activity included |
 | `import.habit`, `import.habit-event` | the hub, once each | each habit, each check-in, skip and undo as in `habits.json` |
 | `import.aspiration`, `import.asp-event`, `import.tuning`, `import.feedback` | the hub, once each | each as in `aspirations.json` |
 
-The `files.*` kinds are not separate. Changes noticed in the projection files ([§10](#10-claude-sessions-running-an-old-mcp-server)) are written as the ordinary kinds above, in the log of the hub's `files` device.
+The `files.*` kinds are not separate. Changes noticed in the projection files ([§10](#10-claude-sessions-running-an-old-mcp-server)) are written as `import.*` and the ordinary kinds above, in the log of the hub's `files` device.
 
 ## 8. Logs on disk, and keeping the fold fast
 
@@ -423,7 +433,7 @@ On the hub, the device list and token hashes are kept outside `data/`, in the ap
 - **An event that sorts before what has been folded** is the usual case after a device that was offline syncs. The fold goes back to the newest checkpoint before that event and replays from there. That is a few thousand events, not years.
 - Checkpoints are never authoritative.
   - A checkpoint written by another layout version, or whose log counts don't match the logs, is ignored.
-  - Deleting `fold/` costs one full fold. A fold of 100 000 events (several years at today's pace) is expected to take about a second in Node and Go. Phase 2 measures it and says.
+  - Deleting `fold/` costs one full fold. **Measured in phase 2** (`node scripts/measure-fold.js`, an M3 Ultra Mac, Node 22): 100 000 events, 19 MB of logs, fold from scratch in 2.0 s (20 µs an event, after 0.1 s reading the lines). From a checkpoint 2 000 events from the end: 0.1 s to read it and 0.3 s for the rest. An event on top: 0.3 ms. One from long before the last snapshot: a full fold again, 2 s.
   - The conformance runner checks that folding from any checkpoint gives exactly the state that folding from nothing does.
 - The iPhone keeps the same checkpoints, so a widget can start from the last one and read only the tail.
 
@@ -431,16 +441,17 @@ On the hub, the device list and token hashes are kept outside `data/`, in the ap
 
 The first time the new hub starts on a folder with `todos.json`, `habits.json` or `aspirations.json` and no `sync/`:
 
-1. Take each file's lock, as today's code does, so no old MCP session writes meanwhile.
+1. Take `sync/lock`, then each file's lock, as today's code does, so no old MCP session writes meanwhile.
 2. Copy the three files, and any `todos.backup-before-dependencies.json` and `todos.json.before-habits`, into `before-sync/`. If that folder already exists, stop with an error: it is never overwritten.
 3. Make the hub's `device.json` and log. Write `device.name`, then `import.meta`, then one `import.*` event per task, habit, habit event, aspiration, aspiration event, tuning change and feedback entry, carrying each **exactly** as it was in the file.
    - Every number, id, `rev`, `createdAt`, `updatedAt`, `completedAt`, activity entry, check-in id and change id survives, because nothing is re-derived.
-   - Imported objects' uids are `hub-…:s` like any other, and `import.*` sets their number to the one they had.
+   - `import.*` keeps the number each thing had. Migration events change no part's `version` or `updatedAt`: the fold's are the files'.
    - `nextId` and the event counters carry on from the file's values.
 4. Fold. Check that the projection written from the fold is **the same as the files**: every task, habit and aspiration, field by field, apart from fields that are only filled in on load (the `??=` defaults in `load()`).
-   - If they differ, stop, leave everything as it was, and say what differed.
+   - If they differ, stop, leave everything as it was (the logs and `before-sync/` made in step 2 and 3 are taken away again), and say what differed.
    - This check runs on every migration, not only in tests.
-5. Release the locks.
+5. Record the files' hashes in `sync/projection.json`. The files are not rewritten: they already are the projection of the history.
+6. Release the locks.
 
 The tests run on fixture files with the shape of the real ones: built by today's code, with years of synthetic history, repeating tasks, dependencies, archived habits, retired slots, every aspiration stage and tuning history. They never read the real data.
 
@@ -463,18 +474,17 @@ A Claude session started before the update keeps running the old `src/mcp.js` un
   2. It diffs the file against what it last wrote, which it keeps.
   3. It appends the difference as events to the log of a device of its own, `<hub>-files`, named "Claude session (older Todos)".
   4. It folds, then writes the projection again.
-- **What the diff becomes.**
+- **What the diff becomes** *(as built in phase 2)*.
 
   | Change in the file | Becomes |
   | --- | --- |
-  | A new task | `task.create` (and the hub numbers it with the id the session gave it) |
-  | A task gone | `task.delete` |
-  | Fields changed | `task.set` with only those fields |
-  | Subtasks added, checked, renamed or removed | `sub.*` |
-  | New `comment` entries in a task's activity | `task.comment` |
-  | New habit or aspiration events (they have new ids) | the matching kinds |
-  | Changed habit or aspiration fields | `habit.set`, `asp.set` |
-  | New tuning history entries or feedback | `setting.set`, `feedback.*` |
+  | A new task | `import.task`, the task as the session wrote it. If its number was taken meanwhile, it gets the next one and its activity says so |
+  | A task gone | `task.delete` (so it can be restored) |
+  | A task changed | `task.set` with `files: true`: the fields it changed, its subtasks if they changed, the dependencies it added and took away, and the activity entries it wrote, word for word. A title or notes set over one the session didn't know of keeps a conflict copy, as any device's would |
+  | A habit or aspiration new or changed, a habit or aspiration event, feedback | `import.habit`, `import.habit-event`, `import.aspiration`, `import.asp-event`, `import.feedback`: each thing put whole, as the session left it. What an older session writes there is the rules already applied (a check-in's slot, a wish's promotion), so it is taken as it is rather than worked out again |
+  | A habit or aspiration gone | `habit.delete`, `asp.delete` |
+  | Tuning changed | `import.tuning` |
+  | A counter or the zone moved on | `import.meta` |
 
   - `by` comes from the activity entries the session wrote ("Claude Code · my-repo").
   - The diff is against what the service last wrote, not against the current fold. So a session that wrote on top of a slightly older projection still yields only its own change, and the events from other devices that arrived meanwhile stay.
@@ -482,6 +492,9 @@ A Claude session started before the update keeps running the old `src/mcp.js` un
   - the file as found is kept in `sync/unread/<time>-<name>`;
   - an activity notice and the status line say so: `⇅ a change to todos.json couldn't be taken in: see sync/unread`;
   - the projection is not rewritten over it until the owner has seen it, and `todos sync status` names it.
+  - *As built in phase 2:* reading or changing that part answers the error an older version gave for such a file ("Habit data file is not valid JSON: …"), as before; the other parts work. Once the file reads again, what it says is taken in. `history.unread()` lists such files for the status line, which comes with the service (phase 3). A difference the rules refuse (a task the file says depends on one deleted meanwhile) is kept in the files device's log as an inert event, with the reason.
+- **A file taken away** is only a view: it is written again from the history.
+- **The raw edits still in the code** (`mutate()` in `store.js`, `mutateAspirations()`, used by a few older paths and tests) go the same way: the change is made to a copy of the file's contents and taken in as events from the files device.
 - **When can it stop?** Once no old session is left. That is not knowable for certain, so the projection stays. It also keeps **File → Show Data File in Finder** and the "plain JSON file that's easy to back up" promise true. On devices, the projection is written too, so a Claude session on the second Mac works the same way.
 - **Old sessions on "another Mac's list"** already talk to the app's socket, not the files. The new service answers them through API v1.
 
@@ -884,6 +897,8 @@ spec/conformance/
   }
 }
 ```
+
+*As built in phase 2*, the format is that of [spec/conformance/README.md](../spec/conformance/README.md): the same logs, with payloads naming things by number; `expect` has `tasks`, `habits`, `aspirations`, `activity`, `state` (dotted paths) and `outcomes`; and each case has the `hash` of its canonical state. `queries` come with API v1 on the fold (phase 3).
 
 **How expectations are checked.**
 - An expected object is matched on the fields it gives. Lists are matched in order and in full.

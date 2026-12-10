@@ -1,0 +1,241 @@
+{
+  "about": [
+    "Every kind of event the history holds, and its payload (`p`), as layout 1 writes them. See README.md.",
+    "Each field gives its `type` (or a list of types) and whether it is `required`. A payload may carry no other field,",
+    "except `num` and `prov`, which any kind may carry (below). Payloads name tasks, habits, aspirations and their",
+    "events by number: the hub's, or, on the device that made them, a provisional negative one.",
+    "Fields marked `decided` are worked out where the change was made (the slot a check-in goes to, when and where it",
+    "was said) and recorded, so that folding it again anywhere gives the same answer. Where a change was asked for",
+    "with input that is not recorded (a check-in's `input`), the recorded fields replace it."
+  ],
+  "types": "integer, number, string, boolean, object, array, null; `any` is any of them.",
+  "envelope": {
+    "v": { "type": "integer", "required": true, "about": "the layout the event was written in (1)" },
+    "d": { "type": "string", "required": true, "about": "the device that wrote it" },
+    "s": { "type": "integer", "required": true, "about": "its place in that device's log, from 1, with no gaps" },
+    "t": { "type": "integer", "required": true, "about": "hybrid logical clock: milliseconds" },
+    "c": { "type": "integer", "required": true, "about": "hybrid logical clock: counter within the millisecond" },
+    "at": { "type": "string", "required": true, "about": "the writer's wall clock, ISO 8601 in UTC: the time the change is stamped with" },
+    "z": { "type": "string", "required": true, "about": "the writer's time zone (IANA): local dates in the change are worked out in it" },
+    "k": { "type": "string", "required": true, "about": "the kind, below" },
+    "by": { "type": "string", "about": "who made the change; left out when it is \"me\"" },
+    "via": { "type": "string", "about": "the device or client it came through, for the activity (\"iPhone\", \"Claude Code\")" },
+    "key": { "type": "string", "about": "the idempotency key of the request" },
+    "pin": { "type": "integer", "about": "milliseconds: the moment the change was judged as of, when not `at` (text typed earlier, as \"tomorrow\")" },
+    "p": { "type": "object", "required": true, "about": "the payload, below" }
+  },
+  "anyKind": {
+    "num": { "type": "object", "about": "the numbers the hub gave what this event made: the first of each type, e.g. { \"task\": 23 }. Types: task, habit, hev (habit event), asp, aev (aspiration event), change (tuning)" },
+    "prov": { "type": "integer", "about": "made on a device that isn't the hub: its things are numbered -prov, -prov+1, … (events -1000·prov, …) until a hub.number gives them numbers" }
+  },
+  "kinds": {
+    "device.name": {
+      "domains": [],
+      "payload": {
+        "name": { "type": "string", "required": true, "about": "the device's name, for the activity" },
+        "role": { "type": "string", "about": "\"hub\" for the hub; \"files\" for the device that stands for older Claude sessions" }
+      }
+    },
+    "hub.number": {
+      "domains": [],
+      "payload": {
+        "for": { "type": "object", "required": true, "about": "event uid -> its numbers, as `num`. Read ahead of the events it numbers" }
+      }
+    },
+    "import.meta": {
+      "domains": ["todos", "habits", "aspirations"],
+      "payload": {
+        "from": { "type": "string", "about": "\"migration\": the file's top-level fields, put back exactly, with empty lists; otherwise counters and the zone taken from a file an older session wrote" },
+        "todos": { "type": "object" },
+        "habits": { "type": "object" },
+        "aspirations": { "type": "object" }
+      }
+    },
+    "import.task": {
+      "domains": ["todos"],
+      "payload": {
+        "from": { "type": "string" },
+        "task": { "type": "object", "required": true, "about": "the task exactly as the file had it; a number already taken gets the next one" }
+      }
+    },
+    "import.habit": { "domains": ["habits"], "payload": { "from": { "type": "string" }, "habit": { "type": "object", "required": true } } },
+    "import.habit-event": { "domains": ["habits"], "payload": { "from": { "type": "string" }, "event": { "type": "object", "required": true } } },
+    "import.aspiration": { "domains": ["aspirations"], "payload": { "from": { "type": "string" }, "aspiration": { "type": "object", "required": true } } },
+    "import.asp-event": { "domains": ["aspirations"], "payload": { "from": { "type": "string" }, "event": { "type": "object", "required": true } } },
+    "import.feedback": { "domains": ["aspirations"], "payload": { "from": { "type": "string" }, "entry": { "type": "object", "required": true } } },
+    "import.tuning": { "domains": ["aspirations"], "payload": { "tuning": { "type": ["object", "null"], "required": true } } },
+
+    "task.create": {
+      "domains": ["todos"],
+      "payload": {
+        "fields": { "type": "object", "required": true, "about": "cleaned, as cleanFields in src/store.js: title, notes, status, priority, due, project, tags, assignee, repeat, remindAt, dependsOn, startDate, estimateMinutes, waitingOn, links" },
+        "subtasks": { "type": "array", "about": "titles" },
+        "comment": { "type": "string" }
+      }
+    },
+    "task.set": {
+      "domains": ["todos"],
+      "payload": {
+        "task": { "type": "integer", "required": true },
+        "fields": { "type": "object", "required": true, "about": "cleaned fields; each takes the value of the change that set it last" },
+        "ops": { "type": "object", "about": "the dependencies asked to add and remove ({ add, remove }); `deps` is what is folded" },
+        "deps": { "type": "object", "decided": true, "about": "{ add, remove, list }: the pairs this change added and took away, as its writer saw them, and the list it meant" },
+        "base": { "type": "object", "decided": true, "about": "title/notes -> uid of the change that last set it, as the writer knew; another means a conflict copy" },
+        "subs": { "type": "object", "about": "add_subtasks, rename_subtask, check_subtasks, uncheck_subtasks, remove_subtasks" },
+        "comment": { "type": "string" },
+        "files": { "type": "boolean", "about": "a change an older copy of the app wrote to todos.json: its fields as it left them" },
+        "subtasks": { "type": "array", "about": "with files: the checklist as the file had it" },
+        "entries": { "type": "array", "about": "with files: the activity entries it wrote, word for word" }
+      }
+    },
+    "task.reminded": {
+      "domains": ["todos"],
+      "payload": { "tasks": { "type": "array", "required": true, "about": "[{ task, remindAt }]: a reminder changed meanwhile fires again" } }
+    },
+    "task.delete": { "domains": ["todos"], "payload": { "task": { "type": "integer", "required": true } } },
+    "task.restore": { "domains": ["todos"], "payload": { "task": { "type": "integer", "required": true } } },
+    "task.settle": {
+      "domains": ["todos"],
+      "payload": {
+        "task": { "type": "integer", "required": true },
+        "field": { "type": "string" },
+        "keep": { "type": ["integer", "string"], "about": "a copy's id, or \"current\"" },
+        "drop": { "type": "array", "about": "copy ids" }
+      }
+    },
+
+    "habit.create": { "domains": ["habits"], "payload": { "fields": { "type": "object", "required": true, "about": "cleaned, as habitFields in src/habits.js" } } },
+    "habit.set": { "domains": ["habits"], "payload": { "habit": { "type": "integer", "required": true }, "fields": { "type": "object", "required": true } } },
+    "habit.delete": { "domains": ["habits"], "payload": { "habit": { "type": "integer", "required": true } } },
+    "habit.checkin": {
+      "domains": ["habits"],
+      "payload": {
+        "habit": { "type": "integer", "required": true },
+        "at": { "type": "string", "required": true, "decided": true },
+        "zone": { "type": "string", "required": true, "decided": true },
+        "named": { "type": "boolean", "decided": true, "about": "the zone was given, not assumed: it becomes the habits' zone" },
+        "day": { "type": "string", "required": true, "decided": true },
+        "backfilled": { "type": "boolean", "decided": true },
+        "source": { "type": "string", "required": true, "decided": true },
+        "slot": { "type": ["string", "null"], "required": true, "decided": true }
+      }
+    },
+    "habit.skip": {
+      "domains": ["habits"],
+      "payload": {
+        "habit": { "type": "integer", "required": true },
+        "at": { "type": "string", "required": true, "decided": true },
+        "zone": { "type": "string", "required": true, "decided": true },
+        "named": { "type": "boolean", "decided": true },
+        "day": { "type": "string", "required": true, "decided": true },
+        "reason": { "type": "string" }
+      }
+    },
+    "habit.undo": {
+      "domains": ["habits"],
+      "payload": {
+        "habit": { "type": "integer", "required": true },
+        "at": { "type": "string", "required": true, "decided": true },
+        "targets": { "type": "array", "required": true, "decided": true, "about": "the check-ins and skips it takes back, as its writer saw them" }
+      }
+    },
+    "zone.set": { "domains": ["habits"], "payload": { "zone": { "type": "string", "required": true } } },
+
+    "asp.express": {
+      "domains": ["aspirations"],
+      "payload": {
+        "text": { "type": "string", "required": true },
+        "id": { "type": "integer", "about": "put with this aspiration by hand; otherwise matched by the fold" },
+        "at": { "type": "string", "required": true, "decided": true },
+        "zone": { "type": "string", "required": true, "decided": true },
+        "named": { "type": "boolean", "decided": true }
+      }
+    },
+    "asp.promote": { "domains": ["aspirations"], "payload": { "aspiration": { "type": "integer", "required": true }, "plan": { "type": "object" } } },
+    "asp.revise": { "domains": ["aspirations"], "payload": { "aspiration": { "type": "integer", "required": true }, "plan": { "type": "object" }, "why": { "type": "string" } } },
+    "asp.graduate": {
+      "domains": ["aspirations", "habits"],
+      "payload": {
+        "aspiration": { "type": "integer", "required": true },
+        "force": { "type": "boolean" },
+        "fields": { "type": "object", "required": true, "decided": true, "about": "the habit it becomes" },
+        "round": { "type": "integer", "required": true, "decided": true },
+        "note": { "type": ["string", "null"], "required": true, "decided": true },
+        "unmet": { "type": "array", "decided": true }
+      }
+    },
+    "asp.drop": { "domains": ["aspirations"], "payload": { "aspiration": { "type": "integer", "required": true }, "why": { "type": "string" } } },
+    "asp.delete": { "domains": ["aspirations"], "payload": { "aspiration": { "type": "integer", "required": true } } },
+    "asp.set": { "domains": ["aspirations"], "payload": { "aspiration": { "type": "integer", "required": true }, "fields": { "type": "object", "required": true }, "bar": { "type": "any" } } },
+    "asp.attempt": {
+      "domains": ["aspirations"],
+      "payload": {
+        "aspiration": { "type": "integer", "required": true },
+        "outcome": { "type": "string", "required": true, "decided": true },
+        "day": { "type": "string", "required": true, "decided": true },
+        "at": { "type": "string", "required": true, "decided": true },
+        "zone": { "type": "string", "required": true, "decided": true },
+        "named": { "type": "boolean", "decided": true },
+        "backfilled": { "type": "boolean", "decided": true },
+        "place": { "type": "string" },
+        "conditions": { "type": "object" },
+        "tags": { "type": "array" },
+        "note": { "type": "string" }
+      }
+    },
+    "asp.undo": {
+      "domains": ["aspirations"],
+      "payload": {
+        "aspiration": { "type": "integer", "required": true },
+        "at": { "type": "string", "required": true, "decided": true },
+        "targets": { "type": "array", "required": true, "decided": true }
+      }
+    },
+
+    "setting.set": {
+      "domains": ["aspirations"],
+      "payload": {
+        "key": { "type": "string", "required": true },
+        "value": { "type": "any", "required": true },
+        "reason": { "type": "string" },
+        "source": { "type": "string", "required": true }
+      }
+    },
+    "setting.reset": { "domains": ["aspirations"], "payload": { "source": { "type": "string", "required": true } } },
+    "setting.undo": { "domains": ["aspirations"], "payload": { "change": { "type": "integer", "required": true } } },
+
+    "feedback.answer": {
+      "domains": ["aspirations"],
+      "payload": {
+        "question": { "type": "string", "required": true },
+        "choice": { "type": "string", "required": true },
+        "q": { "type": "object", "required": true, "decided": true, "about": "the question as it stood when answered" },
+        "auto": { "type": "array", "required": true, "decided": true, "about": "settings changed by themselves after the answer" }
+      }
+    },
+    "feedback.notnow": {
+      "domains": ["aspirations"],
+      "payload": {
+        "question": { "type": "string", "required": true },
+        "q": { "type": "object", "required": true, "decided": true }
+      }
+    },
+    "feedback.ask": { "domains": ["aspirations"], "payload": { "ask": { "type": "string", "required": true }, "asking": { "type": "boolean", "required": true } } },
+    "feedback.accept": {
+      "domains": ["aspirations"],
+      "payload": {
+        "proposal": { "type": "string", "required": true },
+        "source": { "type": "string", "required": true },
+        "p": { "type": "object", "required": true, "decided": true, "about": "the proposal as it stood" }
+      }
+    },
+    "feedback.decline": {
+      "domains": ["aspirations"],
+      "payload": {
+        "proposal": { "type": "string", "required": true },
+        "p": { "type": "object", "required": true, "decided": true }
+      }
+    },
+    "feedback.apply": { "domains": ["aspirations"], "payload": { "auto": { "type": "array", "required": true, "decided": true } } }
+  }
+}

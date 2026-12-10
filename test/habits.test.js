@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { store } from './support/helpers.js';
+import { forget, store } from './support/helpers.js';
 
 const habits = await import('../src/habits.js');
 const { addDays, calendar, habitDay, localParts, weekStart, weekday, zonedInstant } = await import('../src/streaks.js');
@@ -22,7 +22,7 @@ const on = (stamp, fn, zone = CHICAGO) => store.withClock(at(stamp, zone), fn);
 
 // A clean slate, with the user in Chicago since before anything happens.
 function fresh() {
-  fs.rmSync(HABITS_FILE, { force: true });
+  forget(HABITS_FILE);
   on('2026-01-01 12:00', () => habits.setZone(CHICAGO));
 }
 
@@ -674,7 +674,7 @@ test('what a habit can be is checked', () => {
 // ---------- the file ----------
 
 test('habits keep to their own file: the todo list is never written, and is copied once first', () => {
-  fs.rmSync(HABITS_FILE, { force: true });
+  forget(HABITS_FILE);
   const backup = `${store.DATA_FILE}.before-habits`;
   fs.rmSync(backup, { force: true });
   const task = store.createTodo({ title: 'Stays as it is' }, 'me');
@@ -707,8 +707,10 @@ test('habits keep to their own file: the todo list is never written, and is copi
   assert.equal(habits.habitsVersion(), null);
   fs.writeFileSync(HABITS_FILE, '{ not json');
   assert.throws(() => habits.listHabits(), /not valid JSON/);
+  // The file is only a view of the history (docs/SYNC.md): removed, it is written again.
   fs.rmSync(HABITS_FILE);
-  assert.deepEqual(habits.listHabits().habits, [], 'with no file there are simply no habits');
+  assert.deepEqual(habits.listHabits().habits.map((x) => x.name), ['Brush teeth'], 'removing the file takes nothing away');
+  assert.deepEqual(JSON.parse(fs.readFileSync(HABITS_FILE, 'utf8')).habits.map((x) => x.name), ['Brush teeth'], 'and it is written again');
 });
 
 test('a history says how each day went, one character a day', () => {

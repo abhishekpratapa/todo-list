@@ -1,0 +1,92 @@
+{
+  "hash": "65a55686cd8da47e1f00f0ecb7e5376bfef5c9a9c80e40575bd23666434ded70",
+  "about": "A todo file from before revisions and dependencies (schema 1, as Todos 1.2 left it): the fields added since are filled in as an older version's load() filled them, a dependency on a todo deleted long ago is left out of the projection, and the numbers keep their gaps. The file itself is not rewritten until something changes.",
+  "files": {
+    "todos.json": {
+      "version": 41,
+      "nextId": 12,
+      "updatedAt": "2026-03-02T10:00:00.000Z",
+      "todos": [
+        {
+          "id": 3,
+          "title": "Renew passport",
+          "notes": "",
+          "status": "todo",
+          "priority": "high",
+          "due": "2026-04-01",
+          "project": null,
+          "tags": [],
+          "assignee": "me",
+          "createdBy": "me",
+          "createdAt": "2026-02-01T10:00:00.000Z",
+          "updatedAt": "2026-02-01T10:00:00.000Z",
+          "completedAt": null,
+          "activity": [
+            {
+              "at": "2026-02-01T10:00:00.000Z",
+              "by": "me",
+              "kind": "event",
+              "text": "created this task"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Book flights",
+          "notes": "aisle",
+          "status": "done",
+          "priority": "medium",
+          "due": null,
+          "project": "Trip",
+          "tags": [
+            "travel"
+          ],
+          "assignee": "claude",
+          "createdBy": "claude",
+          "createdAt": "2026-02-03T10:00:00.000Z",
+          "updatedAt": "2026-03-02T10:00:00.000Z",
+          "completedAt": "2026-03-02T10:00:00.000Z",
+          "dependsOn": [
+            3,
+            5
+          ],
+          "activity": []
+        }
+      ]
+    }
+  },
+  "expect": {
+    "tasks": [
+      {
+        "id": 3,
+        "rev": 1,
+        "dependsOn": [],
+        "links": [],
+        "subtasks": []
+      },
+      {
+        "id": 7,
+        "rev": 1,
+        "dependsOn": [
+          3,
+          5
+        ],
+        "links": [],
+        "subtasks": []
+      }
+    ],
+    "state": {
+      "todos.nextId": 12,
+      "todos.version": 41,
+      "todos.schema": null
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796839200000,"c":0,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796839200000,"c":1,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.meta","p":{"from":"migration","todos":{"version":41,"nextId":12,"updatedAt":"2026-03-02T10:00:00.000Z","todos":[]}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796839200000,"c":2,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":3,"title":"Renew passport","notes":"","status":"todo","priority":"high","due":"2026-04-01","project":null,"tags":[],"assignee":"me","createdBy":"me","createdAt":"2026-02-01T10:00:00.000Z","updatedAt":"2026-02-01T10:00:00.000Z","completedAt":null,"activity":[{"at":"2026-02-01T10:00:00.000Z","by":"me","kind":"event","text":"created this task"}]}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796839200000,"c":3,"at":"2026-12-09T18:00:00.000Z","z":"America/Los_Angeles","k":"import.task","p":{"from":"migration","task":{"id":7,"title":"Book flights","notes":"aisle","status":"done","priority":"medium","due":null,"project":"Trip","tags":["travel"],"assignee":"claude","createdBy":"claude","createdAt":"2026-02-03T10:00:00.000Z","updatedAt":"2026-03-02T10:00:00.000Z","completedAt":"2026-03-02T10:00:00.000Z","dependsOn":[3,5],"activity":[]}}}
+    ]
+  }
+}

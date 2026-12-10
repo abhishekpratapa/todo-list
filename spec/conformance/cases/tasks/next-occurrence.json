@@ -1,0 +1,61 @@
+{
+  "hash": "e66083b6ed373503d80989c6864d89c15e74cbb56961887c8212259a5935d501",
+  "about": "A repeating task completed on the phone makes its next occurrence there, provisionally numbered, while the hub makes a task of its own; the hub then numbers the occurrence after its own task.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Water plants",
+        "status": "done",
+        "due": "2026-12-01",
+        "repeat": null,
+        "rev": 2
+      },
+      {
+        "id": 3,
+        "title": "Water plants",
+        "status": "todo",
+        "due": "2026-12-08",
+        "repeat": "weekly",
+        "rev": 1
+      },
+      {
+        "id": 2,
+        "title": "Buy soil",
+        "status": "todo",
+        "due": null,
+        "repeat": null,
+        "rev": 1
+      }
+    ],
+    "state": {
+      "meta.nextOf": {
+        "1": 3
+      },
+      "meta.aliases": {
+        "iph-thr3:task:-1": 3
+      },
+      "todos.nextId": 4
+    },
+    "outcomes": {
+      "mac-hub1:2": "applied",
+      "mac-hub1:3": "applied",
+      "iph-thr3:2": "applied"
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {"v":1,"d":"mac-hub1","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/Los_Angeles","k":"device.name","p":{"name":"Mac","role":"hub"}},
+      {"v":1,"d":"mac-hub1","s":2,"t":1796148000000,"c":0,"at":"2026-12-01T18:00:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Water plants","due":"2026-12-01","repeat":"weekly"},"num":{"task":1}}},
+      {"v":1,"d":"mac-hub1","s":3,"t":1796152200000,"c":0,"at":"2026-12-01T19:10:00.000Z","z":"America/Los_Angeles","k":"task.create","p":{"fields":{"title":"Buy soil"},"num":{"task":2}}},
+      {"v":1,"d":"mac-hub1","s":4,"t":1796153400000,"c":0,"at":"2026-12-01T19:30:00.000Z","z":"America/Los_Angeles","k":"hub.number","p":{"for":{"iph-thr3:2":{"task":3}}}}
+    ],
+    "lap-two2": [
+      {"v":1,"d":"lap-two2","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"America/New_York","k":"device.name","p":{"name":"laptop"}}
+    ],
+    "iph-thr3": [
+      {"v":1,"d":"iph-thr3","s":1,"t":1796126400000,"c":0,"at":"2026-12-01T12:00:00.000Z","z":"Europe/London","k":"device.name","p":{"name":"iPhone"}},
+      {"v":1,"d":"iph-thr3","s":2,"t":1796151600000,"c":0,"at":"2026-12-01T19:00:00.000Z","z":"Europe/London","k":"task.set","p":{"task":1,"fields":{"status":"done"},"prov":1}}
+    ]
+  }
+}
