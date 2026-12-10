@@ -1032,11 +1032,15 @@ defineKind('task.settle', {
     const copies = state.meta.conflicts[todo.id] ?? [];
     const ts = now();
     let left = copies;
+    let field = null; // the field it settles, when it keeps a value
     if (p.keep !== undefined && p.keep !== 'current') {
       const copy = copies.find((c) => c.id === Number(p.keep));
-      if (!copy) throw new NotFoundError(`#${todo.id} has no conflict copy ${p.keep}.`);
-      left = copies.filter((c) => c.field !== copy.field);
-      if (todo[copy.field] !== copy.value) {
+      // Folding, a copy another device's settle already took is no reason to refuse:
+      // the value this settle chose is in it (below).
+      if (!copy && (ctx.live || p.value === undefined)) throw new NotFoundError(`#${todo.id} has no conflict copy ${p.keep}.`);
+      field = copy?.field ?? p.field;
+      left = copies.filter((c) => c.field !== field);
+      if (copy && todo[copy.field] !== copy.value) {
         todo.activity.push(entry(ts, ctx.by, 'event', `${describeChange(copy.field, todo[copy.field], copy.value)} (kept the copy from ${state.meta.names[copy.device] ?? copy.device ?? 'another device'})`, ctx.via, ctx.key));
         todo[copy.field] = copy.value;
         noteSetter(state.meta, todo.id, copy.field, ctx);
@@ -1045,13 +1049,29 @@ defineKind('task.settle', {
       }
     } else if (p.keep === 'current') {
       if (!p.field) throw new TodoError('Say which field\'s copies to settle: "title" or "notes".');
+      field = p.field;
       left = copies.filter((c) => c.field !== p.field);
     }
     if (p.drop) left = left.filter((c) => !p.drop.map(Number).includes(c.id));
     if (left.length === copies.length && p.keep === undefined) return new Unchanged(structuredClone(copies));
     if (left.length) state.meta.conflicts[todo.id] = left;
     else delete state.meta.conflicts[todo.id];
-    return left;
+    if (field && ctx.live) {
+      // What it settled on, so that the later of two settles wins (docs/SYNC.md §6).
+      p.field = field;
+      p.value = todo[field];
+    } else if (field && p.value !== undefined && todo[field] !== p.value) {
+      // The field changed meanwhile on another device, earlier in the order (it
+      // settled the same copies differently, or edited the field): this settle is
+      // the later change and wins, and the value it replaces is kept as a copy.
+      keepCopy(state, todo, field, ctx.uid, ctx);
+      todo.activity.push(entry(ts, ctx.by, 'event', `${describeChange(field, todo[field], p.value)} (settled on ${state.meta.names[ctx.device] ?? ctx.device})`, ctx.via, ctx.key));
+      todo[field] = p.value;
+      noteSetter(state.meta, todo.id, field, ctx);
+      todo.rev += 1;
+      todo.updatedAt = ts;
+    }
+    return state.meta.conflicts[todo.id] ?? [];
   },
 });
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -333,6 +334,12 @@ func ApplyEvent(state *Obj, ev *Event, live bool, numbers map[string]*Obj, extra
 	}
 	if provisional && made.Len() > 0 {
 		state.Obj("meta").Obj("unnumbered").Set(uid, made)
+	} else if !live && given == nil && !provisional && !strings.HasPrefix(ev.K, "import.") && ev.K != "task.restore" && made.Len() > 0 {
+		// Something an event made only here, folding, without numbers of its own (a
+		// completion from a device that hadn't seen the task repeat): the hub numbers
+		// it, so a late event sorting before it can't change its number (src/fold.js).
+		// Not a restore: what it makes, the events it applies again make.
+		state.Obj("meta").Obj("unnumbered").Set(uid, made)
 	}
 	// Applied after all (a deleted task's edit, when the task is restored).
 	state.Obj("meta").Obj("outcomes").Delete(uid)
@@ -415,6 +422,24 @@ func (f *Folder) LoadFrom(events []*Event, pos int, state *Obj) {
 			f.snapshots = nil
 			f.refold(0)
 			return
+		}
+	}
+	// So is one before an event the hub numbered later: kept inert with a deleted
+	// task, say, it isn't listed as waiting, yet a restore applies it again.
+	before := map[string]bool{}
+	for _, ev := range f.Order[:min(pos, len(f.Order))] {
+		before[ev.UID()] = true
+	}
+	for _, ev := range f.Order[min(pos, len(f.Order)):] {
+		if ev.K != "hub.number" || ev.P.Obj("for") == nil {
+			continue
+		}
+		for _, uid := range ev.P.Obj("for").Keys() {
+			if before[uid] {
+				f.snapshots = nil
+				f.refold(0)
+				return
+			}
 		}
 	}
 	f.snapshots = []snapshot{{pos, CloneObj(state)}}

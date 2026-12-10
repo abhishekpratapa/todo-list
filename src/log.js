@@ -165,9 +165,30 @@ export class Log {
 
   // Cuts the log back to its first n events. Only repair does this, and only to
   // events of this device's own that never left it (docs/SYNC.md, section 14).
+  // The cut log is a new file put in the old one's place, not the old one made
+  // shorter: repair then appends events of the same length again, and a reader
+  // that held the old file (todosd's history, on the second Mac) would see the
+  // same size and take nothing new. A new file tells it to read the log again.
   cut(n) {
     if (n >= this.events.length) return;
-    fs.truncateSync(this.file, n ? this.ends[n - 1] : 0);
+    const keep = n ? this.ends[n - 1] : 0;
+    const buf = Buffer.alloc(keep);
+    const from = fs.openSync(this.file, 'r');
+    try {
+      fs.readSync(from, buf, 0, keep, 0);
+    } finally {
+      fs.closeSync(from);
+    }
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try {
+      fs.writeSync(fd, buf);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, this.file);
+    this.ino = fs.statSync(this.file).ino;
     this.events.length = n;
     this.hashes.length = n;
     this.ends.length = n;

@@ -336,7 +336,7 @@ export function createV1({ remote, openStream, viaLabel, sessions, deviceSync = 
       if (ctx.session?.kind !== 'api' && ctx.session?.kind !== 'device') throw new RequestError(403, 'token_needed', 'Ask for a device token with the access token.');
       const { name } = await optional(req, ctx, ['name']);
       if (name !== undefined && name !== null && typeof name !== 'string') throw new RequestError(400, 'invalid', '"name" must be a string.');
-      const { token, entry } = remote.devices.add(name);
+      const { token, entry } = remote.devices.add(name, { parent: ctx.session.kind === 'device' ? ctx.session.entry.key : null });
       return json(res, 201, { token, key: entry.key });
     }, 'port'],
     // On the hub, its devices; on a device, where this one stands.

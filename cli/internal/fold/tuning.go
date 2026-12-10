@@ -136,7 +136,7 @@ func checkValue(key any, value any) (any, error) {
 	case "choice":
 		v := ""
 		if value != nil {
-			v = strings.ToLower(strings.TrimSpace(jsString(value)))
+			v = jsLower(strings.TrimSpace(jsString(value)))
 		}
 		if !containsStr(p.choices, v) {
 			return nil, &TodoError{fmt.Sprintf(`"%s" must be one of: %s.`, k, strings.Join(p.choices, ", "))}

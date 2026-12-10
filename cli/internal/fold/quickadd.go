@@ -85,7 +85,7 @@ func classify(tokens []string, i int, c Clock) item {
 		return item{typ: "word", n: 1, text: word[1:], hasText: true}
 	}
 	for n := min(3, len(tokens)-i); n >= 1; n-- {
-		phrase := trailComma.ReplaceAllString(strings.ToLower(strings.Join(tokens[i:i+n], " ")), "$1")
+		phrase := trailComma.ReplaceAllString(jsLower(strings.Join(tokens[i:i+n], " ")), "$1")
 		for _, r := range repeatPhrases {
 			if r.re.MatchString(phrase) {
 				return item{typ: "repeat", n: n, repeat: r.repeat}
@@ -106,7 +106,7 @@ func classify(tokens []string, i int, c Clock) item {
 		}
 	}
 
-	if t := timeRE.FindStringSubmatch(strings.ToLower(word)); t != nil {
+	if t := timeRE.FindStringSubmatch(jsLower(word)); t != nil {
 		hour := 0
 		switch {
 		case t[6] != "":
@@ -145,7 +145,7 @@ func classify(tokens []string, i int, c Clock) item {
 		name := word[1:]
 		switch word[0] {
 		case '!':
-			if p := priorityWords[strings.ToLower(name)]; p != "" {
+			if p := priorityWords[jsLower(name)]; p != "" {
 				return item{typ: "marker", n: 1, priority: p}
 			}
 		case '#':
@@ -154,7 +154,7 @@ func classify(tokens []string, i int, c Clock) item {
 			}
 		case '@':
 			if nameRE.MatchString(name) {
-				who := strings.ToLower(name)
+				who := jsLower(name)
 				if who == "claude" || who == "me" {
 					return item{typ: "marker", n: 1, assignee: who}
 				}
@@ -183,7 +183,7 @@ func ParseQuickAdd(text string, c Clock) Parsed {
 		}
 		if len(items) > 0 {
 			prev := items[len(items)-1]
-			if prev.typ == "word" && leadIn[it.typ][strings.ToLower(prev.text)] {
+			if prev.typ == "word" && leadIn[it.typ][jsLower(prev.text)] {
 				items = items[:len(items)-1]
 			}
 		}

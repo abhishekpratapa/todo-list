@@ -211,7 +211,7 @@ function diffTodos(base, file, state) {
     const subtasks = same(old.subtasks, t.subtasks) ? null : t.subtasks;
     if (!Object.keys(fields).length && !add.length && !remove.length && !entries.length && !subtasks) continue;
     const base_ = {};
-    for (const f of ['title', 'notes']) if (f in fields) base_[f] = state.meta.setBy[`${t.id}.${f}`] ?? null;
+    for (const f of ['title', 'notes']) if (f in fields) base_[f] = state.meta.setBy[`${t.id}.${f}`]?.uid ?? null;
     const last = entries[entries.length - 1];
     out.push({
       k: 'task.set',

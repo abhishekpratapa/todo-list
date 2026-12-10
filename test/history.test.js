@@ -5,7 +5,7 @@
 // against the same folder, as an older MCP server would be.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -22,7 +22,7 @@ const tuning = await import('../src/tuning.js');
 const feedback = await import('../src/feedback.js');
 const history = await import('../src/history.js');
 const projection = await import('../src/projection.js');
-const { Folder, canonical } = await import('../src/fold.js');
+const { Folder, LAYOUT, canonical } = await import('../src/fold.js');
 const { checkEvent } = await import('./support/kinds.js');
 
 const DATA = path.dirname(process.env.TODO_DATA_FILE);
@@ -226,6 +226,89 @@ test('what an older Claude session writes to the files is taken in, from a devic
   assert.deepEqual(seen, [[1, 'Paint the whole fence'], [3, 'Clean brushes'], [4, 'Ours']]);
 });
 
+// The older code in its own process, without waiting for it: { done }.
+function olderLater(body) {
+  const script = path.join(OLD, `run-${Math.random().toString(36).slice(2)}.mjs`);
+  fs.writeFileSync(script, `const store = await import('./src/store.js');\n${body}`);
+  const child = spawn(process.execPath, [script], { cwd: OLD, env: { ...process.env }, stdio: 'ignore' });
+  return { done: new Promise((resolve) => child.on('exit', (code) => { fs.rmSync(script, { force: true }); resolve(code); })) };
+}
+
+// A device's task, pushed to the hub: one event of its own log.
+let phones = 0;
+function phonePush(title) {
+  const d = `iph-hst${++phones}`;
+  const now = Date.now();
+  const ev = { v: LAYOUT, d, s: 1, t: now, c: 0, at: new Date(now).toISOString(), z: 'UTC', k: 'task.create', p: { fields: { title }, prov: 1 } };
+  return history.takeIn(d, 1, [JSON.stringify(ev)], [ev]);
+}
+
+test('an older session renaming a task makes no conflict copy of its own', { skip: !hasMain && 'no main branch' }, () => {
+  fresh();
+  const t = store.createTodo({ title: 'First' }, 'me');
+  store.updateTodo(t.id, { title: 'Second' }, 'me');
+  older(`store.updateTodo(${t.id}, { title: 'Third', notes: 'from Claude' }, 'claude')`);
+  assert.equal(store.getTodo(t.id).title, 'Third');
+  assert.deepEqual(store.conflictsOf(t.id), [], 'it changed the title it saw: an ordinary edit');
+  const set = logEvents().find((e) => e.k === 'task.set' && e.p.files);
+  assert.equal(typeof set.p.base.title, 'string', 'based on the change that set it, by its uid');
+});
+
+test('a push the hub takes in while an older session writes doesn\'t write over it, or give its number away', { skip: !hasMain && 'no main branch' }, async () => {
+  fresh();
+  store.createTodo({ title: 'Hub task' }, 'me');
+  const lock = `${store.DATA_FILE}.lock`;
+  // The older session holds the file's lock a while, as it reads, changes and writes.
+  const old = olderLater(`store.mutate((db) => {
+    const until = Date.now() + 800; while (Date.now() < until);
+    db.todos.push({ ...db.todos[0], id: db.nextId++, title: 'Made by an older session', activity: [] });
+  });`);
+  for (const until = Date.now() + 5000; !fs.existsSync(lock) && Date.now() < until;) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(fs.existsSync(lock), 'the older session holds the lock');
+  const { numbered } = phonePush('From the phone');
+  assert.equal(await old.done, 0);
+  const titles = Object.fromEntries(store.listTodos({ status: 'all' }).todos.map((t) => [t.title, t.id]));
+  assert.equal(titles['Made by an older session'], 2, 'kept, with the number it gave');
+  assert.equal(titles['From the phone'], 3, 'the phone\'s task takes the next one');
+  assert.deepEqual(Object.values(numbered)[0], { task: 3 });
+  const onDisk = JSON.parse(read(store.DATA_FILE)).todos.map((t) => t.title).sort();
+  assert.deepEqual(onDisk, ['From the phone', 'Hub task', 'Made by an older session']);
+});
+
+test('the next occurrence a device\'s completion makes only on the hub is numbered at once, and keeps its number', () => {
+  fresh();
+  const gym = store.createTodo({ title: 'Gym', due: '2026-12-01' }, 'me');
+  // The laptop, offline, marks it done, not knowing it was set to repeat meanwhile.
+  const lap = 'lin-hst0';
+  store.updateTodo(gym.id, { repeat: 'daily' }, 'me');
+  const now = Date.now() + 1000; // after the repeat, in the order
+  const done = { v: LAYOUT, d: lap, s: 1, t: now, c: 0, at: new Date(now).toISOString(), z: 'UTC', k: 'task.set', p: { task: gym.id, fields: { status: 'done' } } };
+  const { numbered } = history.takeIn(lap, 1, [JSON.stringify(done)], [done]);
+  const next = store.listTodos({ status: 'all' }).todos.find((t) => t.title === 'Gym' && t.status === 'todo');
+  assert.deepEqual(numbered[`${lap}:1`], { task: next.id }, 'numbered by the hub with the push');
+  // A task another device made earlier still, taken in later, doesn't move it.
+  const early = { v: LAYOUT, d: 'iph-hst0', s: 1, t: now - 60000, c: 0, at: new Date(now - 60000).toISOString(), z: 'UTC', k: 'task.create', p: { fields: { title: 'Call mom' }, prov: 1 } };
+  history.takeIn('iph-hst0', 1, [JSON.stringify(early)], [early]);
+  assert.equal(store.getTodo(next.id).title, 'Gym');
+  assert.equal(store.getTodo(next.id).status, 'todo');
+});
+
+test('a file put right after the history went on without it is written again, so an older session doesn\'t undo what it lacked', { skip: !hasMain && 'no main branch' }, () => {
+  fresh();
+  store.createTodo({ title: 'Hub task' }, 'me');
+  const good = read(store.DATA_FILE);
+  fs.writeFileSync(store.DATA_FILE, good.replace('{', '{,')); // a stray keystroke
+  assert.equal(history.unread().length, 1);
+  phonePush('From the phone'); // taken in meanwhile, while the file can't be written
+  fs.writeFileSync(store.DATA_FILE, good); // put back as it was
+  assert.deepEqual(store.listTodos({ status: 'all' }).todos.map((t) => t.title), ['Hub task', 'From the phone']);
+  assert.match(read(store.DATA_FILE), /From the phone/, 'written again from the history');
+  older(`store.updateTodo(1, { priority: 'high' }, 'claude')`);
+  assert.deepEqual(store.listTodos({ status: 'all' }).todos.map((t) => t.title), ['Hub task', 'From the phone']);
+  assert.deepEqual(store.deletedTodos(), []);
+  assert.equal(store.getTodo(1).priority, 'high');
+});
+
 test('a file that can\'t be read is kept aside and refused, as before, until it is put right', () => {
   fresh();
   habits.createHabit({ name: 'Floss', schedule: { kind: 'daily', slots: [{ name: 'Morning' }] } }, 'me');
@@ -248,6 +331,24 @@ test('a file that can\'t be read is kept aside and refused, as before, until it 
   fs.rmSync(habits.HABITS_FILE);
   assert.equal(habits.listHabits().habits[0].name, 'Floss');
   assert.ok(fs.existsSync(habits.HABITS_FILE));
+});
+
+test('a log cut by repair and written again to the same length is read again by a reader that held it', async () => {
+  const { Log } = await import('../src/log.js');
+  const dir = path.join(tmp, 'cut-log');
+  fs.mkdirSync(dir, { recursive: true });
+  const ev = (s, t) => ({ v: LAYOUT, d: 'lin-cut1', s, t, c: 0, at: new Date(t).toISOString(), z: 'UTC', k: 'device.name', p: { name: 'x' } });
+  const writer = new Log(dir, 'lin-cut1');
+  writer.readMore();
+  writer.append([ev(1, 1_900_000_000_000), ev(2, 1_900_000_000_001)]);
+  const reader = new Log(dir, 'lin-cut1');
+  assert.equal(reader.readMore().length, 2);
+  writer.cut(1);
+  writer.append([ev(2, 1_800_000_000_001)]); // dated again: the same length
+  assert.equal(reader.readMore(), null, 'it is told to read the log again');
+  const again = new Log(dir, 'lin-cut1');
+  assert.deepEqual(again.readMore().map((e) => e.t), [1_900_000_000_000, 1_800_000_000_001]);
+  assert.equal(fs.statSync(path.join(dir, 'lin-cut1.jsonl')).mode & 0o777, 0o600);
 });
 
 test('checkpoints: reading from one gives what folding every event gives', () => {

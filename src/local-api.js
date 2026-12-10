@@ -169,6 +169,8 @@ export function createLocalApi(service) {
     const revoke = p.match(/^\/devices\/([\w-]+)$/);
     if (revoke && m === 'DELETE') {
       const revoked = service.remote.devices.revoke(revoke[1]);
+      // Live updates open with it are dropped too; the others reconnect and are checked again.
+      if (revoked) service.remote.changed();
       service.changed?.();
       return json(res, revoked ? 200 : 404, revoked ? { revoked: true } : { error: { code: 'not_found', message: 'No such device.' } });
     }

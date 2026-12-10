@@ -182,6 +182,13 @@ export function applyEvent(state, ev, { live = false, numbers = null, extra = {}
     if (name === 'todos' && (db.schema ?? 1) < TODO_SCHEMA) db.schema = TODO_SCHEMA;
   }
   if (provisional && Object.keys(made).length) state.meta.unnumbered[uid] = made;
+  // Something an event made only here, folding, without numbers of its own: a
+  // completion from a device that hadn't seen the task repeat, which makes the
+  // next occurrence. It took the next number at its place in the order, which a
+  // late event sorting before it would change. So the hub numbers it, as it does
+  // provisional things, and the number then holds (docs/SYNC.md §4).
+  // (Not a restore: what it makes, the events it applies again make, numbered as their own.)
+  else if (!live && !given && !provisional && !ev.k.startsWith('import.') && ev.k !== 'task.restore' && Object.keys(made).length) state.meta.unnumbered[uid] = made;
   // Applied after all (a deleted task's edit, when the task is restored).
   delete state.meta.outcomes[uid];
   return { outcome: 'applied', result, touched: ctx.touched };
@@ -216,6 +223,13 @@ export class Folder {
     // A checkpoint taken before the hub numbered something in it is passed over.
     const waiting = Object.keys(checkpoint?.state.meta.unnumbered ?? {});
     if (waiting.some((uid) => this.numbers[uid])) checkpoint = null;
+    // So is one before an event the hub numbered later: kept inert with a deleted
+    // task, say, it isn't listed as waiting, yet a restore applies it again.
+    if (checkpoint) {
+      const before = new Set(this.order.slice(0, checkpoint.pos).map(uidOf));
+      const late = this.order.slice(checkpoint.pos).filter((ev) => ev.k === 'hub.number');
+      if (late.some((ev) => Object.keys(ev.p?.for ?? {}).some((uid) => before.has(uid)))) checkpoint = null;
+    }
     if (!checkpoint) {
       this.snapshots = [];
       this.#refold(0);

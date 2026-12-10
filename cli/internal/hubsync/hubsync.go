@@ -394,6 +394,12 @@ func (c *Client) hello(ctx context.Context) (*helloAnswer, error) {
 		skew := c.Store.Now().UnixMilli() - t.UnixMilli() // ahead is positive
 		c.hub.SkewMs = &skew
 	}
+	// How much of this device's log the hub has, even when it names a problem:
+	// repair dates again only what the hub doesn't have, and a push whose answer
+	// was lost may have reached it.
+	if own, ok := h.Logs[c.Store.Device.ID]; ok {
+		c.hub.Sent = own.N
+	}
 	c.mu.Unlock()
 	if h.Problem != nil {
 		return &h, &Error{Code: h.Problem.Code, Message: h.Problem.Message, Problem: h.Problem}

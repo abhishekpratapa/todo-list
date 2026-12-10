@@ -210,6 +210,10 @@ export function createSyncClient({ dataDir, address = null, token = null, header
     hub.name = body.name ?? hub.name;
     hub.id = body.hub;
     hub.skewMs = now() - Date.parse(body.now); // ahead is positive
+    // How much of this device's log the hub has, even when it names a problem:
+    // repair dates again only what the hub doesn't have, and a push whose answer
+    // was lost may have reached it.
+    if (Number.isInteger(body.logs?.[d.id]?.n)) hub.sent = body.logs[d.id].n;
     if (body.problem) throw new SyncClientError(body.problem.code, body.problem.message, { problem: body.problem, answer: body });
     // Where this device has more of a log than the hub, it checks the hub's hash
     // at the hub's count against its own.

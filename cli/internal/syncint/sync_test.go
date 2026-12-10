@@ -477,6 +477,55 @@ func TestTodosdWithTheHub(t *testing.T) {
 		}
 	})
 
+	t.Run("repair after a push whose answer was lost dates again only what the Mac doesn't have", func(t *testing.T) {
+		if st := syncNow(t, d); st.State != "ok" {
+			t.Fatalf("before: %+v", st)
+		}
+		rel.rule("/api/v1/sync/push", "once") // it reaches the Mac; the answer doesn't come back
+		if _, err := d.client.Create(ctx, map[string]any{"title": "Reached the Mac, answer lost"}); err != nil {
+			t.Fatal(err)
+		}
+		rel.rule("/api/v1/sync/hello", "down") // and then the Mac can't be reached
+		if _, ok := titles(t, hc)["Reached the Mac, answer lost"]; !ok {
+			t.Fatal("the push reached the Mac")
+		}
+		// The clock jumps two days ahead and a change is made. The Mac is back, and
+		// refuses the clock; then the clock is set right, and repair is run.
+		d.store.Now = func() time.Time { return time.Now().Add(48 * time.Hour) }
+		if _, err := d.client.Create(ctx, map[string]any{"title": "Dated ahead after the lost answer"}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1500 * time.Millisecond) // the poke after the change, unanswered
+		rel.rule("/api/v1/sync/hello", "")
+		if st := syncNow(t, d); st.State != "stopped" || st.Problem == nil || st.Problem.Code != "clock_ahead" {
+			t.Fatalf("clock ahead: %+v", st)
+		}
+		d.store.Now = time.Now
+		plan, err := d.client.SyncRepair(ctx, false)
+		if err != nil || len(plan.Plan) != 1 || !strings.HasPrefix(plan.Plan[0], "Date the event not yet sent") {
+			t.Fatalf("plan: %+v %v", plan, err)
+		}
+		id := d.store.Device.ID
+		done, err := d.client.SyncRepair(ctx, true)
+		if err != nil || !done.Done {
+			t.Fatalf("repair: %+v %v", done, err)
+		}
+		if st := syncNow(t, d); st.State != "ok" || d.store.Device.ID != id {
+			t.Fatalf("after repair: %+v (device %s, was %s)", st, d.store.Device.ID, id)
+		}
+		list, err := hc.ListAll(ctx, api.ListOptions{Status: "all"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]int{}
+		for _, task := range list.Tasks {
+			seen[task.Title]++
+		}
+		if seen["Reached the Mac, answer lost"] != 1 || seen["Dated ahead after the lost answer"] != 1 {
+			t.Fatalf("on the Mac, each once: %v", seen)
+		}
+	})
+
 	t.Run("sync off keeps the list and forgets the token", func(t *testing.T) {
 		st, err := d.client.SyncOff(ctx)
 		if err != nil || st.State != "off" {

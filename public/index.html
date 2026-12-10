@@ -60,9 +60,11 @@
     <div class="active-filters" id="active-filters" aria-label="Filters in use" hidden></div>
 
     <section class="board" id="board"></section>
+    <section class="deleted" id="deleted" aria-label="Recently deleted" hidden></section>
 
     <footer class="page-foot" id="page-foot">
       <button class="link-btn quiet" id="aspirations-open" type="button" title="Wishes, and the settings of the road from a wish to a habit. Press A." hidden>Aspirations</button>
+      <button class="link-btn quiet" id="deleted-open" type="button" title="Deleted tasks, to bring one back">Recently deleted</button>
       <button class="link-btn" id="signout" type="button" hidden>Sign out of this device</button>
     </footer>
   </main>
@@ -208,6 +210,8 @@
           <input id="d-sub-new" placeholder="Add a subtask" aria-label="New subtask" autocomplete="off">
         </form>
       </div>
+
+      <section class="copies" id="d-copies" aria-label="Kept from another device" hidden></section>
 
       <div class="section-row">
         <label class="section-label" for="d-notes">Notes</label>

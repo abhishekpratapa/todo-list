@@ -308,6 +308,11 @@ public func ApplyEvent(_ state: Obj, _ ev: Event, _ live: Bool, _ numbers: [Stri
     }
     if provisional, made.Len() > 0 {
         state.Obj("meta").Obj("unnumbered").Set(uid, made)
+    } else if !live, given == nil, !provisional, !ev.K.hasPrefix("import."), ev.K != "task.restore", made.Len() > 0 {
+        // Something an event made only here, folding, without numbers of its own (a
+        // completion from a device that hadn't seen the task repeat): the hub numbers
+        // it, so a late event sorting before it can't change its number (src/fold.js).
+        state.Obj("meta").Obj("unnumbered").Set(uid, made)
     }
     // Applied after all (a deleted task's edit, when the task is restored).
     state.Obj("meta").Obj("outcomes").Delete(uid)
@@ -379,6 +384,17 @@ public final class Folder {
             snapshots = []
             refold(0)
             return
+        }
+        // So is one before an event the hub numbered later: kept inert with a deleted
+        // task, say, it isn't listed as waiting, yet a restore applies it again.
+        let cut = min(pos, Order.count)
+        let before = Set(Order[..<cut].map { $0.UID() })
+        for ev in Order[cut...] where ev.K == "hub.number" {
+            for uid in ev.P.Obj("for")?.Keys() ?? [] where before.contains(uid) {
+                snapshots = []
+                refold(0)
+                return
+            }
         }
         snapshots = [(pos, CloneObj(state))]
         State = state

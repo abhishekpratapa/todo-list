@@ -128,7 +128,7 @@ func cleanDays(value any) ([]any, error) {
 	list, _ := value.([]any)
 	seen := map[string]bool{}
 	for _, d := range list {
-		name := strings.ToLower(cleanText(d))
+		name := jsLower(cleanText(d))
 		i := -1
 		for j, full := range weekFull {
 			if len(name) >= 3 && strings.HasPrefix(full, name) {
@@ -155,7 +155,7 @@ func cleanDays(value any) ([]any, error) {
 
 // pick is one of allowed, lower-cased, without the aliases a task's fields take.
 func pick(field string, value any, allowed []string) (string, error) {
-	v := strings.ToLower(cleanText(value))
+	v := jsLower(cleanText(value))
 	if !containsStr(allowed, v) {
 		return "", &TodoError{fmt.Sprintf(`Invalid %s "%s". Expected one of: %s`, field, jsString(value), strings.Join(allowed, ", "))}
 	}
@@ -186,7 +186,7 @@ var (
 )
 
 func slug(text string) string {
-	return cut(slugEnds.ReplaceAllString(slugBad.ReplaceAllString(strings.ToLower(text), "-"), ""), 24)
+	return cut(slugEnds.ReplaceAllString(slugBad.ReplaceAllString(jsLower(text), "-"), ""), 24)
 }
 
 var slotFields = []string{"id", "name", "remind", "from", "until", "nudge"}
@@ -210,7 +210,7 @@ func cleanSlots(value any) ([]any, error) {
 			return nil, err
 		}
 		name := cut(cleanText(raw.Get("name")), 40)
-		id := strings.ToLower(cleanText(raw.Get("id")))
+		id := jsLower(cleanText(raw.Get("id")))
 		if id == "" {
 			id = slug(name)
 		}
@@ -586,14 +586,14 @@ func pickSlot(habit *Obj, idx *habitIndex, day string, asked any, when int64, zo
 		return nil
 	}
 	if asked != nil {
-		wanted := strings.ToLower(cleanText(asked))
+		wanted := jsLower(cleanText(asked))
 		for _, x := range ids {
 			if x == wanted {
 				return x, nil
 			}
 		}
 		for _, x := range ids {
-			if s := slotNamed(x); s != nil && strings.ToLower(s.Str("name")) == wanted {
+			if s := slotNamed(x); s != nil && jsLower(s.Str("name")) == wanted {
 				return x, nil
 			}
 		}

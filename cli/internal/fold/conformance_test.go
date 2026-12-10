@@ -185,17 +185,26 @@ func deliveries(c confCase, r *rand.Rand) map[string]*Obj {
 	{
 		sorted := fresh(events)
 		sort.SliceStable(sorted, func(i, j int) bool { return Compare(sorted[i], sorted[j]) < 0 })
-		pos := len(sorted) / 2
-		pre := NewFolder()
-		pre.Load(sorted[:pos])
-		// Written out and read back, as a checkpoint on disk is.
-		back, err := Decode(Marshal(pre.State))
-		if err != nil {
-			panic(err)
+		// At every point of a small history, as the Node runner does; half way otherwise.
+		points := []int{len(sorted) / 2}
+		if len(sorted) <= 30 {
+			points = nil
+			for i := 1; i <= len(sorted); i++ {
+				points = append(points, i)
+			}
 		}
-		f := NewFolder()
-		f.LoadFrom(sorted, pos, back.(*Obj))
-		out["from a checkpoint half way"] = f.State
+		for _, pos := range points {
+			pre := NewFolder()
+			pre.Load(fresh(sorted)[:pos])
+			// Written out and read back, as a checkpoint on disk is.
+			back, err := Decode(Marshal(pre.State))
+			if err != nil {
+				panic(err)
+			}
+			f := NewFolder()
+			f.LoadFrom(fresh(sorted), pos, back.(*Obj))
+			out[fmt.Sprintf("from a checkpoint at %d", pos)] = f.State
+		}
 	}
 	if r != nil {
 		f := NewFolder()

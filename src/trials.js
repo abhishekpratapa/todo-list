@@ -346,15 +346,20 @@ function circularMean(points) {
     y += Math.sin(a);
   }
   const r = Math.hypot(x, y) / points.length;
-  return { mean: wrap(Math.round((Math.atan2(y, x) * DAY_MINUTES) / (2 * Math.PI))), r };
+  return { mean: wrap(Math.round(snap((Math.atan2(y, x) * DAY_MINUTES) / (2 * Math.PI)))), r };
 }
+
+// To a millionth of a minute, before rounding to a minute: sin, cos and atan2
+// differ in their last bits between JavaScript, Go and Swift, which at half a
+// minute would round two ways.
+const snap = (m) => Math.round(m * 1e6) / 1e6;
 
 // The spread of times of day in minutes: the circular standard deviation.
 export function spread(points) {
   if (points.length < 2) return points.length ? 0 : null;
   const { r } = circularMean(points);
   if (r <= 1e-9) return null;
-  return Math.round((Math.sqrt(-2 * Math.log(Math.min(1, r))) * DAY_MINUTES) / (2 * Math.PI));
+  return Math.round(snap((Math.sqrt(-2 * Math.log(Math.min(1, r))) * DAY_MINUTES) / (2 * Math.PI)));
 }
 
 // Groups times of day (minutes from the day start, so the circle is the day)

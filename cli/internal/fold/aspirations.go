@@ -63,7 +63,7 @@ func cleanPlanSchedule(input any) (*Obj, error) {
 	if raw == nil {
 		return nil, &TodoError{`"schedule" must be "daily", { "kind": "days", "days": ["mon", "wed"] } or { "kind": "weekly", "target": 4 }.`}
 	}
-	kind := strings.ToLower(squash(raw.Get("kind")))
+	kind := jsLower(squash(raw.Get("kind")))
 	switch kind {
 	case "daily":
 		if err := onlyKeys("schedule", raw, []string{"kind"}); err != nil {
@@ -119,7 +119,7 @@ func cleanBar(input any, base *Obj) (*Obj, error) {
 		set("minAttempts", v, e)
 	}
 	if err == nil && in.Has("anchor") {
-		a := strings.ToLower(squash(in.Get("anchor")))
+		a := jsLower(squash(in.Get("anchor")))
 		if !containsStr(Anchors, a) {
 			return nil, &TodoError{fmt.Sprintf(`Invalid anchor "%s". Expected one of: %s`, jsString(in.Get("anchor")), strings.Join(Anchors, ", "))}
 		}
@@ -151,7 +151,7 @@ func orObj(o *Obj) *Obj {
 }
 
 func cleanName(field string, value any, most int) (string, error) {
-	name := strings.TrimPrefix(strings.ToLower(squash(value)), "#")
+	name := strings.TrimPrefix(jsLower(squash(value)), "#")
 	if name == "" {
 		return "", &TodoError{fmt.Sprintf("A %s needs a name.", field)}
 	}
@@ -643,7 +643,7 @@ func (r Reader) ListAspirations(stage any, faded any) (*Obj, error) {
 	default:
 		for _, x := range listOf(stage) {
 			for _, part := range strings.Split(jsString(x), ",") {
-				if w := strings.ToLower(squash(part)); w != "" {
+				if w := jsLower(squash(part)); w != "" {
 					wanted = append(wanted, w)
 				}
 			}
@@ -803,7 +803,7 @@ func previewLine(asp *Obj, days int, saidToday bool, need int) string {
 var endPunct = regexp.MustCompile(`[.!?]+$`)
 
 func sameWords(a, b any) bool {
-	return endPunct.ReplaceAllString(strings.ToLower(squash(a)), "") == endPunct.ReplaceAllString(strings.ToLower(squash(b)), "")
+	return endPunct.ReplaceAllString(jsLower(squash(a)), "") == endPunct.ReplaceAllString(jsLower(squash(b)), "")
 }
 
 func addPhrasing(asp *Obj, text any) bool {
@@ -1610,7 +1610,7 @@ func AttemptInput(input any) (*Obj, error) {
 	if err := onlyKeys("attempt", in, attemptFields); err != nil {
 		return nil, err
 	}
-	if !containsStr(Outcomes, strings.ToLower(squash(in.Get("outcome")))) {
+	if !containsStr(Outcomes, jsLower(squash(in.Get("outcome")))) {
 		return nil, badOutcome(in)
 	}
 	return in, nil
@@ -1649,7 +1649,7 @@ func logInto(db, asp, p *Obj, by, via, key string, live bool, s scope) (any, err
 		if err := onlyKeys("attempt", in, attemptFields); err != nil {
 			return nil, err
 		}
-		outcome := strings.ToLower(squash(in.Get("outcome")))
+		outcome := jsLower(squash(in.Get("outcome")))
 		if !containsStr(Outcomes, outcome) {
 			return nil, badOutcome(in)
 		}

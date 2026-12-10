@@ -1,0 +1,141 @@
+{
+ "about": "Two successes at 18:10 and 18:25: their circular mean is exactly 18:17.5, so the window centre depends on the last bit of sin/cos/atan2 (review repro).",
+ "now": "2026-12-06T12:00:00.000Z",
+ "zone": "Europe/London",
+ "expect": {},
+ "queries": [
+  {
+   "read": "aspiration",
+   "id": 1,
+   "expect": {
+    "rounds": [
+     {
+      "times": {
+       "windows": [
+        {
+         "centre": "18:20",
+         "from": "17:50",
+         "until": "18:50"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "logs": {
+  "mac-hub1": [
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 1,
+    "t": 1796126400000,
+    "c": 0,
+    "at": "2026-12-01T12:00:00.000Z",
+    "z": "Europe/London",
+    "k": "device.name",
+    "p": {
+     "name": "Mac",
+     "role": "hub"
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 2,
+    "t": 1796140800000,
+    "c": 0,
+    "at": "2026-12-01T16:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "run more",
+     "at": "2026-12-01T16:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "asp": 1,
+      "aev": 1
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 3,
+    "t": 1796227200000,
+    "c": 0,
+    "at": "2026-12-02T16:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "run more",
+     "at": "2026-12-02T16:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "aev": 2
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 4,
+    "t": 1796313600000,
+    "c": 0,
+    "at": "2026-12-03T16:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "run more",
+     "at": "2026-12-03T16:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "aev": 3
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 5,
+    "t": 1796407800000,
+    "c": 0,
+    "at": "2026-12-04T18:10:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.attempt",
+    "p": {
+     "aspiration": 1,
+     "outcome": "done",
+     "day": "2026-12-04",
+     "at": "2026-12-04T18:10:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "aev": 5
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 6,
+    "t": 1796495100000,
+    "c": 0,
+    "at": "2026-12-05T18:25:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.attempt",
+    "p": {
+     "aspiration": 1,
+     "outcome": "done",
+     "day": "2026-12-05",
+     "at": "2026-12-05T18:25:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "aev": 6
+     }
+    }
+   }
+  ]
+ },
+ "hash": "f5adeabe09954417554777de523721277a597d69edfd86bc7df87c3aeb1f2649"
+}

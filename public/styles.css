@@ -505,3 +505,17 @@ main { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
 @media (max-width: 420px) {
   .live { display: none; }
 }
+
+/* Conflict copies in a task's panel, and Recently deleted (sync-views.js). */
+.chip.copies { background: var(--warn-soft); color: var(--warn); }
+.copies[hidden], .deleted[hidden] { display: none; }
+.copies { border: 1px solid var(--warn-soft); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.copies-head { font-size: 13px; color: var(--muted); }
+.copies-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.copy-value { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--warn-soft); border-radius: 6px; padding: 6px 8px; }
+.copy-meta { font-size: 12.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.deleted { margin-top: 20px; }
+.deleted-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.deleted-list li { display: flex; align-items: baseline; gap: 8px; }
+.deleted-id, .deleted-meta { color: var(--faint); font-size: 12.5px; }
+.deleted-title { flex: 1; overflow-wrap: anywhere; }

@@ -1,0 +1,199 @@
+{
+  "hash": "e82eebca1c2733ab0f33a50d547ee1f4a582b02e4b81249ea19a73ae33f87d19",
+  "about": "The laptop, offline, completes Gym, not knowing the Mac made it repeat. Only on the Mac does that make the next occurrence, so the Mac numbers it at once, #3. A task the phone made earlier still, taken in later, gets #5: the next Gym stays #3 and never moves.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Gym",
+        "status": "done"
+      },
+      {
+        "id": 5,
+        "title": "Call mom",
+        "status": "todo"
+      },
+      {
+        "id": 3,
+        "title": "Gym",
+        "status": "todo"
+      },
+      {
+        "id": 4,
+        "title": "Milk",
+        "status": "todo"
+      }
+    ],
+    "state": {
+      "meta.unnumbered": {},
+      "todos.nextId": 6
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 1,
+        "t": 1796126400000,
+        "c": 0,
+        "at": "2026-12-01T12:00:00.000Z",
+        "z": "UTC",
+        "k": "device.name",
+        "p": {
+          "name": "Mac",
+          "role": "hub"
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 2,
+        "t": 1796127000000,
+        "c": 0,
+        "at": "2026-12-01T12:10:00.000Z",
+        "z": "UTC",
+        "k": "task.create",
+        "p": {
+          "fields": {
+            "title": "Gym",
+            "due": "2026-12-01"
+          },
+          "num": {
+            "task": 1
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 3,
+        "t": 1796127600000,
+        "c": 0,
+        "at": "2026-12-01T12:20:00.000Z",
+        "z": "UTC",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "repeat": "daily"
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 4,
+        "t": 1796130060000,
+        "c": 0,
+        "at": "2026-12-01T13:01:00.000Z",
+        "z": "UTC",
+        "k": "hub.number",
+        "p": {
+          "for": {
+            "lin-lap1:2": {
+              "task": 3
+            }
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 5,
+        "t": 1796130600000,
+        "c": 0,
+        "at": "2026-12-01T13:10:00.000Z",
+        "z": "UTC",
+        "k": "task.create",
+        "p": {
+          "fields": {
+            "title": "Milk"
+          },
+          "num": {
+            "task": 4
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 6,
+        "t": 1796131800000,
+        "c": 0,
+        "at": "2026-12-01T13:30:00.000Z",
+        "z": "UTC",
+        "k": "hub.number",
+        "p": {
+          "for": {
+            "iph-pho1:2": {
+              "task": 5
+            }
+          }
+        }
+      }
+    ],
+    "lin-lap1": [
+      {
+        "v": 1,
+        "d": "lin-lap1",
+        "s": 1,
+        "t": 1796126460000,
+        "c": 0,
+        "at": "2026-12-01T12:01:00.000Z",
+        "z": "UTC",
+        "k": "device.name",
+        "p": {
+          "name": "laptop"
+        }
+      },
+      {
+        "v": 1,
+        "d": "lin-lap1",
+        "s": 2,
+        "t": 1796130000000,
+        "c": 0,
+        "at": "2026-12-01T13:00:00.000Z",
+        "z": "UTC",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "status": "done"
+          }
+        }
+      }
+    ],
+    "iph-pho1": [
+      {
+        "v": 1,
+        "d": "iph-pho1",
+        "s": 1,
+        "t": 1796126460000,
+        "c": 0,
+        "at": "2026-12-01T12:01:00.000Z",
+        "z": "UTC",
+        "k": "device.name",
+        "p": {
+          "name": "iPhone"
+        }
+      },
+      {
+        "v": 1,
+        "d": "iph-pho1",
+        "s": 2,
+        "t": 1796128800000,
+        "c": 0,
+        "at": "2026-12-01T12:40:00.000Z",
+        "z": "UTC",
+        "k": "task.create",
+        "p": {
+          "fields": {
+            "title": "Call mom"
+          },
+          "prov": 1
+        }
+      }
+    ]
+  }
+}

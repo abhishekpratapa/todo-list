@@ -1,0 +1,148 @@
+{
+  "hash": "7cd9b528c8f0c1c136edcf95128c2c40b9fc47d6c8b4f92c50565d608f516bdc",
+  "about": "Both devices see the same copy of a title. Apart, the Mac keeps the copy (\"Paint the fence\"); later the phone, not knowing, keeps the current title (\"Paint fence white\"). The later settle wins, and the Mac's choice is kept as a copy, so nothing is lost.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Paint fence white"
+      }
+    ],
+    "state": {
+      "meta.conflicts": {
+        "1": [
+          {
+            "id": 1,
+            "field": "title",
+            "value": "Paint the fence",
+            "by": "me",
+            "device": "mac-hub1",
+            "at": "2026-12-01T12:40:00.000Z",
+            "uid": "mac-hub1:4"
+          }
+        ]
+      }
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 1,
+        "t": 1796126400000,
+        "c": 0,
+        "at": "2026-12-01T12:00:00.000Z",
+        "z": "Europe/London",
+        "k": "device.name",
+        "p": {
+          "name": "Mac",
+          "role": "hub"
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 2,
+        "t": 1796127000000,
+        "c": 0,
+        "at": "2026-12-01T12:10:00.000Z",
+        "z": "Europe/London",
+        "k": "task.create",
+        "p": {
+          "fields": {
+            "title": "Paint fence"
+          },
+          "num": {
+            "task": 1
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 3,
+        "t": 1796127600000,
+        "c": 0,
+        "at": "2026-12-01T12:20:00.000Z",
+        "z": "Europe/London",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "title": "Paint the fence"
+          },
+          "base": {
+            "title": "mac-hub1:2"
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 4,
+        "t": 1796128800000,
+        "c": 0,
+        "at": "2026-12-01T12:40:00.000Z",
+        "z": "Europe/London",
+        "k": "task.settle",
+        "p": {
+          "task": 1,
+          "keep": 1,
+          "field": "title",
+          "value": "Paint the fence"
+        }
+      }
+    ],
+    "iph-thr3": [
+      {
+        "v": 1,
+        "d": "iph-thr3",
+        "s": 1,
+        "t": 1796126400000,
+        "c": 0,
+        "at": "2026-12-01T12:00:00.000Z",
+        "z": "Europe/London",
+        "k": "device.name",
+        "p": {
+          "name": "iPhone"
+        }
+      },
+      {
+        "v": 1,
+        "d": "iph-thr3",
+        "s": 2,
+        "t": 1796128200000,
+        "c": 0,
+        "at": "2026-12-01T12:30:00.000Z",
+        "z": "Europe/London",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "title": "Paint fence white"
+          },
+          "base": {
+            "title": "mac-hub1:2"
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "iph-thr3",
+        "s": 3,
+        "t": 1796129400000,
+        "c": 0,
+        "at": "2026-12-01T12:50:00.000Z",
+        "z": "Europe/London",
+        "k": "task.settle",
+        "p": {
+          "task": 1,
+          "field": "title",
+          "keep": "current",
+          "value": "Paint fence white"
+        }
+      }
+    ]
+  }
+}

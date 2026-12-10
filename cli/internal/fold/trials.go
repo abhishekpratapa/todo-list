@@ -36,7 +36,7 @@ func capital(s string) string {
 	if len(r) == 0 || r[0] > 0xFFFF {
 		return s
 	}
-	return strings.ToUpper(string(r[0])) + string(r[1:])
+	return jsUpper(string(r[0])) + string(r[1:])
 }
 
 func pluralWord(n int, word, many string) string {
@@ -128,7 +128,7 @@ func (s *wordSet) add(w string) {
 
 // wordsOf is the words of a wish that say what it is, stemmed.
 func wordsOf(text string) *wordSet {
-	plain := nonWord.ReplaceAllString(apostrophes.ReplaceAllString(strings.ToLower(text), ""), " ")
+	plain := nonWord.ReplaceAllString(apostrophes.ReplaceAllString(jsLower(text), ""), " ")
 	s := &wordSet{has: map[string]bool{}}
 	for _, w := range strings.Split(plain, " ") {
 		if w != "" && !filler[w] {
@@ -492,7 +492,7 @@ func (f finding) obj() *Obj {
 // localeCompare orders text as String.prototype.localeCompare does for the
 // names this sees: letters before case, then lower case first.
 func localeCompare(a, b string) int {
-	la, lb := strings.ToLower(a), strings.ToLower(b)
+	la, lb := jsLower(a), jsLower(b)
 	if la != lb {
 		if la < lb {
 			return -1
@@ -641,7 +641,7 @@ func conditionalRates(round *Obj, rows []row) []finding {
 // ---------- where and when it worked ----------
 
 func samePlace(a, b string) bool {
-	return a != "" && b != "" && strings.ToLower(a) == strings.ToLower(b)
+	return a != "" && b != "" && jsLower(a) == jsLower(b)
 }
 
 // placeNames is place names as first written, one per place whatever the capitals.
@@ -650,8 +650,8 @@ func placeNames(attempts []*Obj) []string {
 	var out []string
 	for _, a := range attempts {
 		p := a.Str("place")
-		if p != "" && !seen[strings.ToLower(p)] {
-			seen[strings.ToLower(p)] = true
+		if p != "" && !seen[jsLower(p)] {
+			seen[jsLower(p)] = true
 			out = append(out, p)
 		}
 	}
@@ -746,9 +746,14 @@ func circularMean(points []float64) (mean, r float64) {
 		y += math.Sin(a)
 	}
 	r = hypot(x, y) / float64(len(points))
-	mean = float64(wrapMinutes(int(jsRound((math.Atan2(y, x) * dayMinutes) / (2 * math.Pi)))))
+	mean = float64(wrapMinutes(int(jsRound(snapMinute((math.Atan2(y, x) * dayMinutes) / (2 * math.Pi))))))
 	return mean, r
 }
+
+// snapMinute: to a millionth of a minute, before rounding to a minute. Sin, cos
+// and atan2 differ in their last bits between JavaScript, Go and Swift, which at
+// half a minute would round two ways (src/trials.js, snap).
+func snapMinute(m float64) float64 { return jsRound(m*1e6) / 1e6 }
 
 // spread is the circular standard deviation of times of day, in minutes.
 func spread(points []float64) any {
@@ -762,7 +767,7 @@ func spread(points []float64) any {
 	if r <= 1e-9 {
 		return nil
 	}
-	return jsRound((math.Sqrt(-2*math.Log(math.Min(1, r))) * dayMinutes) / (2 * math.Pi))
+	return jsRound(snapMinute((math.Sqrt(-2*math.Log(math.Min(1, r))) * dayMinutes) / (2 * math.Pi)))
 }
 
 type window struct {

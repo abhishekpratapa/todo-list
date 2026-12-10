@@ -318,6 +318,29 @@ struct HubSyncTests {
         #expect(try await sync.repair(yes: false).plan == ["Nothing to repair."])
     }
 
+    @Test("repair after a push whose answer was lost dates again only what the Mac doesn't have")
+    func repairAfterLostAnswer() async throws {
+        defer { cleanUp() }
+        let hub = FakeHub()
+        let (sync, store) = try client(hub)
+        hub.breakNextPush = true // it reaches the Mac; the answer doesn't come back
+        _ = await sync.sync()
+        let reached = hub.pushed.count
+        #expect(reached > 0)
+        store.Now = { GoNow().Add(2 * 24 * Hour) }
+        _ = try store.Commit("device.name", Obj("name", "Dated ahead"), Opts())
+        store.Now = GoNow
+        hub.problem = ["code": "clock_ahead", "message": "x", "skewMs": 2 * 86_400_000]
+        let plan = try await sync.repair(yes: false)
+        #expect(plan.plan == ["Date the event not yet sent as of now, keeping its place in order."])
+        hub.problem = nil
+        let done = try await sync.repair(yes: true)
+        #expect(done.done && done.status?.state == .ok)
+        #expect(hub.pushed.count == reached + 1)
+        // What the Mac had is untouched: the same lines on both sides.
+        #expect(FakeHub.chain(Array(hub.pushed.prefix(reached))) == store.Do { store.Own().HashAt(reached) })
+    }
+
     @Test func statusAsJSON() throws {
         var s = HubSync.Status(state: .offline, device: "iph-abcd", hub: "https://m", toSend: 2, line: "⇅ Mac unreachable · 2 to send")
         s.problem = HubSync.Problem(code: "x")

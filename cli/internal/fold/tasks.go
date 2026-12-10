@@ -1247,6 +1247,16 @@ func applySettle(state *Obj, p *Obj, c *Ctx) (any, error) {
 	copies := meta.Obj("conflicts").Arr(key)
 	left := copies
 	keep := p.Get("keep")
+	field := "" // the field it settles, when it keeps a value
+	without := func(f string) []any {
+		var out []any
+		for _, x := range copies {
+			if x.(*Obj).Str("field") != f {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
 	switch {
 	case p.Has("keep") && keep != "current":
 		want, _ := numberOf(keep)
@@ -1257,17 +1267,18 @@ func applySettle(state *Obj, p *Obj, c *Ctx) (any, error) {
 				break
 			}
 		}
-		if copy == nil {
+		// Folding, a copy another device's settle already took is no reason to
+		// refuse: the value this settle chose is in it (below).
+		if copy == nil && (c.Live || !p.Has("value")) {
 			return nil, &NotFoundError{fmt.Sprintf("#%d has no conflict copy %s.", todo.Int("id"), jsString(keep))}
 		}
-		field := copy.Str("field")
-		left = nil
-		for _, x := range copies {
-			if x.(*Obj).Str("field") != field {
-				left = append(left, x)
-			}
+		if copy != nil {
+			field = copy.Str("field")
+		} else {
+			field = p.Str("field")
 		}
-		if !Same(todo.Get(field), copy.Get("value")) {
+		left = without(field)
+		if copy != nil && !Same(todo.Get(field), copy.Get("value")) {
 			from := "another device"
 			if d := copy.Str("device"); d != "" {
 				from = deviceName(state, d)
@@ -1279,16 +1290,11 @@ func applySettle(state *Obj, p *Obj, c *Ctx) (any, error) {
 			todo.Set("updatedAt", c.At)
 		}
 	case keep == "current":
-		field := p.Str("field")
+		field = p.Str("field")
 		if field == "" {
 			return nil, &TodoError{`Say which field's copies to settle: "title" or "notes".`}
 		}
-		left = nil
-		for _, x := range copies {
-			if x.(*Obj).Str("field") != field {
-				left = append(left, x)
-			}
-		}
+		left = without(field)
 	}
 	if p.Has("drop") {
 		drop := ints(p.Get("drop"))
@@ -1308,7 +1314,22 @@ func applySettle(state *Obj, p *Obj, c *Ctx) (any, error) {
 	} else {
 		meta.Obj("conflicts").Delete(key)
 	}
-	return copiesOrEmpty(left), nil
+	if field != "" && c.Live {
+		// What it settled on, so that the later of two settles wins (docs/SYNC.md §6).
+		p.Set("field", field)
+		p.Set("value", Clone(todo.Get(field)))
+	} else if field != "" && p.Has("value") && !Same(todo.Get(field), p.Get("value")) {
+		// The field changed meanwhile on another device, earlier in the order (it
+		// settled the same copies differently, or edited the field): this settle is
+		// the later change and wins, and the value it replaces is kept as a copy.
+		keepCopy(state, todo, field, c.UID, c)
+		push(todo, "activity", entry(c.At, c.By, "event", fmt.Sprintf("%s (settled on %s)", describeChange(field, todo.Get(field), p.Get("value"), c.Zone), deviceName(state, c.Device)), c.Via, c.Key))
+		todo.Set(field, Clone(p.Get("value")))
+		noteSetter(meta, todo.Int("id"), field, c)
+		todo.Set("rev", float64(todo.Int("rev")+1))
+		todo.Set("updatedAt", c.At)
+	}
+	return copiesOrEmpty(meta.Obj("conflicts").Arr(key)), nil
 }
 
 func copiesOrEmpty(list []any) []any {

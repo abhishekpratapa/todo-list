@@ -1,0 +1,109 @@
+{
+  "hash": "7e33b0b3fd84067250ef4868955a4cb566ce7308bf7ad63f65c33763c78d9a6e",
+  "about": "The laptop, offline, completes Gym, not knowing the Mac made it repeat. Folded on the Mac, that completion makes the next occurrence, which no device numbered: it waits for the Mac to number it, as a provisional task does, so that its number can't move later.",
+  "expect": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Gym",
+        "status": "done"
+      },
+      {
+        "id": 2,
+        "title": "Gym",
+        "status": "todo"
+      }
+    ],
+    "state": {
+      "meta.unnumbered": {
+        "lin-lap1:2": {
+          "task": 1
+        }
+      }
+    }
+  },
+  "logs": {
+    "mac-hub1": [
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 1,
+        "t": 1796126400000,
+        "c": 0,
+        "at": "2026-12-01T12:00:00.000Z",
+        "z": "UTC",
+        "k": "device.name",
+        "p": {
+          "name": "Mac",
+          "role": "hub"
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 2,
+        "t": 1796127000000,
+        "c": 0,
+        "at": "2026-12-01T12:10:00.000Z",
+        "z": "UTC",
+        "k": "task.create",
+        "p": {
+          "fields": {
+            "title": "Gym",
+            "due": "2026-12-01"
+          },
+          "num": {
+            "task": 1
+          }
+        }
+      },
+      {
+        "v": 1,
+        "d": "mac-hub1",
+        "s": 3,
+        "t": 1796127600000,
+        "c": 0,
+        "at": "2026-12-01T12:20:00.000Z",
+        "z": "UTC",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "repeat": "daily"
+          }
+        }
+      }
+    ],
+    "lin-lap1": [
+      {
+        "v": 1,
+        "d": "lin-lap1",
+        "s": 1,
+        "t": 1796126460000,
+        "c": 0,
+        "at": "2026-12-01T12:01:00.000Z",
+        "z": "UTC",
+        "k": "device.name",
+        "p": {
+          "name": "laptop"
+        }
+      },
+      {
+        "v": 1,
+        "d": "lin-lap1",
+        "s": 2,
+        "t": 1796130000000,
+        "c": 0,
+        "at": "2026-12-01T13:00:00.000Z",
+        "z": "UTC",
+        "k": "task.set",
+        "p": {
+          "task": 1,
+          "fields": {
+            "status": "done"
+          }
+        }
+      }
+    ]
+  }
+}

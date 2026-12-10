@@ -12,9 +12,10 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
-import { boot, store, tmp } from './support/helpers.js';
+import { OWNER, PHONE_IP, TAILNET, boot, store, tmp } from './support/helpers.js';
 import { DiskDevice, createRelay, hashOf } from './support/sync.js';
 
 const history = await import('../src/history.js');
@@ -283,6 +284,20 @@ test('a token speaks for one device; a revoked one is refused at once; layouts m
   const line = statusLine({ state: 'stopped', role: 'device', problem: { message: 'the Mac has a newer Todos', action: 'update Todos on this laptop' } });
   assert.equal(line, '⇅ stopped: the Mac has a newer Todos: update Todos on this laptop');
 
+  // A device token may ask for another (repair does); that one goes when it does.
+  const child = (await viaTailnet('POST', '/api/v1/sync/devices', token, { name: 'made by one' })).body.token;
+  assert.match(child, /^tdv1_/);
+  // Live updates open with the token, to see that revoking ends them.
+  const stream = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: s.port, path: '/api/v1/events', agent: false, setHost: false, headers: {
+      host: TAILNET, 'x-forwarded-host': TAILNET, 'x-forwarded-proto': 'https', 'x-forwarded-for': PHONE_IP, 'tailscale-user-login': OWNER, authorization: `Bearer ${token}`,
+    } }, resolve);
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(stream.statusCode, 200);
+  const ended = new Promise((resolve) => { stream.on('end', resolve); stream.on('close', resolve); stream.resume(); });
+
   // Revoked through the app's own route on the socket: the next request is refused.
   const listed = (await s.sock('GET', '/api/v1/local/devices')).body.devices;
   const entry = listed.find((d) => d.device === 'one-a1a1');
@@ -292,6 +307,10 @@ test('a token speaks for one device; a revoked one is refused at once; layouts m
   assert.equal(after.state, 'stopped');
   assert.equal(after.problem.code, 'token_refused');
   assert.equal((await viaTailnet('GET', '/api/v1/tasks', token)).status, 401);
+  assert.equal((await viaTailnet('GET', '/api/v1/tasks', child)).status, 401, 'the token it made is revoked with it');
+  // And its live updates were ended.
+  assert.equal(await Promise.race([ended.then(() => 'ended'), new Promise((r) => setTimeout(() => r('still open'), 5000))]), 'ended');
+  stream.destroy();
   // And the app can make one, shown once.
   const made = await s.sock('POST', '/api/v1/local/devices', { body: {} });
   assert.equal(made.status, 201);
@@ -449,6 +468,31 @@ test('a clock a day ahead: refused until set right; what it wrote meanwhile is r
   const named = await fewMinutes.sync();
   assert.equal(named.state, 'ok');
   assert.match(named.line, /this laptop's clock is 5m slow$/);
+});
+
+test('repair after a push whose answer was lost dates again only what the Mac doesn\'t have', async () => {
+  const dev = DiskDevice.create('lost', 'lst-g7g7');
+  dev.make('device.name', { name: 'laptop' });
+  let skew = 0;
+  const token = await newToken();
+  const sync = client(dev, token, { now: () => Date.now() + skew });
+  assert.equal((await sync.sync()).state, 'ok');
+  dev.make('task.create', { fields: { title: 'Reached the Mac' } });
+  relay.rule('/api/v1/sync/push', 'once'); // it reaches the Mac; the answer doesn't come back
+  assert.notEqual((await sync.sync()).state, 'ok');
+  assert.equal(history.logs()['lst-g7g7'].n, 2, 'the Mac has it');
+  // The clock jumps ahead; a change is made; sync stops. The clock is set right, and repair runs.
+  skew = 2 * 86_400_000;
+  dev.make('task.create', { fields: { title: 'Dated ahead after the lost answer' } }, { now: Date.now() + skew });
+  assert.equal((await sync.sync()).problem.code, 'clock_ahead');
+  skew = 0;
+  const plan = await sync.repair();
+  assert.match(plan.plan[0], /Date the event not yet sent/, 'one event, not the one the Mac has');
+  const done = await sync.repair({ yes: true });
+  assert.equal(done.status.state, 'ok', JSON.stringify(done.status));
+  assert.equal(dev.id, 'lst-g7g7', 'still the same device');
+  assert.deepEqual(titles().filter((t) => /^Reached the Mac$|^Dated ahead after/.test(t)), ['Dated ahead after the lost answer', 'Reached the Mac']);
+  assert.equal(dev.hash(), hubHash());
 });
 
 test('waits 30 s after a failure, twice as long each time, up to 30 minutes', () => {

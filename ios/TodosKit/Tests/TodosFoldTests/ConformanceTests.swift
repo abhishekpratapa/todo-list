@@ -131,14 +131,17 @@ func deliveries(_ c: ConfCase, _ seed: UInt64) -> [(String, Obj)] {
     do {
         var sorted = fresh(events)
         SliceStable(&sorted) { Compare($0, $1) < 0 }
-        let pos = sorted.count / 2
-        let pre = Folder()
-        pre.Load(Array(sorted[..<pos]))
-        // Written out and read back, as a checkpoint on disk is.
-        let back = try! Decode(Marshal(pre.State)) as! Obj
-        let f = Folder()
-        f.LoadFrom(sorted, pos, back)
-        out.append(("from a checkpoint half way", f.State))
+        // At every point of a small history, as the Node runner does; half way otherwise.
+        let points = sorted.count <= 30 ? Array(1...max(1, sorted.count)) : [sorted.count / 2]
+        for pos in points where pos <= sorted.count {
+            let pre = Folder()
+            pre.Load(Array(fresh(sorted)[..<pos]))
+            // Written out and read back, as a checkpoint on disk is.
+            let back = try! Decode(Marshal(pre.State)) as! Obj
+            let f = Folder()
+            f.LoadFrom(fresh(sorted), pos, back)
+            out.append(("from a checkpoint at \(pos)", f.State))
+        }
     }
     do {
         var r = Seeded(state: seed)

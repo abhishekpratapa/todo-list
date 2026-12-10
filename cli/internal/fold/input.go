@@ -90,7 +90,7 @@ func ParseDue(value any, what string, c Clock) (any, error) {
 	if value == nil {
 		return nil, nil
 	}
-	v := strings.ToLower(strings.TrimSpace(jsString(value)))
+	v := jsLower(strings.TrimSpace(jsString(value)))
 	switch v {
 	case "", "none", "null":
 		return nil, nil
@@ -149,7 +149,7 @@ func ParseRemind(value any, c Clock) (any, error) {
 		return nil, nil
 	}
 	raw := strings.TrimSpace(jsString(value))
-	v := strings.ToLower(raw)
+	v := jsLower(raw)
 	if v == "" || v == "none" || v == "null" {
 		return nil, nil
 	}
@@ -234,7 +234,7 @@ var separators = regexp.MustCompile(`[\s-]+`)
 
 // OneOf reads one of allowed, with the app's aliases ("med", "doing").
 func OneOf(field string, value any, allowed []string) (string, error) {
-	v := separators.ReplaceAllString(strings.ToLower(strings.TrimSpace(jsString(value))), "_")
+	v := separators.ReplaceAllString(jsLower(strings.TrimSpace(jsString(value))), "_")
 	if containsStr(allowed, v) {
 		return v, nil
 	}
@@ -280,7 +280,7 @@ func cleanTags(v any) []any {
 		if strings.HasPrefix(t, "#") || strings.HasPrefix(t, "@") {
 			t = t[1:]
 		}
-		t = strings.ToLower(t)
+		t = jsLower(t)
 		if t != "" && !seen[t] {
 			seen[t] = true
 			out = append(out, t)
@@ -290,7 +290,7 @@ func cleanTags(v any) []any {
 }
 
 func cleanRepeat(v any) (any, error) {
-	s := strings.ToLower(cleanText(v))
+	s := jsLower(cleanText(v))
 	if s == "" || s == "none" || s == "never" || s == "null" {
 		return nil, nil
 	}

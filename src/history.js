@@ -388,8 +388,12 @@ function setAside(kept, why) {
 export function holding(fn) {
   ready();
   return locked(() => {
+    // What an older session wrote is taken in first, under its locks, so that
+    // writing the files afterwards can't write over it.
+    const caught = catchUp();
+    checkFiles();
     const result = fn();
-    writeFiles(catchUp());
+    writeFiles(new Set([...caught, ...catchUp()]));
     return result;
   });
 }
@@ -438,6 +442,9 @@ export function takeIn(device, from, lines, events) {
   if (device === h.device.id || device === filesDevice()) throw new SyncRefusal('not_yours', `${device} is the hub's own log.`);
   return locked(() => {
     catchUp();
+    // An older session may have written a file while this waited for its lock:
+    // taken in now, before the files are written from the fold.
+    checkFiles();
     if (!h.logs.has(device)) h.logs.set(device, new Log(LOGS_DIR, device));
     const log = h.logs.get(device);
     if (from > log.count + 1) throw new SyncRefusal('gap', `The Mac has ${log.count} of ${device}'s events, and these start at ${from}.`, { n: log.count });
@@ -482,7 +489,8 @@ export function backup(label) {
     const time = new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
     let dir = path.join(BACKUPS_DIR, `${time}-${label}`);
     for (let i = 2; fs.existsSync(dir); i += 1) dir = path.join(BACKUPS_DIR, `${time}-${label}-${i}`);
-    const skip = new Set([BACKUPS_DIR, FOLD_DIR, SYNC_LOCK, path.join(SYNC_DIR, 'todosd.pid')]);
+    // Never a token: backups are kept for good.
+    const skip = new Set([BACKUPS_DIR, FOLD_DIR, SYNC_LOCK, path.join(SYNC_DIR, 'todosd.pid'), path.join(SYNC_DIR, 'token')]);
     fs.mkdirSync(dir, { recursive: true });
     const filter = (src) => !skip.has(src) && !src.endsWith('.lock') && !src.endsWith('.tmp');
     // Entry by entry, since the backups are inside the folder copied.
@@ -534,9 +542,12 @@ function checkFiles() {
     } catch {
       continue;
     }
-    if (recorded && recorded.hash === sha(text)) {
+    // The file is what was last written. It is settled here, unless the history
+    // may have gone on without it: while it couldn't be read (nothing was written
+    // over it), or when this process hasn't looked at it yet (another may have
+    // stopped between appending and writing). That is checked under the lock.
+    if (recorded && recorded.hash === sha(text) && !problems[name] && fileSigs[name] !== undefined) {
       fileSigs[name] = sig;
-      delete problems[name];
       continue;
     }
     suspects.push(name);
@@ -560,6 +571,12 @@ function checkFiles() {
       if (record[name]?.hash === hash) {
         fileSigs[name] = sig;
         delete problems[name];
+        // Behind the history: written again, so an older session reading it next
+        // doesn't take what it lacks for a deletion and write that back.
+        // Compared as content: the last release's own files differ from ours only
+        // in the order of their keys, and are left as they are.
+        const read = projection.parse(name, text);
+        if (!read.error && canonical(JSON.parse(projection.render(name, h.folder.state))) !== canonical(read.db)) rewrite.add(name);
         continue;
       }
       const read = projection.parse(name, text);

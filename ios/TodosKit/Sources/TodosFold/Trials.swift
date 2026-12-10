@@ -728,9 +728,14 @@ func circularMean(_ points: [Double]) -> (Double, Double) {
         y += sin(a)
     }
     let r = hypot(x, y) / Double(points.count)
-    let mean = Double(wrapMinutes(GoInt(jsRound((atan2(y, x) * Double(dayMinutes)) / (2 * Double.pi)))))
+    let mean = Double(wrapMinutes(GoInt(jsRound(snapMinute((atan2(y, x) * Double(dayMinutes)) / (2 * Double.pi))))))
     return (mean, r)
 }
+
+/// snapMinute: to a millionth of a minute, before rounding to a minute. Sin, cos
+/// and atan2 differ in their last bits between JavaScript, Go and Swift, which at
+/// half a minute would round two ways (src/trials.js, snap).
+func snapMinute(_ m: Double) -> Double { jsRound(m * 1e6) / 1e6 }
 
 /// spread is the circular standard deviation of times of day, in minutes.
 func spread(_ points: [Double]) -> Any? {
@@ -744,7 +749,7 @@ func spread(_ points: [Double]) -> Any? {
     if r <= 1e-9 {
         return nil
     }
-    return jsRound((sqrt(-2 * log(min(1, r))) * Double(dayMinutes)) / (2 * Double.pi))
+    return jsRound(snapMinute((sqrt(-2 * log(min(1, r))) * Double(dayMinutes)) / (2 * Double.pi)))
 }
 
 struct window {

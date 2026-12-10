@@ -1,0 +1,130 @@
+{
+ "about": "Wishes whose first letter or words change length when cased (ligature ﬁ, ß, dotted İ): the title made from the first wording, and whether \"istanbul trip\" is the same wish as \"İstanbul trip\".",
+ "hash": "7a36115ca5ffa7a76ac4a408fc6fc63cb668cbc13852ecfb6f174bc1ea985548",
+ "expect": {
+  "aspirations": [
+   {
+    "id": 1,
+    "title": "FInish the book",
+    "phrasings": [
+     "ﬁnish the book"
+    ]
+   },
+   {
+    "id": 2,
+    "title": "SStretch",
+    "phrasings": [
+     "ßtretch"
+    ]
+   },
+   {
+    "id": 3,
+    "title": "İstanbul trip",
+    "phrasings": [
+     "İstanbul trip"
+    ]
+   },
+   {
+    "id": 4,
+    "title": "Istanbul trip",
+    "phrasings": [
+     "istanbul trip"
+    ]
+   }
+  ]
+ },
+ "logs": {
+  "mac-hub1": [
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 1,
+    "t": 1796126400000,
+    "c": 0,
+    "at": "2026-12-01T12:00:00.000Z",
+    "z": "Europe/London",
+    "k": "device.name",
+    "p": {
+     "name": "Mac",
+     "role": "hub"
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 2,
+    "t": 1796130000000,
+    "c": 0,
+    "at": "2026-12-01T13:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "ﬁnish the book",
+     "at": "2026-12-01T13:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "asp": 1,
+      "aev": 1
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 3,
+    "t": 1796133600000,
+    "c": 0,
+    "at": "2026-12-01T14:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "ßtretch",
+     "at": "2026-12-01T14:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "asp": 2,
+      "aev": 2
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 4,
+    "t": 1796137200000,
+    "c": 0,
+    "at": "2026-12-01T15:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "İstanbul trip",
+     "at": "2026-12-01T15:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "asp": 3,
+      "aev": 3
+     }
+    }
+   },
+   {
+    "v": 1,
+    "d": "mac-hub1",
+    "s": 5,
+    "t": 1796140800000,
+    "c": 0,
+    "at": "2026-12-01T16:00:00.000Z",
+    "z": "Europe/London",
+    "k": "asp.express",
+    "p": {
+     "text": "istanbul trip",
+     "at": "2026-12-01T16:00:00.000Z",
+     "zone": "Europe/London",
+     "num": {
+      "asp": 4,
+      "aev": 4
+     }
+    }
+   }
+  ]
+ }
+}

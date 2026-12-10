@@ -100,7 +100,8 @@
         "task": { "type": "integer", "required": true },
         "field": { "type": "string" },
         "keep": { "type": ["integer", "string"], "about": "a copy's id, or \"current\"" },
-        "drop": { "type": "array", "about": "copy ids" }
+        "drop": { "type": "array", "about": "copy ids" },
+        "value": { "type": ["string", "null"], "decided": true, "about": "the value the field was settled on, as its writer saw it; folding, a later settle wins over a change made meanwhile, which is kept as a copy" }
       }
     },
 

@@ -46,6 +46,7 @@ The model is the one `leetcode-offline` uses (its README, "Other devices: the hu
 22. [The conformance suite](#22-the-conformance-suite)
 23. [The plan, phases 2–8](#23-the-plan-phases-28)
 24. [For the owner](#24-for-the-owner)
+25. [After the review](#25-after-the-review)
 
 ---
 
@@ -252,6 +253,8 @@ The copies are on the task (`conflicts`, revision 10), and every device sees the
 
 Settling is an event (`task.settle`), so it syncs like any other. If two devices settle the same field differently, the later settle wins. A copy is never removed except by a settle.
 
+*As fixed in the review:* a settle records the value it settled on (`p.value`, decided where it was made). Folding, if the field holds something else by then (another device settled the same copies differently, or edited the field, earlier in the order), the later settle wins and the value it replaces is kept as a copy, so nothing is lost. Settles written before carry no value and fold as they did. The dashboard's box and Recently deleted were built in the review (`public/sync-views.js`, routes `/api/todos/{id}/conflicts`, `/api/todos/deleted`, `/api/todos/{id}/restore`).
+
 The API for this is revision 10:
 - `GET /tasks/{id}` includes `conflicts`;
 - `POST /tasks/{id}/conflicts/{n}` with `{ "keep": true }` or `{ "drop": true }`;
@@ -435,6 +438,7 @@ On the hub, the device list and token hashes are kept outside `data/`, in the ap
   - A checkpoint written by another layout version, or whose log counts don't match the logs, is ignored.
   - Deleting `fold/` costs one full fold. **Measured in phase 2** (`node scripts/measure-fold.js`, an M3 Ultra Mac, Node 22): 100 000 events, 19 MB of logs, fold from scratch in 2.0 s (20 µs an event, after 0.1 s reading the lines). From a checkpoint 2 000 events from the end: 0.1 s to read it and 0.3 s for the rest. An event on top: 0.3 ms. One from long before the last snapshot: a full fold again, 2 s.
   - The conformance runner checks that folding from any checkpoint gives exactly the state that folding from nothing does.
+  - *As fixed in the review:* a checkpoint is also passed over when a `hub.number` after it numbers an event before it (an event kept inert with a deleted task, applied again when it is restored). The Go and Swift runners, like Node's, now try a checkpoint at every point of a small case.
 - The iPhone keeps the same checkpoints, so a widget can start from the last one and read only the tail.
 
 ## 9. Migration
@@ -1163,3 +1167,17 @@ Each decision below has my recommendation. Phase 2 follows the recommendation un
     - accept that phase 6 and phase 7 are each about 3 500 lines of rules to port, and may each need a second session.
 12. **The capture reply offline** ([§7](#7-event-kinds)). **Recommend:** accept that what a device says when a wish is said offline ("said twice before") is its best word. If another device said it too, the fold's answer after the sync wins, and the device says so then.
 13. **Laptop tuning proposals** ([§7](#7-event-kinds)). **Recommend:** port feedback and proposals to Go and Swift too, so `todos prehabit tuning` is complete offline. Automatic application stays on the hub only.
+
+## 25. After the review
+
+An independent review after phase 8 found these, and fixed each with a test (sync-report.md, "Review", has the detail):
+
+- **Numbers that could move** ([§4](#4-task-numbers)). Something an event makes only when folded, without numbers of its own, such as the next occurrence made when the laptop completes a task it didn't know repeats, took the next number at its place in the order, so a late event sorting before it moved it. The fold now lists it as waiting for a number, like a provisional thing, and the hub numbers it with the push that brought it. A restore is the exception: what it makes, the events it applies again make, with their own numbers. Cases `tasks/occurrence-waits-for-number` and `tasks/occurrence-number-holds`.
+- **Checkpoints** ([§8](#8-logs-on-disk-and-keeping-the-fold-fast)), and **later settle wins** ([§6](#6-conflict-rules)): above. Cases `tasks/restore-numbered-after-checkpoint` and `tasks/settle-later-wins`.
+- **Older sessions' writes** ([§10](#10-claude-sessions-running-an-old-mcp-server)): a push the hub takes in, or a pull a device folds, now looks for a foreign write under the files' locks first, so an older session writing meanwhile isn't written over (it had been, and its number given away). A file that is what was last written but behind the history (it couldn't be read for a while, or a process stopped between appending and writing) is written again, so an older session doesn't read the gap as deletions. An older session's rename no longer makes a false conflict copy (its `base` was the setter record, not its uid).
+- **Tokens** ([§12](#12-pairing-and-tokens)): a token a device token asked for (repair) is revoked with it, and revoking ends that device's live updates. A token is never copied into a backup.
+- **Repair** ([§14](#14-backups-copies-and-repair)): the hub's count of this device's log is taken from every hello answer, so repair dates again only what the hub lacks, even after a push whose answer was lost. On the second Mac, a log repair re-dates is written as a new file, so the running `todosd` reads it again.
+- **Go and JavaScript casing**: the Go fold cases text as JavaScript does (`ß` → `SS`, `ﬁ` → `FI`, `İ` → `i̇`, final `ς`), in `cli/internal/fold/jscase.go`. Case `aspirations/unicode-titles`.
+- **Half a minute**: a window's centre and spread are snapped to a millionth of a minute before rounding, so the last bits of sin, cos and atan2 can't round them differently in Node, Go and Swift. Case `aspirations/window-centre-half-minute`.
+
+Left for the owner: subtask ids are still the next number on the task, so two devices adding a subtask apart can both use the same id, and a check made on one can land on the other's. §7's `uid/n` keys would fix it; it changes the subtasks' shape in the files and the API, so it is not done here.

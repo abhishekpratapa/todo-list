@@ -437,6 +437,10 @@ public actor HubSync {
         if let t = try? GoParse(RFC3339Nano, h.now) {
             hub.skewMs = store.Now().UnixMilli() - t.UnixMilli() // ahead is positive
         }
+        // How much of this device's log the hub has, even when it names a problem:
+        // repair dates again only what the hub doesn't have, and a push whose answer
+        // was lost may have reached it.
+        if let own = h.logs[d.ID] { hub.sent = own.n }
         if let p = h.problem {
             throw SyncError(code: p.code, message: p.message, problem: p)
         }

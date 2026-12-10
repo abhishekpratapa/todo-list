@@ -29,7 +29,9 @@ import { fileURLToPath } from 'node:url';
 import {
   ROOT, DATA_FILE, PORT, TodoError, NotFoundError, ConflictError,
   load, getTodo, createTodo, updateTodo, deleteTodo, summarize, watchStore,
+  conflictsOf, copyCounts, deletedTodos, restoreTodo, settleConflict,
 } from './store.js';
+import { current as historyState } from './history.js';
 import { sortTasks } from './query.js';
 import { parseQuickAdd, parseWish } from './quickadd.js';
 import { HabitError, checkIn, habitHistory, habitsState, listHabits, skipDay, undo, updateHabit, watchHabits } from './habits.js';
@@ -86,9 +88,20 @@ function expandQuick(body) {
   return { ...rest, ...fields, title };
 }
 
+// A todo that has conflict copies carries `copies`, how many (docs/SYNC.md §6);
+// one without reads as it always has.
 function snapshot() {
   const db = load();
-  return { version: db.version, updatedAt: db.updatedAt, todos: sortTasks(db.todos), summary: summarize(db.todos) };
+  const copies = copyCounts();
+  const todos = sortTasks(db.todos).map((t) => (copies[t.id] ? { ...t, copies: copies[t.id] } : t));
+  return { version: db.version, updatedAt: db.updatedAt, todos, summary: summarize(db.todos) };
+}
+
+// A todo's conflict copies for the dashboard, each with the name of the device it
+// came from.
+function copiesOf(id) {
+  const names = historyState().meta.names;
+  return conflictsOf(id).map((c) => ({ ...c, from: names[c.device] ?? c.device ?? null }));
 }
 
 // Habits as the dashboard shows them: in the order of today's list (to do, done,
@@ -491,6 +504,24 @@ export function startServer({ port = PORT, handoff = null, remote = null, socket
       }
       if (req.method === 'DELETE') return json(res, 200, deleteTodo(m[1], { ifRev: url.searchParams.get('rev'), via: await viaLabel(req, ctx) }));
     }
+
+    // Conflict copies and Recently deleted, for the dashboard (docs/SYNC.md §6): the
+    // same store calls as /api/v1/tasks/{id}/conflicts and /restore. A number may be
+    // a provisional one (-4) on a second Mac.
+    const c = p.match(/^\/api\/todos\/(-?\d+)\/conflicts$/);
+    if (c && req.method === 'GET') return json(res, 200, { conflicts: copiesOf(c[1]) });
+    if (c && req.method === 'POST') {
+      const { copy, keep, drop, field } = await readJson(req, ctx.bodyLimit);
+      const how = keep === 'current' && (field === 'title' || field === 'notes') ? { field, keep }
+        : keep === true && Number.isInteger(copy) ? { keep: copy }
+          : drop === true && Number.isInteger(copy) ? { drop: [copy] } : null;
+      if (!how) throw new TodoError('Send { "copy": n, "keep": true }, { "copy": n, "drop": true } or { "field": "title" or "notes", "keep": "current" }.');
+      settleConflict(c[1], how, 'me', { via: await viaLabel(req, ctx) });
+      return json(res, 200, { conflicts: copiesOf(c[1]) });
+    }
+    if (p === '/api/todos/deleted' && req.method === 'GET') return json(res, 200, { deleted: deletedTodos() });
+    const r = p.match(/^\/api\/todos\/(-?\d+)\/restore$/);
+    if (r && req.method === 'POST') return json(res, 200, restoreTodo(r[1], 'me', { via: await viaLabel(req, ctx) }));
 
     // Habits, for the dashboard: today's list, one habit's past, and what is done
     // from here (checking in, taking that back, a rest day, pausing). Each answers

@@ -71,8 +71,10 @@ export function createDevices({ file }) {
     list: () => read().devices.map(shown),
 
     // A new token, for a device yet to say hello. Returns { token, entry }; the
-    // token is not kept and can't be shown again.
-    add(name = null) {
+    // token is not kept and can't be shown again. `parent` is the key of the
+    // device token that asked for it (repair making a copy a device of its own),
+    // so that revoking that device revokes what it made too.
+    add(name = null, { parent = null } = {}) {
       const db = structuredClone(read());
       if (db.devices.length >= MAX_DEVICES) throw new DeviceError('too_many_devices', `This Mac already has ${MAX_DEVICES} devices. Revoke one in Todos → Remote Access → Devices first.`);
       const token = `${PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
@@ -84,6 +86,7 @@ export function createDevices({ file }) {
         paired: new Date().toISOString(),
         lastSeen: null,
         lastSync: null,
+        ...(parent ? { parent } : {}),
       };
       db.devices.push(entry);
       write(db);
@@ -123,10 +126,17 @@ export function createDevices({ file }) {
 
     byDevice: (device) => read().devices.map(shown).find((d) => d.device === device) ?? null,
 
+    // Revokes a token, by its key or its device id, and every token it asked
+    // for, so a stolen device token can't leave one behind that outlives it.
     revoke(key) {
       const db = structuredClone(read());
       const before = db.devices.length;
-      db.devices = db.devices.filter((d) => d.key !== key && d.device !== key);
+      const gone = new Set(db.devices.filter((d) => d.key === key || d.device === key).map((d) => d.key));
+      for (let more = true; more;) {
+        more = false;
+        for (const d of db.devices) if (d.parent && gone.has(d.parent) && !gone.has(d.key)) more = gone.add(d.key);
+      }
+      db.devices = db.devices.filter((d) => !gone.has(d.key));
       if (db.devices.length === before) return false;
       write(db);
       return true;

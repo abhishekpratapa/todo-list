@@ -2,6 +2,7 @@ import { render as renderMarkdown, inline as inlineMarkdown } from '/markdown.js
 import { createHabits } from '/habits.js';
 import { createAspirations } from '/aspirations.js';
 import { createListControls } from '/lists.js';
+import { createSyncViews } from '/sync-views.js';
 import {
   TODAY_VIEW, blockedBy, dependentsIndex, formatEstimate, isReady, isScheduled, matches, parseEstimate, parseFilter, sortTasks, taskIndex, todayView,
 } from '/query.js';
@@ -201,6 +202,9 @@ const aspirations = createAspirations({
 
 // Board or Today, the filters, the sort and the search box (see lists.js).
 const lists = createListControls({ esc, changed: render });
+
+// Conflict copies and Recently deleted, which sync brings (see sync-views.js).
+const synced = createSyncViews({ api, toast, esc, ago, changed: () => refresh() });
 
 async function refresh() {
   try {
@@ -435,6 +439,7 @@ function cardHtml(t, { listed = false } = {}) {
     t.repeat ? `<span class="chip" title="Repeats: ${REPEAT_LABELS[t.repeat]}">${ICONS.repeat}${REPEAT_LABELS[t.repeat]}</span>` : '',
     remindChip(t),
     subtaskChip(t),
+    synced.chip(t),
     t.project ? `<span class="chip project">${esc(t.project)}</span>` : '',
     t.assignee === 'claude' && t.status !== 'done' ? `<span class="chip claude">${ICONS.spark}Claude</span>` : '',
     ...t.tags.map((tag) => `<span class="chip tag">@${esc(tag)}</span>`),
@@ -558,6 +563,7 @@ function renderDrawer() {
   renderRelated(t);
   renderSubtasks(t);
   renderNotes(t);
+  synced.renderCopies(t, $('#d-copies'));
 
   $('#d-activity').innerHTML = [...t.activity].reverse().map((a) => `
     <li>
@@ -1040,6 +1046,16 @@ $('#d-comment').addEventListener('submit', (e) => {
   if (!text || state.openId === null) return;
   input.value = '';
   patch(state.openId, { comment: text });
+});
+
+$('#d-copies').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && state.openId !== null) synced.copiesClicked(state.openId, b);
+});
+$('#deleted-open').addEventListener('click', () => synced.renderDeleted($('#deleted')));
+$('#deleted').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) synced.deletedClicked($('#deleted'), b);
 });
 
 $('#d-delete').addEventListener('click', async () => {
