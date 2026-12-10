@@ -74,7 +74,20 @@ struct PairingTests {
 
     @Test("a code from a newer Todos says so instead of being misread")
     func newerFormat() {
-        #expect(throws: PairingCode.Invalid.newerFormat) { try PairingCode(scanned: "todos-pair:?v=2&x=something-new") }
+        // v=2 is read since the iPhone syncs (docs/SYNC.md, section 12); the next one isn't.
+        #expect(throws: PairingCode.Invalid.newerFormat) { try PairingCode(scanned: "todos-pair:?v=3&x=something-new") }
+    }
+
+    @Test("reads a v=2 code, which carries a device token of the iPhone's own")
+    func deviceToken() throws {
+        // pairingLink('https://my-mac.tail1234.ts.net:8443', 'tdv1_…') in src/pairing.js
+        let code = try PairingCode(scanned: "todos-pair:?v=2&u=https%3A%2F%2Fmy-mac.tail1234.ts.net%3A8443&t=tdv1_aB3_-xYzaB3_-xYzaB3_-xYzaB3_-xYzaB3_-xYzabc")
+        #expect(code.isDeviceToken)
+        #expect(code.credentials.token == "tdv1_aB3_-xYzaB3_-xYzaB3_-xYzaB3_-xYzaB3_-xYzabc")
+        #expect(try !PairingCode(scanned: "todos-pair:?v=1&u=https%3A%2F%2Fa.ts.net&t=tok").isDeviceToken)
+        // A shared token in a v=2 code, or a device token in a v=1 one, is not what the Mac makes.
+        #expect(throws: PairingCode.Invalid.notAPairingCode) { try PairingCode(scanned: "todos-pair:?v=2&u=https%3A%2F%2Fa.ts.net&t=tok") }
+        #expect(throws: PairingCode.Invalid.notAPairingCode) { try PairingCode(scanned: "todos-pair:?v=1&u=https%3A%2F%2Fa.ts.net&t=tdv1_abc") }
     }
 
     @Test("the in-memory store used by tests and previews holds, replaces and forgets")

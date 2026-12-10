@@ -101,7 +101,9 @@ extension HubCredentials {
 #endif
 
 /// What the QR code in the Mac's "Pair iPhone" window carries:
-/// `todos-pair:?v=1&u=<address>&t=<token>`.
+/// `todos-pair:?v=1&u=<address>&t=<token>` with the shared access token, or `v=2`
+/// with a device token of this iPhone's own (docs/SYNC.md, section 12), which it
+/// syncs with as it is instead of trading the shared one for it.
 public struct PairingCode: Sendable, Equatable {
     public enum Invalid: Error, Sendable, Equatable {
         /// Some other QR code.
@@ -113,15 +115,21 @@ public struct PairingCode: Sendable, Equatable {
     public static let scheme = "todos-pair"
 
     public let credentials: HubCredentials
+    /// Whether the token is a device token (v=2).
+    public let isDeviceToken: Bool
 
     public init(scanned text: String) throws {
         guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme?.lowercased() == Self.scheme else { throw Invalid.notAPairingCode }
         let value = { (name: String) in parts.queryItems?.first { $0.name == name }?.value }
         guard let version = value("v").flatMap(Int.init) else { throw Invalid.notAPairingCode }
-        guard version == 1 else { throw Invalid.newerFormat }
+        guard version >= 1 else { throw Invalid.notAPairingCode }
+        guard version <= 2 else { throw Invalid.newerFormat }
         guard let address = value("u"), let token = value("t"),
               let credentials = try? HubCredentials(address: HubAddress(address), token: token) else { throw Invalid.notAPairingCode }
+        // A v=2 code carries a device token; anything else there is some other code.
+        guard (version == 2) == token.hasPrefix("tdv1_") else { throw Invalid.notAPairingCode }
         self.credentials = credentials
+        isDeviceToken = version == 2
     }
 }

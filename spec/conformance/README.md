@@ -15,7 +15,7 @@ spec/conformance/
 Runners:
 - Node: `test/conformance.test.js`, part of `npm test`.
 - Go: `cli/internal/fold/conformance_test.go`, part of `go test ./...` in `cli/`. It folds every case and random scenario with every delivery listed below, checks the hash and `expect`, and answers `queries` with `fold.Reader`. `TestAgainstNode` also makes fresh random scenarios with `generate.js`, folds them in Node and in Go, and compares the states and the answers to every read at two moments; `CONFORMANCE_SEEDS=201-900 go test ./internal/fold -run TestAgainstNode` runs more. It is skipped where Node isn't installed.
-- Swift: to come with its fold (phase 7).
+- Swift: `ios/TodosKit/Tests/TodosFoldTests/ConformanceTests.swift`, part of `swift test` in `ios/TodosKit` (and of `ios/scripts/test.sh`). It is a port of the Go runner: every case and random scenario with every delivery listed below, the hash and `expect`, and `queries` answered with `Reader`. `AgainstNode` makes fresh random scenarios with `generate.js` and compares the Swift fold with Node's the same way; `CONFORMANCE_SEEDS=201-600 swift test --filter AgainstNode` runs more. It is skipped where Node isn't found (`TODOS_NODE`, the `PATH`, Homebrew or nvm).
 
 ## A case
 

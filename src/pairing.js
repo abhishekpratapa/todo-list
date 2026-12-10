@@ -4,9 +4,12 @@
 
 import * as qr from './qr.js';
 
-// This Mac's address and the access token, for the Todos iPhone app to read. It is
-// not a web address, so a phone's camera has nothing to open if it scans the code.
-export const pairingLink = (url, token) => `todos-pair:?v=1&u=${encodeURIComponent(url)}&t=${encodeURIComponent(token)}`;
+// This Mac's address and a token, for the Todos iPhone app to read. It is not a web
+// address, so a phone's camera has nothing to open if it scans the code. The shared
+// access token goes as v=1, which every app reads; a device token of the phone's own
+// ("Add a Device…", docs/SYNC.md section 12) goes as v=2, which only an app that
+// syncs can use, and which an older app refuses as too new rather than misreading.
+export const pairingLink = (url, token) => `todos-pair:?v=${String(token).startsWith('tdv1_') ? 2 : 1}&u=${encodeURIComponent(url)}&t=${encodeURIComponent(token)}`;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 

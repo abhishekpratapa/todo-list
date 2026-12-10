@@ -24,7 +24,7 @@ struct AppModelTests {
 
     /// A fresh launch of the app, with the same Keychain item and the same files on disk.
     func launch() -> AppModel {
-        AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory, defaults: defaults)
+        AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory, defaults: defaults, makeDevice: nil)
     }
 
     /// An app that has paired and loaded the list.
@@ -479,7 +479,7 @@ struct AppModelTests {
 
         let other = FakeMac()
         other.add("On the second Mac")
-        let second = AppModel(credentials: keychain, makeClient: { other.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory)
+        let second = AppModel(credentials: keychain, makeClient: { other.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory, makeDevice: nil)
         await second.start()
         #expect(await second.pair(try HubCredentials(address: HubAddress("other-mac.tail1234.ts.net"), token: "another-token")) == nil)
         #expect(second.tasks.map(\.title) == ["On the second Mac"])

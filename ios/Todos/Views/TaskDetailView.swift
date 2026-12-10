@@ -13,7 +13,7 @@ struct TaskDetailView: View {
             if let task = model.task(taskID) {
                 TaskDetailForm(task: task)
             } else {
-                ContentUnavailableView("Task Not Found", systemImage: "questionmark.circle", description: Text("It may have been deleted on your Mac."))
+                ContentUnavailableView("Task Not Found", systemImage: "questionmark.circle", description: Text("It may have been deleted on your Mac. Deleted tasks are kept in Sync → Recently Deleted."))
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -81,6 +81,8 @@ private struct TaskDetailForm: View {
                 }
             }
 
+            ConflictCopiesSection(task: task)
+
             if let notReady {
                 Section {
                     Label(notReady, systemImage: "hourglass")
@@ -138,7 +140,7 @@ private struct TaskDetailForm: View {
             history
         }
         .contentMargins(.bottom, 88, for: .scrollContent) // room for the capture button
-        .navigationTitle("#\(task.id)")
+        .navigationTitle(task.label)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

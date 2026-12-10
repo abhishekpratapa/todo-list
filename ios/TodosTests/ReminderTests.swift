@@ -269,7 +269,7 @@ struct ReminderActionTests {
 
     /// The app as iOS starts it in the background to answer a button: paired earlier, nothing on screen.
     func background(_ reminders: Reminders) async -> AppModel {
-        let model = AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory)
+        let model = AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory, makeDevice: nil)
         model.didReload = { tasks, habits in await reminders.reschedule(tasks: tasks, habits: habits) }
         return model
     }

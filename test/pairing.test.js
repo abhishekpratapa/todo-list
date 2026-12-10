@@ -108,6 +108,14 @@ test('the pairing link carries the address and the token, and is not a web addre
   assert.ok(Buffer.byteLength(pairingLink(`https://${'a'.repeat(63)}.tail1234.ts.net:10000`, token)) <= qr.capacity(qr.MAX_VERSION), 'the longest name Tailscale allows still fits');
 });
 
+test('a device token goes as v=2, which only an iPhone that syncs reads', () => {
+  const token = 'tdv1_' + 'aB3_-xYz'.repeat(5) + 'abc';
+  const parsed = new URL(pairingLink('https://my-mac.tail1234.ts.net:8443', token));
+  assert.equal(parsed.searchParams.get('v'), '2');
+  assert.equal(parsed.searchParams.get('t'), token);
+  assert.ok(Buffer.byteLength(pairingLink(`https://${'a'.repeat(63)}.tail1234.ts.net:10000`, token)) <= qr.capacity(qr.MAX_VERSION), 'it still fits');
+});
+
 test('the pairing page is self-contained and runs nothing', async () => {
   const s = await boot();
   try {

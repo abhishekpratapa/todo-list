@@ -76,7 +76,13 @@ final class ShareModel {
         let change = await store.add(.add(title: title, notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)))
 
         // Try to send it now, but don't keep the share sheet up for long.
-        if let credentials = try? KeychainCredentialStore.shared.load() {
+        // Once this iPhone keeps a list of its own, the task is made in it at once and
+        // sent to the Mac from there; before, it goes to the Mac as it always did.
+        let device = DeviceList.forWriter(folder: folder, credentials: KeychainCredentialStore.shared)
+        if let device {
+            _ = await SyncEngine(client: device.client, store: store).replay()
+            await device.send(within: 4)
+        } else if let credentials = try? KeychainCredentialStore.shared.load() {
             let engine = SyncEngine(client: HubClient(credentials: credentials), store: store)
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { _ = await engine.replay() }

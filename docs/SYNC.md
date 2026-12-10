@@ -962,6 +962,16 @@ The idempotency keys go with them, so a change that reached the Mac before is no
 
 **An iPhone still on the old app** keeps working against the new hub through API v1 ([§16](#16-api-compatibility)).
 
+### As built in phase 7
+
+- **`TodosFold`**, a target of its own in `ios/TodosKit`, is a file-for-file port of `cli/internal/fold` (the Go names kept, so the two can be read side by side): events, the fold, every kind, the views, quickadd, streaks, habits, trials, aspirations, tuning, feedback, the log and the store with checkpoints. Go's semantics are kept where Swift differs: Go's time arithmetic and zone offsets (`GoTime`), Go's regular expressions (ASCII `\d \w \s \b`), JavaScript number formatting in canonical JSON. It runs the conformance suite and the capture, query and streak fixtures, and is compared with Node on random histories.
+- **`LocalAPI`** answers API v1 (revision 10) from the store, ported from the Go `todosd`'s server. `HubClient(local:)` sends to it in-process, so every screen, the widgets' data and the Shortcuts keep their HubClient calls. `/events` isn't served: the app is told of changes directly.
+- **`HubSync`** is the sync client (a port of the Go one), with the iPhone's words for the status line and problems. It runs while the app is open, after each change, and on a background refresh.
+- **`DeviceList`** is one iPhone list per paired Mac, in the Mac's folder in the app-group container (`data/`). The app, the widget's check-in button and the share extension each open it; the store appends under `flock` and takes in what another process appended. The Add Task, Log Habit and Add Wish intents run in the app's process.
+- **Until the first sync** (a `sync/migrating` file in the list's folder), the app works against the Mac exactly as before. This covers an iPhone updated from the old app and one paired with a Mac whose Todos can't sync yet. The first successful sync brings the Mac's history; then the old outbox is replayed into the iPhone's own list by the code that used to send it to the Mac (`SyncEngine`), each change with its idempotency key, so one that had already reached the Mac is not made twice. **Differently from the plan above:** an `update` goes as the same `PATCH` with the revision it was based on, not as a `task.set` with `base`. Where the task changed meanwhile, the old merge (`Merge.swift`) settles it as it always did, different fields together and the same field waiting for the owner. A rejected change stays in the list for the owner. So `LocalStore`, `PendingChange`, `SyncEngine` and `Merge.swift` stay, for this replay and as the app's in-process queue to its own list, and `LocalStore` still writes the files the widgets read, now from the fold.
+- **The token:** the phone asks for a device token with the shared one (`POST /sync/devices`) the first time it syncs, and keeps it in the Keychain in its place. Repair that makes a new device keeps the new token the same way. A `v=2` pairing code (**Add a Device… → Show Code for iPhone** on the Mac) gives a device token directly; **Pair iPhone…** still shows `v=1`, which every app reads.
+- **Screens:** a task with conflict copies shows a mark in the list, and its screen lists each copy with who made it and when, with **Use This**, **Drop** and **Keep the Current Title/Notes**. **Sync → Recently Deleted** lists deleted tasks with **Restore**. The Sync screen shows the line, the problem, **Repair…** (what it would do, then doing it), **Sync Now**, and below them what the old queue still holds. A task not yet numbered shows as `~n`.
+
 ## 22. The conformance suite
 
 The suite lives in `spec/conformance/`. It follows the pattern of `test/fixtures/query-cases.json`: plain JSON cases that every implementation runs.
@@ -1040,7 +1050,7 @@ It must reach the checked-in hash. Node also runs fresh seeds each time.
 **Runners:**
 - Node: `test/conformance.test.js`, in `npm test`;
 - Go: `cli/internal/fold/conformance_test.go`;
-- Swift: `TodosKitTests/ConformanceTests.swift`, run by `ios/scripts/test.sh`.
+- Swift: `TodosFoldTests/ConformanceTests.swift` in `ios/TodosKit`, run by `ios/scripts/test.sh`.
 
 ## 23. The plan, phases 2–8
 
@@ -1095,6 +1105,8 @@ Each phase is one session, committed green before the next. The phases are those
    - Swift running the conformance suite.
 
    This is the other large phase. If it doesn't fit one session, the natural split is tasks first, then habits and aspirations, as for Go.
+
+   *Done in phase 7*, as [§21](#as-built-in-phase-7) says.
 8. **The second Mac** ([§20](#20-the-second-mac)) and the end-to-end checks:
    - **Offline laptop:** a hub, a laptop `todosd` and a simulated iPhone (the Swift sync client in a test, or the Node client with an `iph-` device id) on ports 7480–7499, in temporary folders.
    - **Upgrade:** fixture data in today's shape, the new hub started on it, every task, habit and aspiration checked, with its number.

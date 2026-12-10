@@ -40,8 +40,13 @@ struct CheckInHabitIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        let client = (try? KeychainCredentialStore.shared.load()).map { HubClient(credentials: $0) }
-        let result = await WidgetCheckIn.perform(habit: habit, slot: slot.isEmpty ? nil : slot, day: Day(day), in: SharedContainer.currentHubDirectory(), client: client)
+        let folder = SharedContainer.currentHubDirectory()
+        // Once this iPhone keeps a list of its own, the check-in is made in it (and sent
+        // to the Mac from there); before, it goes to the Mac as it always did.
+        let device = DeviceList.forWriter(folder: folder, credentials: KeychainCredentialStore.shared)
+        let client = device?.client ?? (try? KeychainCredentialStore.shared.load()).map { HubClient(credentials: $0) }
+        let result = await WidgetCheckIn.perform(habit: habit, slot: slot.isEmpty ? nil : slot, day: Day(day), in: folder, client: client)
+        await device?.send(within: 5)
         // It is done, so nothing should remind about it. The app does this too when it next runs.
         if let day = result.day {
             let ids = WidgetCheckIn.notifications(habit: habit, slot: result.slot, day: day)

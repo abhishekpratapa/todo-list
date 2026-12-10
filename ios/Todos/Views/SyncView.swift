@@ -13,6 +13,7 @@ struct SyncView: View {
     var body: some View {
         NavigationStack {
             List {
+                SyncStatusSection()
                 Section {
                     LabeledContent("Status", value: SyncText.status(model))
                     if let issue = model.issue {

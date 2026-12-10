@@ -2,11 +2,17 @@
 // connection to the Mac, and every change the screens can make. Wishes and
 // pre-habits are in AppModel+Aspirations.swift.
 //
-// The list on screen is what the Mac last sent (kept on disk, so the app opens at
-// once and can be read offline) with this iPhone's own changes on top. Every
-// change is saved first and sent second: if the Mac can't be reached it waits, and
-// if the task changed on the Mac meanwhile the two are merged or set aside for
-// the user to decide. TodosKit's LocalStore and SyncEngine do that work.
+// This iPhone keeps its own copy of the list (TodosKit's DeviceList, docs/SYNC.md
+// section 21): a log of its changes, and the Mac's history taken in at each sync,
+// folded into the list shown. The screens read and change it through the same API v1
+// calls as before, answered on the iPhone itself, so everything works offline; the
+// list is synced with the Mac whenever it can be reached. A change is still saved
+// first and sent second (TodosKit's LocalStore and SyncEngine), but it is sent to
+// this iPhone's own list, at once.
+//
+// Until the first sync after the update from an app that kept no log, this iPhone's
+// list has none of the Mac's history, so the app works as it did before (the list
+// the Mac last sent, changes queued for it) and then switches; see DeviceList.isMigrating.
 
 import Foundation
 import Observation
@@ -79,6 +85,12 @@ final class AppModel {
     private(set) var isSending = false
     /// Why the Mac can't be reached right now, if it can't.
     private(set) var issue: ConnectionIssue?
+    /// How syncing with the Mac stands (docs/SYNC.md, section 15): nil until first asked.
+    private(set) var syncStatus: HubSync.Status?
+    /// Tasks deleted, newest first, as last asked for (Recently Deleted).
+    var deletedTasks: [DeletedTask] = []
+    /// True while a sync with the Mac is running.
+    private(set) var isSyncing = false
 
     /// What the list shows and in what order. Kept on this iPhone between launches, all but
     /// the search (see TaskQuery's Codable conformance).
@@ -99,13 +111,20 @@ final class AppModel {
     /// A pre-habit to open: set when its reminder is tapped.
     var requestedAspiration: Int?
 
-    @ObservationIgnored private let credentials: any CredentialStore
+    @ObservationIgnored let credentials: any CredentialStore
     @ObservationIgnored private let makeClient: (HubCredentials) -> HubClient
+    @ObservationIgnored private let makeDevice: DeviceMaker?
     @ObservationIgnored private let liveStates: (HubClient) -> AsyncStream<LiveState>
     @ObservationIgnored private let dataDirectory: URL
     @ObservationIgnored private let defaults: UserDefaults
     // Not private: AppModel+Aspirations.swift uses them.
+    /// What the screens talk to: this iPhone's own list, or the Mac while migrating.
     @ObservationIgnored var client: HubClient?
+    /// The Mac itself: for the version check and its live updates.
+    @ObservationIgnored var network: HubClient?
+    /// This iPhone's own list, synced with the Mac.
+    @ObservationIgnored var device: DeviceList?
+    @ObservationIgnored private var listening: UUID?
     @ObservationIgnored var store: LocalStore?
     @ObservationIgnored var engine: SyncEngine?
     @ObservationIgnored private var list = CachedList()
@@ -124,17 +143,31 @@ final class AppModel {
     // Logs say what happened, never what a task says or what the token is.
     @ObservationIgnored private let log = Logger(subsystem: "com.abhishekpratapa.todos.ios", category: "sync")
 
+    /// Opens this iPhone's list for a Mac's folder, with the credentials it was paired with.
+    typealias DeviceMaker = (URL, HubCredentials, any CredentialStore) throws -> DeviceList
+
+    /// The real one: the Keychain's token, kept up to date when the Mac gives this iPhone its own.
+    static let realDevice: DeviceMaker = { folder, paired, credentials in
+        try DeviceList(folder: folder, address: paired.address,
+                       token: { (try? credentials.load())??.token },
+                       saveToken: { token in try? credentials.save(HubCredentials(address: paired.address, token: token)) })
+    }
+
     /// The defaults are the real thing: the Keychain, the network, the Mac's event stream,
-    /// the shared container and this app's own settings. Tests replace them.
+    /// the shared container and this app's own settings. Tests replace them; with
+    /// `makeDevice` nil, the iPhone keeps no list of its own and works against the Mac
+    /// as the app did before it kept a log (as it still does until its first sync after the update).
     init(
         credentials: any CredentialStore = KeychainCredentialStore(),
         makeClient: @escaping (HubCredentials) -> HubClient = { HubClient(credentials: $0) },
         liveStates: @escaping (HubClient) -> AsyncStream<LiveState> = { LiveUpdates(client: $0).states() },
         dataDirectory: URL = SharedContainer.directory,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        makeDevice: DeviceMaker? = AppModel.realDevice
     ) {
         self.credentials = credentials
         self.makeClient = makeClient
+        self.makeDevice = makeDevice
         self.liveStates = liveStates
         self.dataDirectory = dataDirectory
         self.defaults = defaults
@@ -195,11 +228,22 @@ final class AppModel {
     /// the same Mac (after its token was rotated, say) finds the list and any waiting
     /// changes still there; pairing with a different Mac never sees them.
     private func adopt(_ new: HubCredentials, _ client: HubClient) async {
-        let store = LocalStore(directory: SharedContainer.hubDirectory(for: new.address, in: dataDirectory))
+        let folder = SharedContainer.hubDirectory(for: new.address, in: dataDirectory)
+        let store = LocalStore(directory: folder)
         SharedContainer.setCurrentHub(new.address, in: dataDirectory)
-        self.client = client
+        network = client
         self.store = store
-        engine = SyncEngine(client: client, store: store)
+        if let listening { device?.stopListening(listening) }
+        do {
+            device = try makeDevice?(folder, new, credentials)
+        } catch {
+            log.error("could not open this iPhone's list")
+            device = nil
+        }
+        listening = device?.listen { [weak self] fromMac in
+            Task { @MainActor in await self?.deviceChanged(fromMac: fromMac) }
+        }
+        useClients()
         address = new.address
         issue = nil
         await reload()
@@ -216,7 +260,17 @@ final class AppModel {
         } catch {
             log.error("could not clear the Keychain")
         }
-        if erasingData { await store?.erase() }
+        if erasingData {
+            await store?.erase()
+            if let device { try? FileManager.default.removeItem(at: DeviceList.dataFolder(device.folder)) }
+        }
+        if let listening { device?.stopListening(listening) }
+        listening = nil
+        await device?.hub.stop()
+        device = nil
+        network = nil
+        syncStatus = nil
+        deletedTasks = []
         SharedContainer.setCurrentHub(nil, in: dataDirectory)
         client = nil
         store = nil
@@ -255,6 +309,8 @@ final class AppModel {
         await store?.reloadHabits() // and a widget keeps what the Mac answered its check-in with
         await store?.reloadAspirations() // and a Shortcut keeps what the Mac answered its wish with
         isOnScreen = true
+        // While the app is open, sync keeps itself going (and retries when the Mac comes back).
+        if isLocal, let device { await device.hub.start() }
         await reload()
         startLive()
         await sync()
@@ -276,13 +332,97 @@ final class AppModel {
     /// The app went to the background, where iOS would cut the connection anyway.
     func deactivate() {
         isOnScreen = false
+        if let device { Task { await device.hub.stop() } }
         stopLive()
         compatibilityChecked = false
     }
 
-    /// Checks the Mac speaks a version this app understands (once each time the app comes
-    /// to the front), sends waiting changes, then loads the list.
+    /// Whether the screens work on this iPhone's own list (rather than on the Mac's, as
+    /// before the first sync after the update).
+    var isLocal: Bool { device.map { !$0.isMigrating } ?? false }
+
+    /// Points the screens at this iPhone's list, or at the Mac while migrating.
+    private func useClients() {
+        guard let store else { return }
+        client = isLocal ? device?.client : network
+        if let client { engine = SyncEngine(client: client, store: store) }
+    }
+
+    /// Sends waiting changes, loads the list and syncs with the Mac. Before this iPhone
+    /// has its own list, it checks the Mac speaks a version this app understands (once
+    /// each time the app comes to the front) and works against it, as before.
     func sync() async {
+        if isLocal, let device {
+            if device.catchUp() { log.info("took in changes made outside the app") }
+            await send()
+            await refresh()
+            await syncWithMac()
+            return
+        }
+        await syncAgainstMac()
+        if device != nil { await syncWithMac() }
+    }
+
+    /// Syncs this iPhone's list with the Mac: setting sync up first, if it isn't yet,
+    /// with the token kept from pairing. Quiet when the Mac can't be reached; the status says so.
+    func syncWithMac() async {
+        guard let device else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        if !(await device.isSetUp()) {
+            guard let paired = try? credentials.load() else { return }
+            do {
+                try await device.setUpIfNeeded(with: paired.token)
+                // The Keychain now holds this iPhone's own token: talk to the Mac with it.
+                if let mine = try? credentials.load() { restartNetwork(with: mine) }
+            } catch {
+                syncStatus = await device.status()
+                return
+            }
+        }
+        let wasMigrating = device.isMigrating
+        let status = await device.sync()
+        syncStatus = status
+        if wasMigrating, !device.isMigrating {
+            log.info("first sync after the update: now on this iPhone's own list")
+            useClients()
+            await send()
+            await refresh()
+        }
+        if status.state == .ok, issue?.mayClearByItself == true { issue = nil }
+    }
+
+    /// Sync Now, from the Sync screen or a pull to refresh.
+    func syncNow() async {
+        guard isLocal else { return await retry() }
+        await syncWithMac()
+        await refresh()
+    }
+
+    private func restartNetwork(with paired: HubCredentials) {
+        let fresh = makeClient(paired)
+        network = fresh
+        useClients()
+        if live != nil {
+            stopLive()
+            startLive()
+        }
+    }
+
+    /// The list changed: made here (by another process, or a sync's answer) or taken in from the Mac.
+    private func deviceChanged(fromMac: Bool) async {
+        if fromMac, let device { syncStatus = await device.status() }
+        guard isLocal else { return }
+        // A change made here goes to the Mac a moment later (several made together go as
+        // one); in the background, where the loop is stopped, at once.
+        if !fromMac, let device {
+            if isOnScreen { await device.hub.poke() } else { Task { await device.sync() } }
+        }
+        await refresh()
+    }
+
+    /// As the app worked before it kept a list of its own: against the Mac.
+    private func syncAgainstMac() async {
         guard let client else { return }
         if !compatibilityChecked {
             do {
@@ -304,7 +444,8 @@ final class AppModel {
         await refresh()
     }
 
-    /// Fetches the whole list. If a refresh is already running, one more runs after it.
+    /// Fetches the whole list (from this iPhone's own list, or the Mac while migrating).
+    /// If a refresh is already running, one more runs after it.
     func refresh() async {
         guard let engine else { return }
         if isRefreshing {
@@ -340,8 +481,8 @@ final class AppModel {
     }
 
     private func startLive() {
-        guard live == nil, let client else { return }
-        let states = liveStates(client)
+        guard live == nil, let network else { return }
+        let states = liveStates(network)
         live = Task { [weak self] in
             for await state in states {
                 await self?.handle(state)
@@ -362,13 +503,15 @@ final class AppModel {
         case .live(let version):
             isLive = true
             if issue?.mayClearByItself == true { issue = nil }
-            if !compatibilityChecked || !hasLoaded || version != list.version || changes.contains(where: \.isWaiting) { await sync() }
+            if isLocal { await syncWithMac() }
+            else if !compatibilityChecked || !hasLoaded || version != list.version || changes.contains(where: \.isWaiting) { await sync() }
         case .changed(let version):
-            if version != list.version { await refresh() }
+            // The Mac's list changed: on this iPhone's own list that is a sync, which takes it in.
+            if isLocal { await syncWithMac() } else if version != list.version { await refresh() }
         case .habitsChanged(let version):
-            if version != cachedHabits.version { await refreshHabits() }
+            if isLocal { await syncWithMac() } else if version != cachedHabits.version { await refreshHabits() }
         case .aspirationsChanged(let version):
-            if version != cachedAspirations.version { await refreshAspirations() }
+            if isLocal { await syncWithMac() } else if version != cachedAspirations.version { await refreshAspirations() }
         case .waiting(let error, _):
             isLive = false
             log.info("live updates waiting: \(error.logName, privacy: .public)")
@@ -483,7 +626,7 @@ final class AppModel {
         aspirationsSupported = cachedAspirations.supported
         questions = cachedAspirations.questions?.due ?? []
         places = await store.places
-        lastSynced = list.syncedAt
+        lastSynced = isLocal ? syncStatus?.lastSyncDate ?? list.syncedAt : list.syncedAt
         hasLoaded = list.syncedAt != nil
         await didReload?(tasks, habits)
     }

@@ -23,7 +23,7 @@ struct AspirationAppTests {
     }
 
     func launch() -> AppModel {
-        AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory)
+        AppModel(credentials: keychain, makeClient: { [mac] in mac.client($0) }, liveStates: { [channel] _ in channel.stream }, dataDirectory: directory, makeDevice: nil)
     }
 
     func paired() async -> AppModel {

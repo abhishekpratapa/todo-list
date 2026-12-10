@@ -126,13 +126,33 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
     public var waitingSince: Date?
     /// URLs, and paths to files on the Mac.
     public var links: [String]
+    /// How this iPhone names the task: "23", or "~4" while the Mac hasn't numbered it
+    /// (`id` is then -4). From API revision 10, on a device only.
+    public var ref: String?
+    /// The provisional number ("~4") it had here before the Mac numbered it.
+    public var was: String?
+    /// Values of its title or notes that a later edit on another device replaced
+    /// without knowing of them, kept to be settled (docs/SYNC.md, section 6).
+    public var conflicts: [ConflictCopy]
+    /// How many conflict copies it has: lists send this rather than the copies.
+    public var copies: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, rev, title, notes, status, priority, due, project, tags, assignee, subtasks
         case repeats = "repeat"
         case remindAt, remindedAt, createdBy, createdAt, updatedAt, completedAt, activity, comments
         case dependsOn, startDate, estimateMinutes, waitingOn, waitingSince, links
+        case ref, was, conflicts, copies
     }
+
+    /// Whether the Mac hasn't numbered it yet.
+    public var isProvisional: Bool { id < 0 }
+
+    /// "#23", or "~4" while it waits for its number.
+    public var label: String { id < 0 ? "~\(-id)" : "#\(id)" }
+
+    /// How many conflict copies wait to be settled.
+    public var copyCount: Int { max(copies ?? 0, conflicts.count) }
 
     public init(
         id: Int, rev: Int = 1, title: String, notes: String = "", status: TaskStatus = .todo, priority: TaskPriority = .medium,
@@ -168,6 +188,10 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         self.waitingOn = waitingOn
         self.waitingSince = waitingSince
         self.links = links
+        ref = nil
+        was = nil
+        conflicts = []
+        copies = nil
     }
 
     // Written out so the fields that came with API revision 8 can be missing: from a Mac
@@ -200,6 +224,46 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
         waitingOn = try c.decodeIfPresent(String.self, forKey: .waitingOn)
         waitingSince = try c.decodeIfPresent(Date.self, forKey: .waitingSince)
         links = try c.decodeIfPresent([String].self, forKey: .links) ?? []
+        ref = try c.decodeIfPresent(String.self, forKey: .ref)
+        was = try c.decodeIfPresent(String.self, forKey: .was)
+        conflicts = try c.decodeIfPresent([ConflictCopy].self, forKey: .conflicts) ?? []
+        copies = try c.decodeIfPresent(Int.self, forKey: .copies)
+    }
+
+    // Written out so a task kept from before revision 10 reads back the same: the new
+    // fields are left out when they hold nothing.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(rev, forKey: .rev)
+        try c.encode(title, forKey: .title)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(status, forKey: .status)
+        try c.encode(priority, forKey: .priority)
+        try c.encodeIfPresent(due, forKey: .due)
+        try c.encodeIfPresent(project, forKey: .project)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(assignee, forKey: .assignee)
+        try c.encode(subtasks, forKey: .subtasks)
+        try c.encodeIfPresent(repeats, forKey: .repeats)
+        try c.encodeIfPresent(remindAt, forKey: .remindAt)
+        try c.encodeIfPresent(remindedAt, forKey: .remindedAt)
+        try c.encode(createdBy, forKey: .createdBy)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(completedAt, forKey: .completedAt)
+        try c.encodeIfPresent(activity, forKey: .activity)
+        try c.encodeIfPresent(comments, forKey: .comments)
+        try c.encode(dependsOn, forKey: .dependsOn)
+        try c.encodeIfPresent(startDate, forKey: .startDate)
+        try c.encodeIfPresent(estimateMinutes, forKey: .estimateMinutes)
+        try c.encodeIfPresent(waitingOn, forKey: .waitingOn)
+        try c.encodeIfPresent(waitingSince, forKey: .waitingSince)
+        try c.encode(links, forKey: .links)
+        try c.encodeIfPresent(ref, forKey: .ref)
+        try c.encodeIfPresent(was, forKey: .was)
+        if !conflicts.isEmpty { try c.encode(conflicts, forKey: .conflicts) }
+        try c.encodeIfPresent(copies, forKey: .copies)
     }
 
     /// How many comments the task has. A list says so directly; otherwise they are counted from the history.
@@ -217,6 +281,50 @@ public struct TodoTask: Codable, Sendable, Hashable, Identifiable {
     public func isDueToday(_ today: Day) -> Bool {
         status.isOpen && due == today
     }
+}
+
+/// A value of a task's title or notes that another device set, replaced by a later
+/// edit made without knowing of it (API revision 10, docs/SYNC.md section 6).
+public struct ConflictCopy: Codable, Sendable, Hashable, Identifiable {
+    public var id: Int
+    /// "title" or "notes".
+    public var field: String
+    /// The value that was replaced.
+    public var value: String
+    public var by: String?
+    public var via: String?
+    /// The device it was set on.
+    public var device: String?
+    public var at: Date?
+    public var uid: String?
+
+    public init(id: Int, field: String, value: String, by: String? = nil, via: String? = nil, device: String? = nil, at: Date? = nil, uid: String? = nil) {
+        self.id = id
+        self.field = field
+        self.value = value
+        self.by = by
+        self.via = via
+        self.device = device
+        self.at = at
+        self.uid = uid
+    }
+
+    /// "You · iPhone", "Claude Code · my-repo".
+    public var author: String {
+        let who = by == nil || by == "me" ? "You" : by!
+        return via.map { "\(who) · \($0)" } ?? who
+    }
+}
+
+/// A deleted task, as `GET /tasks?deleted=true` lists it (API revision 10).
+public struct DeletedTask: Codable, Sendable, Hashable, Identifiable {
+    public var id: Int
+    public var title: String
+    public var deletedAt: Date?
+    public var by: String?
+    public var via: String?
+    /// Changes made to it elsewhere after it was deleted.
+    public var edits: Int?
 }
 
 /// The counts on the Mac dashboard's tiles.

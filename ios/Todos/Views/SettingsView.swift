@@ -49,7 +49,7 @@ struct SettingsView: View {
                         dismiss()
                         model.isShowingSync = true
                     } label: {
-                        LabeledContent("Waiting to be sent", value: "\(model.waiting.count)")
+                        LabeledContent(model.isLocal ? "Sync" : "Waiting to be sent", value: model.isLocal ? (model.syncLine ?? "") : "\(model.waiting.count)")
                     }
                     if !model.needingAttention.isEmpty {
                         Button {

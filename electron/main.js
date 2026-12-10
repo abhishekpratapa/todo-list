@@ -417,12 +417,26 @@ async function addDevice() {
   await refreshState();
   const { response } = await box({
     type: 'info',
-    buttons: ['Copy Token', 'Done'],
+    buttons: ['Copy Token', 'Show Code for iPhone', 'Done'],
     defaultId: 0,
+    cancelId: 2,
     message: 'A token for one device',
-    detail: `${answer.body.token}\n\nOn the laptop, run: todos sync setup ${svc.remote.url || '<this Mac’s address>'}\nand paste the token when it asks. It is shown only this once, and syncs one device: make one for each.`,
+    detail: `${answer.body.token}\n\nOn the laptop, run: todos sync setup ${svc.remote.url || '<this Mac’s address>'}\nand paste the token when it asks. For an iPhone, show its code and scan it in Todos on the iPhone. It is shown only this once, and syncs one device: make one for each.`,
   });
   if (response === 0) clipboard.writeText(answer.body.token);
+  // The same "Pair iPhone" window, with the device token in place of the shared one (a v=2 code).
+  if (response === 1 && svc.remote.url) {
+    showPairing({
+      url: svc.remote.url,
+      token: answer.body.token,
+      dark: nativeTheme.shouldUseDarkColors,
+      parent: win,
+      onChange(fn) {
+        generationWatchers.add(fn);
+        return () => generationWatchers.delete(fn);
+      },
+    });
+  }
 }
 
 async function revokeDevice(d) {

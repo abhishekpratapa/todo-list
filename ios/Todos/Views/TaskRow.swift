@@ -38,6 +38,12 @@ struct TaskRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if task.copyCount > 0 {
+                // Another version of its title or notes, kept by sync, to choose from.
+                Image(systemName: "square.on.square")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
             if needsAttention {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.footnote)
@@ -54,7 +60,7 @@ struct TaskRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TaskSpeech.summary(task, today: today, blockedBy: model.taskIndex.blockedBy(task)) + (needsAttention ? ", a change needs your decision" : isWaiting ? ", changes waiting to be sent" : ""))
+        .accessibilityLabel(TaskSpeech.summary(task, today: today, blockedBy: model.taskIndex.blockedBy(task)) + (task.copyCount > 0 ? ", has another version to choose from" : "") + (needsAttention ? ", a change needs your decision" : isWaiting ? ", changes waiting to be sent" : ""))
     }
 
     /// The small print under the title, as one piece of text so it wraps at large type sizes.
