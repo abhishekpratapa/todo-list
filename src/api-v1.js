@@ -57,7 +57,7 @@ import {
 //      /sync/devices to get one, GET /sync/status; `layout` and `role` in GET /info. Conflict copies:
 //      `conflicts` on a task, POST /tasks/{id}/conflicts and /tasks/{id}/conflicts/{n}. Deleted tasks:
 //      GET /tasks?deleted=true, POST /tasks/{id}/restore.
-//  11  The release after 1.11. A task's `key` (a name another program gives it, unique among tasks that aren't
+//  11  Todos 1.12. A task's `key` (a name another program gives it, unique among tasks that aren't
 //      deleted) on create and PATCH, and GET /tasks?key= to find it.
 export const API_VERSION = 1;
 export const API_REVISION = 11;
