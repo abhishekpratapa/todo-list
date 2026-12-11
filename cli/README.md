@@ -39,6 +39,10 @@ scp cli/dist/todos-linux-amd64 my-box:.local/bin/todos
 
 Use `todos-linux-arm64` for an ARM machine (`uname -m` says `aarch64`). Make sure `~/.local/bin` is on the `PATH` there.
 
+Or build on that machine, from a clone, for its platform only: `cd cli && ./build.sh linux/arm64` (or `linux/amd64`) writes `dist/todos-linux-arm64` and `dist/todosd-linux-arm64`.
+
+Every build is stamped with the app's version (from `package.json`) and the commit (`git describe`): `todos --version` and `todosd --version` print it, as in `todos version 1.12.0+5332631`, so you can tell which build is installed. A plain `go build` without `build.sh` reports `0.1.0` (todos) or `dev` (todosd), with the commit Go recorded.
+
 ## Pairing a machine with the Mac
 
 On the Mac: turn on **Todos → Remote Access**. The menu shows the address (`https://your-mac.your-tailnet.ts.net`), and **Copy Access Token** gives the token.

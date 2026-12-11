@@ -453,7 +453,7 @@ func TestVersionMismatch(t *testing.T) {
 	// The app asks for a newer command.
 	b := fakeSocket(t)
 	b.fake.Configure(func(f *fakeserver.Server) { f.MinCLI = "99.0.0" })
-	fails(t, b.env, 8, `this todos command \(0\.\d+\.\d+\) is too old.*needs 99.0.0 or later`, "ls")
+	fails(t, b.env, 8, `this todos command \(0\.\d+\.\d+(\+[^)]*)?\) is too old.*needs 99.0.0 or later`, "ls")
 
 	// The app is too old for the command: it has no GET /info.
 	for _, make := range []func(*testing.T) *backend{fakeSocket, fakeRemote} {

@@ -22,13 +22,15 @@ import (
 	"time"
 	_ "time/tzdata" // the zone rules, for a machine without them
 
+	"todos/internal/buildinfo"
 	"todos/internal/hubsync"
 	"todos/internal/server"
 	"todos/internal/store"
 )
 
-// version is set by build.sh from VERSION.
-var version = "dev"
+// version is the app's version and the commit, stamped by build.sh
+// (internal/buildinfo), which `todosd --version` prints.
+var version = buildinfo.String("dev")
 
 func main() {
 	os.Exit(run())
