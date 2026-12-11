@@ -210,14 +210,22 @@ struct AspirationAppTests {
         #expect(model.waiting.map(\.summary) == ["Say a wish: “learn the cello”"] && model.waitingAdditions.isEmpty)
     }
 
-    @Test("a newer Mac's schedule and stage: the list comes through whole, and the plan isn't offered for editing")
-    func newerMac() async throws {
+    /// Times of day to run it at, the Mac's day boundary (3 AM) among them, so the test
+    /// means the same whatever the clock says when it runs.
+    nonisolated static let times = ["12:00", "00:00", "00:33", "02:59", "03:00", "23:59"]
+
+    @Test("a newer Mac's schedule and stage: the list comes through whole, and the plan isn't offered for editing", arguments: times)
+    func newerMac(at time: String) async throws {
         defer { cleanUp() }
+        // The day as the Mac tells it at `now`: before 3 AM, it is still the day before.
+        let clock = try #require(ClockTime(time))
+        let now = try #require(Calendar.current.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: Date()))
+        let today = HabitClock.day(of: now, zone: .current, dayStart: .defaultDayStart)
         let swim = mac.addAspiration { id in
             var a = Aspiration(id: id, title: "Swim", stage: .prehabit, plan: AspirationPlan(schedule: .other("monthly")), planLine: "on the 1st and 15th")
-            a.round = Round(n: 1, start: .today(), end: Day.today().adding(days: 59), plan: a.plan, day: 1, left: 60, calendar: "o")
-            a.today = .init(day: .today(), asked: true)
-            a.yesterday = .init(day: Day.today().adding(days: -1), asked: false)
+            a.round = Round(n: 1, start: today, end: today.adding(days: 59), plan: a.plan, day: 1, left: 60, calendar: "o")
+            a.today = .init(day: today, asked: true)
+            a.yesterday = .init(day: today.adding(days: -1), asked: false)
             return a
         }
         let cello = mac.addAspiration { Aspiration(id: $0, title: "Learn the cello", stage: .other("someday")) }
@@ -230,7 +238,7 @@ struct AspirationAppTests {
         #expect(!shown.planIsEditable && model.aspiration(typing.id)?.planIsEditable == true)
         #expect(AspirationText.plan(try #require(shown.currentPlan)) == AspirationText.unknownSchedule)
         // Logging still works: the Mac says the day is asked for.
-        await model.log(shown, .done)
+        await model.log(shown, .done, at: now)
         #expect(mac.aspiration(swim.id)?.today?.outcome == .done)
         // A revision with it is refused here, before the Mac is asked.
         let failure = await model.revise(shown, plan: try #require(shown.currentPlan), why: nil)

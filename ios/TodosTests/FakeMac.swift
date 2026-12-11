@@ -401,9 +401,13 @@ final class FakeMac: @unchecked Sendable {
             return answer(200, AspirationAnswer(aspiration: full(aspirations[index])))
         case ("POST", "attempts"):
             if let key, let repeated = attempts.firstIndex(where: { $0.key == key }) { return answer(200, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: repeated))) }
-            let day = (body["date"] as? String).flatMap(Day.init) ?? today
+            // As the Mac counts it (src/aspirations.js countedDay): the day named, else the
+            // habit day the attempt was made on, which begins at 3 AM where it was made.
+            let at = (body["at"] as? String).flatMap(HubJSON.parseDate) ?? Date()
+            let zone = (body["zone"] as? String).flatMap(TimeZone.init(identifier:)) ?? .current
+            let day = (body["date"] as? String).flatMap(Day.init) ?? HabitClock.day(of: at, zone: zone, dayStart: .defaultDayStart)
             guard let outcome = (body["outcome"] as? String).map(AttemptOutcome.init(rawValue:)), outcome.isKnown else { return error(400, "invalid", "An attempt is done or missed") }
-            attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false, (body["at"] as? String).flatMap(HubJSON.parseDate) ?? Date()))
+            attempts.append((attempts.count + 1, key, id, day, outcome, body["place"] as? String, false, at))
             settleAspiration(index)
             return answer(201, AspirationAnswer(aspiration: aspirations[index], attempt: attempt(at: attempts.count - 1)))
         case ("POST", "undo"):
