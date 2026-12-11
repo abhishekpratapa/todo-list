@@ -406,8 +406,15 @@ func TestTodosdWithTheHub(t *testing.T) {
 
 	t.Run("a reminder is shown here only while the Mac can't be reached, and marked", func(t *testing.T) {
 		var shown []string
+		broken := true
 		was := server.Notify
-		server.Notify = func(title string) error { shown = append(shown, title); return errors.New("no desktop here") }
+		server.Notify = func(title string) error {
+			shown = append(shown, title)
+			if broken {
+				return errors.New("no desktop here")
+			}
+			return nil
+		}
 		defer func() { server.Notify = was }()
 		when := time.Now().Add(-3 * time.Minute).UTC().Format("2006-01-02T15:04:05.000Z")
 		res, err := hc.Create(ctx, map[string]any{"title": "Take the bins out", "remindAt": when})
@@ -421,7 +428,23 @@ func TestTodosdWithTheHub(t *testing.T) {
 		}
 		rel.rule("/", "down")
 		syncNow(t, d)
-		if n := d.srv.Remind(); n != 1 || len(shown) != 1 || shown[0] != "Take the bins out" {
+		// The notification fails (G-010): it isn't marked, and is tried again later.
+		if n := d.srv.Remind(); n != 0 || len(shown) != 1 || shown[0] != "Take the bins out" {
+			t.Fatalf("shown: %v", shown)
+		}
+		if mine, _ := d.client.Get(ctx, res.Task.ID); mine.RemindedAt != "" {
+			t.Fatal("marked though the notification failed")
+		}
+		if n := d.srv.Remind(); n != 0 || len(shown) != 1 {
+			t.Fatalf("tried again at once: %v", shown)
+		}
+		// A minute on, with notifications working, it is shown and marked.
+		broken = false
+		realNow := d.store.Now
+		d.store.Now = func() time.Time { return realNow().Add(time.Minute + time.Second) }
+		n := d.srv.Remind()
+		d.store.Now = realNow
+		if n != 1 || len(shown) != 2 {
 			t.Fatalf("shown: %v", shown)
 		}
 		if n := d.srv.Remind(); n != 0 {

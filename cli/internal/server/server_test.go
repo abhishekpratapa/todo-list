@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -223,6 +225,68 @@ func TestRemindersWhenSyncIsOff(t *testing.T) {
 	got := call(t, srv, "GET", "/api/v1/tasks/~2", "")
 	if got.task()["remindedAt"] == nil {
 		t.Fatal("not marked")
+	}
+}
+
+// G-010: a reminder whose notification fails stays unmarked and is tried
+// again, less and less often, and the failure is logged once.
+func TestRemindersWhenTheNotifierFails(t *testing.T) {
+	srv := newServer(t)
+	now := srv.Store.Now()
+	srv.Store.Now = func() time.Time { return now }
+	var logged []string
+	srv.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	var tries int
+	broken := true
+	was := Notify
+	Notify = func(string) error {
+		tries++
+		if broken {
+			return errors.New("no notification daemon")
+		}
+		return nil
+	}
+	defer func() { Notify = was }()
+	call(t, srv, "POST", "/api/v1/tasks", `{"title":"Due","remindAt":"2026-12-09T22:10:00Z"}`)
+	if n := srv.Remind(); n != 0 || tries != 1 {
+		t.Fatalf("shown %d, tries %d", n, tries)
+	}
+	if got := call(t, srv, "GET", "/api/v1/tasks/~1", ""); got.task()["remindedAt"] != nil {
+		t.Fatal("marked though it wasn't shown")
+	}
+	// Not before its retry: a minute, then two, then four.
+	srv.Remind()
+	if tries != 1 {
+		t.Fatalf("tried again at once: %d", tries)
+	}
+	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		now = now.Add(wait - time.Second)
+		srv.Remind()
+		if tries != i+1 {
+			t.Fatalf("retry %d came early: %d tries", i+1, tries)
+		}
+		now = now.Add(time.Second)
+		srv.Remind()
+		if tries != i+2 {
+			t.Fatalf("retry %d didn't come: %d tries", i+1, tries)
+		}
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "no notification daemon") {
+		t.Fatalf("logged %q", logged)
+	}
+	broken = false
+	now = now.Add(8 * time.Minute)
+	if n := srv.Remind(); n != 1 {
+		t.Fatalf("shown %d once it works", n)
+	}
+	if got := call(t, srv, "GET", "/api/v1/tasks/~1", ""); got.task()["remindedAt"] == nil {
+		t.Fatal("not marked once shown")
+	}
+	if len(logged) != 2 || !strings.Contains(logged[1], "again") {
+		t.Fatalf("logged %q", logged)
+	}
+	if RemindRetry(1) != time.Minute || RemindRetry(3) != 4*time.Minute || RemindRetry(50) != time.Hour {
+		t.Fatal("RemindRetry")
 	}
 }
 

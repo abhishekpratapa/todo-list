@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -40,13 +41,27 @@ type Server struct {
 	Sync    *hubsync.Client
 	Version string // todosd's own
 
+	// Logf writes a line to todosd's log (the journal). Tests replace it.
+	Logf func(format string, args ...any)
+
 	mu      sync.Mutex
 	streams map[chan string]bool
 	Ping    time.Duration
+
+	remindFailed  map[int]*remindFailure // under mu
+	notifyFailing bool                   // under mu: the last notification failed
 }
 
 func New(s *store.Store, c *hubsync.Client, version string) *Server {
 	return &Server{Store: s, Sync: c, Version: version, streams: map[chan string]bool{}, Ping: 25 * time.Second}
+}
+
+func (s *Server) logf(format string, args ...any) {
+	if s.Logf != nil {
+		s.Logf(format, args...)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "todosd: "+format+"\n", args...)
 }
 
 // ---------- answers ----------
