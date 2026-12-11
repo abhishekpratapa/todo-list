@@ -57,7 +57,8 @@ func (a *App) syncCmd() *cobra.Command {
 		Long: "Sync this laptop's copy of the list with the Mac now. todosd also syncs by\n" +
 			"itself every five minutes, and a second after each change; while the Mac\n" +
 			"can't be reached it tries again after 30 seconds, then less and less often, up\n" +
-			"to every 30 minutes. Changes made meanwhile are kept here and sent when it\n" +
+			"to every 30 minutes, asking the Mac's /health every 30 seconds meanwhile and\n" +
+			"syncing as soon as it answers. Changes made meanwhile are kept here and sent when it\n" +
 			"can. Tasks made here are numbered ~1, ~2, … until the Mac numbers them.\n\n" +
 			"With --json, the status: {\"state\", \"hub\", \"lastSync\", \"toSend\", \"conflicts\",\n" +
 			"\"problem\", \"line\", …} (docs/SYNC.md, section 15).",
@@ -120,6 +121,13 @@ func (a *App) syncStatusCmd() *cobra.Command {
 			}
 			if st.Unnumbered > 0 {
 				show("unnumbered", fmt.Sprintf("%d (the Mac numbers them at the next sync)", st.Unnumbered))
+			}
+			if st.LastError != "" {
+				when := ""
+				if st.LastErrorAt != "" {
+					when = a.p().When(st.LastErrorAt) + ": "
+				}
+				show("last error", when+st.LastError)
 			}
 			if st.Conflicts > 0 {
 				fmt.Fprintln(a.Out, "See the conflict copies with `todos copies`.")

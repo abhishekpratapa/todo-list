@@ -335,6 +335,9 @@ type SyncStatus struct {
 	Line               string       `json:"line"`
 	Pushed             int          `json:"pushed,omitempty"`
 	Pulled             int          `json:"pulled,omitempty"`
+	// The last sync that failed, and why (todosd only), kept after it works again.
+	LastError   string `json:"lastError,omitempty"`
+	LastErrorAt string `json:"lastErrorAt,omitempty"`
 }
 
 // Repair is what `todos sync repair` found, and did when told to.

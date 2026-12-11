@@ -139,14 +139,14 @@ With todosd installed, the commands use it by default, even when a profile for t
 
 | Command | What it does |
 |---|---|
-| `todos sync` | Sync now, and print the status line: `⇅ synced 3m ago`, `⇅ Mac unreachable · 2 to send`, `⇅ stopped: …`. It also syncs by itself every five minutes and a second after each change, backing off up to 30 minutes while the Mac can't be reached. |
-| `todos sync status` | The status line, with this device's id, the Mac's address, and what is waiting. `todos status` and the board show the line too. |
+| `todos sync` | Sync now, and print the status line: `⇅ synced 3m ago`, `⇅ Mac unreachable · 2 to send`, `⇅ stopped: …`. It also syncs by itself every five minutes and a second after each change, backing off up to 30 minutes while the Mac can't be reached; meanwhile it asks the Mac's `/health` every 30 seconds and syncs as soon as it answers. todosd logs one line when the Mac stops answering, with why, and one when it syncs again (`journalctl --user -u todosd`). |
+| `todos sync status` | The status line, with this device's id, the Mac's address, what is waiting, and the last error (when, and why: `The Mac can't be reached: dial tcp …: connection refused`), kept after sync works again. `todos status` and the board show the line too. |
 | `todos sync repair [--yes]` | When sync has stopped (this machine restored from a backup or copied, a log that differs, a clock that ran ahead): what repair would do, and with `--yes` (or on a terminal, once you say so) does it, after a backup in `~/.todos/data/backups/`. |
 | `todos sync off` | Stop syncing and forget the token. The list here stays. |
 | `todos copies [task [show n \| keep n \| keep current \| drop n]]` | Conflict copies: the value a later edit replaced, when two devices changed a title or notes without knowing of each other. |
 | `todos deleted`, `todos restore <task>` | Deleted tasks, newest first, and bringing one back with anything done to it elsewhere after. These two and `copies` work on a profile for the Mac too. |
 
-While the Mac can't be reached, todosd shows task reminders itself with `notify-send`, two minutes after they come due, and marks them so the Mac doesn't show them again. If they don't appear, run `systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY` once at login.
+While the Mac can't be reached, todosd shows task reminders itself with `notify-send`, two minutes after they come due, and marks them so the Mac doesn't show them again. A reminder whose notification fails isn't marked: it is tried again after a minute, then less often, up to every hour, and todosd logs the failure once. If they don't appear, run `systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY` once at login.
 
 `todosd --foreground --data <dir> --socket <path>` runs it in a terminal, on Linux or a Mac, with the list in `<dir>`.
 

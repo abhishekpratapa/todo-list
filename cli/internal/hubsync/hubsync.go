@@ -6,8 +6,11 @@
 //  2. push: what the hub lacks of this device's own log, in order.
 //  3. pull: what this device lacks of every other log, the hub's own first.
 //
-// It is quiet when the hub can't be reached: it retries after 30 s, then twice
-// as long each time, up to every 30 minutes.
+// When the hub can't be reached it retries after 30 s, then twice as long each
+// time, up to every 30 minutes; meanwhile it asks the hub's cheap /health every
+// 30 s, and syncs at once when that answers, so a Mac that restarts is synced
+// with within a minute. It logs once when the hub stops answering, with why,
+// and once when it answers again; the last error is kept in the status.
 package hubsync
 
 import (
@@ -43,6 +46,10 @@ const (
 	pushBytes  = 3_500_000
 )
 
+// ProbeEvery is how often, while it waits out a backoff, it asks the hub's
+// /health whether it is back. Tests shorten it.
+var ProbeEvery = 30 * time.Second
+
 // Backoff is how long to wait after the nth failure in a row: 30 s, then
 // twice as long each time, up to 30 minutes.
 func Backoff(failures int) time.Duration {
@@ -74,6 +81,9 @@ type Hub struct {
 	Problem  *Problem       `json:"problem,omitempty"`
 	BackedUp string         `json:"backedUp,omitempty"`
 	Logs     map[string]int `json:"logs,omitempty"`
+	// The last sync that failed, and why, kept after syncing works again.
+	LastError   string `json:"lastError,omitempty"`
+	LastErrorAt string `json:"lastErrorAt,omitempty"`
 }
 
 // Error is something that stopped a sync.
@@ -81,9 +91,28 @@ type Error struct {
 	Code    string
 	Message string
 	Problem *Problem
+	// Cause is the error underneath, for the log: "dial tcp …: connection refused".
+	Cause string
 }
 
 func (e *Error) Error() string { return e.Message }
+
+// Reason is the message with the cause underneath it, if there is one.
+func (e *Error) Reason() string {
+	if e.Cause == "" || e.Cause == e.Message {
+		return e.Message
+	}
+	return strings.TrimSuffix(e.Message, ".") + ": " + e.Cause
+}
+
+// cause is an HTTP error without the request around it ("Post \"…\": …").
+func cause(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return err.Error()
+}
 
 func fail(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
@@ -107,6 +136,8 @@ type Status struct {
 	Line               string   `json:"line"`
 	Pushed             int      `json:"pushed,omitempty"`
 	Pulled             int      `json:"pulled,omitempty"`
+	LastError          *string  `json:"lastError"`
+	LastErrorAt        *string  `json:"lastErrorAt"`
 }
 
 type Clock struct {
@@ -124,6 +155,8 @@ type Client struct {
 	AllowLoopback bool
 	// OnSynced is called after each sync that reached the hub.
 	OnSynced func()
+	// Logf writes a line to todosd's log (the journal). Tests replace it.
+	Logf func(format string, args ...any)
 
 	mu      sync.Mutex // hub and state
 	hub     Hub
@@ -135,6 +168,14 @@ type Client struct {
 	timer   *time.Timer
 	soon    *time.Timer
 	stopped bool
+	// logged is the state last written to the log: "ok", "offline" or
+	// "stopped". The log has a line only when it changes.
+	logged string
+	// retryAt is when the backoff ends; until then the hub's /health is asked.
+	retryAt time.Time
+	// probeFailed: /health answered but the sync it started still failed, so
+	// it waits out this backoff rather than try every ProbeEvery.
+	probeFailed bool
 }
 
 // New makes the client for a store, reading sync/hub.json.
@@ -146,12 +187,21 @@ func New(s *store.Store, here string) *Client {
 	if c.hub.Problem != nil {
 		c.state = "stopped"
 	}
+	c.logged = c.state
 	c.http = &http.Client{
 		Timeout:       timeout,
 		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return c
+}
+
+func (c *Client) logf(format string, args ...any) {
+	if c.Logf != nil {
+		c.Logf(format, args...)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "todosd: "+format+"\n", args...)
 }
 
 func (c *Client) hubFile() string   { return filepath.Join(c.Store.SyncDir, "hub.json") }
@@ -278,12 +328,16 @@ func (c *Client) call(ctx context.Context, method, path string, body any, token 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return answer{}, fail("unreachable", "The Mac can't be reached.")
+		e := fail("unreachable", "The Mac can't be reached.")
+		e.Cause = cause(err)
+		return answer{}, e
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
-		return answer{}, fail("unreachable", "The Mac's answer was cut off.")
+		e := fail("unreachable", "The Mac's answer was cut off.")
+		e.Cause = cause(err)
+		return answer{}, e
 	}
 	a := answer{status: res.StatusCode}
 	if res.StatusCode == 401 {
@@ -571,11 +625,21 @@ func (c *Client) syncOnce(ctx context.Context) Status {
 		c.hub.Problem = nil
 		c.hub.NextTry = ""
 		c.state = "ok"
+		c.probeFailed = false
+		if c.logged != "ok" {
+			after := ""
+			if c.hub.LastError != "" {
+				after = "; the last error was: " + c.hub.LastError
+			}
+			c.logf("synced with the Mac at %s again%s", c.hub.Address, after)
+		}
 	} else {
 		var e *Error
 		if !errors.As(err, &e) {
 			e = &Error{Code: "error", Message: err.Error()}
 		}
+		c.hub.LastError = e.Reason()
+		c.hub.LastErrorAt = c.hub.LastTry
 		if e.Code == "unreachable" {
 			c.hub.Failures++
 			c.hub.NextTry = fold.ISO(c.Store.Now().Add(Backoff(c.hub.Failures)).UnixMilli())
@@ -591,7 +655,20 @@ func (c *Client) syncOnce(ctx context.Context) Status {
 			c.hub.Problem = c.word(p)
 			c.state = "stopped"
 		}
+		if c.logged != c.state {
+			if c.state == "offline" {
+				c.logf("can't reach the Mac at %s: %s; trying again in %s, and asking its /health every %s meanwhile",
+					c.hub.Address, c.hub.LastError, Backoff(c.hub.Failures), ProbeEvery)
+			} else {
+				action := ""
+				if c.hub.Problem.Action != "" {
+					action = " (" + c.hub.Problem.Action + ")"
+				}
+				c.logf("sync with the Mac at %s stopped: %s%s", c.hub.Address, c.hub.LastError, action)
+			}
+		}
 	}
+	c.logged = c.state
 	c.save()
 	c.mu.Unlock()
 	if err == nil && c.OnSynced != nil {
@@ -694,7 +771,7 @@ func exists(p string) bool {
 // ---------- when to sync ----------
 
 // Start syncs now, then every five minutes, or by the backoff while the hub
-// can't be reached.
+// can't be reached, asking its /health every ProbeEvery meanwhile.
 func (c *Client) Start() {
 	c.mu.Lock()
 	c.stopped = false
@@ -711,20 +788,50 @@ func (c *Client) schedule(d time.Duration) {
 	if c.stopped {
 		return
 	}
-	c.timer = time.AfterFunc(d, func() {
-		if !c.On() {
-			c.schedule(Every)
+	c.timer = time.AfterFunc(d, c.tick)
+}
+
+// tick syncs when it is time. While a backoff runs, it asks the hub's /health
+// instead, and syncs at once if it answers.
+func (c *Client) tick() {
+	if !c.On() {
+		c.schedule(Every)
+		return
+	}
+	c.mu.Lock()
+	offline, left, probeFailed := c.state == "offline", time.Until(c.retryAt), c.probeFailed
+	c.mu.Unlock()
+	probed := false
+	if offline && left > time.Second {
+		if probeFailed || !c.probe() {
+			c.schedule(min(left, ProbeEvery))
 			return
 		}
-		s := c.Sync(context.Background())
-		next := Every
-		if s.State == "offline" {
-			c.mu.Lock()
-			next = Backoff(c.hub.Failures)
-			c.mu.Unlock()
-		}
-		c.schedule(next)
-	})
+		probed = true
+	}
+	s := c.Sync(context.Background())
+	next := Every
+	if s.State == "offline" {
+		c.mu.Lock()
+		wait := Backoff(c.hub.Failures)
+		c.retryAt = time.Now().Add(wait)
+		c.probeFailed = probed
+		c.mu.Unlock()
+		next = min(wait, ProbeEvery)
+	}
+	c.schedule(next)
+}
+
+// probe asks the hub's /health, which answers quickly and needs nothing.
+func (c *Client) probe() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a, err := c.call(ctx, "GET", "/api/v1/health", nil, "")
+	if err != nil || a.status != 200 {
+		return false
+	}
+	var status string
+	return a.field("status", &status) && status == "ok"
 }
 
 // Poke syncs within a second of a change, several changes going together.
@@ -801,7 +908,7 @@ func (c *Client) Status() Status {
 		State: c.state, Role: "device", Device: c.Store.Device.ID, Hub: opt(c.hub.Address),
 		LastSync: opt(c.hub.LastSync), LastTry: opt(c.hub.LastTry), NextTry: opt(c.hub.NextTry),
 		ToSend: toSend, Conflicts: conflicts, DeletedWhileEdited: deletedEdited, Unnumbered: unnumbered,
-		Problem: c.hub.Problem,
+		Problem: c.hub.Problem, LastError: opt(c.hub.LastError), LastErrorAt: opt(c.hub.LastErrorAt),
 	}
 	if !on {
 		s.State = "off"

@@ -578,7 +578,9 @@ A device syncs:
 
 While it can reach the hub, a device keeps `GET /api/v1/events` open. A new `sync` event says that some log grew, and the device pulls.
 
-When the hub can't be reached, the device says nothing and goes on working. It retries after 30 s, then 60 s, 2 min and so on, up to every 30 minutes. A change made meanwhile tries once, without resetting the backoff. A success resets it.
+When the hub can't be reached, the device goes on working. It retries after 30 s, then 60 s, 2 min and so on, up to every 30 minutes. A change made meanwhile tries once, without resetting the backoff. A success resets it.
+
+*todosd (G-021):* while it waits out a backoff it asks the hub's `GET /api/v1/health` every 30 s, and syncs at once when that answers `{"status":"ok"}`, so a Mac that restarts is synced with within a minute. If that sync still fails, it waits out the rest of the backoff before asking again. It logs one line when the hub stops answering (the address and why, such as `dial tcp …: connection refused`) and one when it syncs again; nothing in between. The last error and its time are kept in hub.json and answered in the status as `lastError` and `lastErrorAt`, which `todos sync status` shows.
 
 ### Limits on what a device can send
 
@@ -707,6 +709,7 @@ Every device answers `GET /api/v1/sync/status` (revision 10; on the hub, about t
   "lastSync": "…", "lastTry": "…", "nextTry": "…",
   "toSend": 12, "conflicts": 1, "deletedWhileEdited": 0,
   "clock": { "skewMs": -300000 },
+  "lastError": "The Mac can't be reached: dial tcp …: connection refused", "lastErrorAt": "…",   (todosd only, kept after it syncs again)
   "problem": { "code": "diverged" | "layout_hub_newer" | "layout_device_newer" | "clock_ahead" | "token_refused" | "bad_event" | "unread_file",
                "message": "…", "action": "todos sync repair" } }
 ```
@@ -855,7 +858,7 @@ Where it differs from the above, or says more:
 - The only duplicate left is the Mac reminding at a moment the laptop can't reach it. It is rare, and unavoidable without a connection.
 - The iPhone's and the second Mac's reminders stay under their own switches, as today. Nothing changes for the owner there.
 
-**On the laptop**, `todosd` runs `notify-send "Todos" "<title>" --app-name=Todos`. Under systemd the session bus must be known. The unit's README line says to run `systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY` once at login, which most desktops already do. If `notify-send` fails, the reminder is still marked and the CLI's board shows it in its status line.
+**On the laptop**, `todosd` runs `notify-send "Todos" "<title>" --app-name=Todos`. Under systemd the session bus must be known. The unit's README line says to run `systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY` once at login, which most desktops already do. If `notify-send` fails, the reminder is not marked: it is tried again after 1 minute, then twice as long each time, up to every hour, and todosd logs the failure once (and once more when notifications work again).
 
 **On the Mac**, `todosd` decides *when*: the reminder loop, the summary, habit reminders and pre-habit notices, all from `checkReminders` and the pure modules `habit-reminders.js` and `aspiration-notices.js`.
 
@@ -871,7 +874,7 @@ Dedupe state such as `aspirationNoticed`, `habitReminded` and `lastSummaryDate` 
 - **A reminder is marked delivered when `todosd` decides it, not when the app acknowledges it.** This is what the app did before (mark first, so a crash can't deliver it twice). The notice itself is kept in `notices.json` in the settings folder until the app acknowledges it, and offered again each time the app connects. So none is lost while the app is closed or `todosd` restarts, and none is shown twice. `task.reminded` written at once also reaches the other devices at the next sync, before the app has even been opened. A notice the app never shows is dropped after a day.
 - **Claude's updates are decided by `todosd` too**, as `claude` notices that the app drops while its window is in front, so they no longer depend on the app having been running when the change came.
 
-*As built in phase 5*, on the laptop (`cli/internal/server/remind.go`): every minute, a task reminder that has been due for 2 minutes, isn't marked, and has seen a failed try to reach the Mac since it came due is shown with `notify-send` and marked with `task.reminded`. When sync isn't set up there is no Mac to remind, so the laptop reminds on its own. A failed `notify-send` still marks it; the board doesn't yet say so.
+*As built in phase 5*, on the laptop (`cli/internal/server/remind.go`): every minute, a task reminder that has been due for 2 minutes, isn't marked, and has seen a failed try to reach the Mac since it came due is shown with `notify-send` and marked with `task.reminded`. When sync isn't set up there is no Mac to remind, so the laptop reminds on its own. A failed `notify-send` leaves it unmarked, to be tried again by the backoff above (G-010).
 
 The app is opened for a notice only when `todosd` was told which app to open: `--open-app <bundle>` in the launchd agent, or `TODOS_OPEN_APP`. A `todosd` run from source or by the tests opens nothing.
 
