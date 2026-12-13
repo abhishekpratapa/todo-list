@@ -16,6 +16,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/spf13/cobra v1.9.1
 	github.com/zalando/go-keyring v0.2.8
+	keykit v0.0.0
 )
 
 require (
@@ -58,3 +59,5 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.24.0 // indirect
 )
+
+replace keykit => ../../keykit

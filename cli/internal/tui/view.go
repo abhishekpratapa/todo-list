@@ -361,7 +361,7 @@ func (m *Model) layoutDetail() {
 	content := ""
 	if m.detail.task != nil {
 		var buf bytes.Buffer
-		p := &out.Printer{W: &buf, Styled: true, Today: m.today, Width: width, Dark: m.dark, Loc: m.opts.Loc, Related: map[int]*api.Task{}}
+		p := &out.Printer{W: &buf, Styled: true, Today: m.today, Width: width, Dark: m.dark, Skin: m.skin, Loc: m.opts.Loc, Related: map[int]*api.Task{}}
 		for i := range m.tasks {
 			p.Related[m.tasks[i].ID] = &m.tasks[i]
 		}

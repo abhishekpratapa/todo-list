@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"keykit/ink"
 
 	"todos/internal/api"
 	"todos/internal/query"
@@ -90,8 +91,15 @@ type Options struct {
 	Dark    bool // the terminal's background, until the terminal says otherwise
 	// FixedTheme keeps Dark as given, whatever the terminal says (TODOS_THEME).
 	FixedTheme bool
-	Mouse      bool // take mouse clicks and the wheel
-	Habits     bool // the app has habits (API revision 5)
+	// Skin is the owner's theme skin at start: "hp" (the Harry Potter
+	// theme) or "" for the app's own look.
+	Skin string
+	// FollowTheme re-reads the theme switcher's mode and skin every couple
+	// of seconds, so `theme light` or `theme hp` shows without a restart.
+	// Off in tests.
+	FollowTheme bool
+	Mouse       bool // take mouse clicks and the wheel
+	Habits      bool // the app has habits (API revision 5)
 	// Aspirations: the app has pre-habits (API revision 9), shown in the habits panel.
 	Aspirations bool
 	// Device: the list is a todosd's, which syncs with the Mac; its sync
@@ -119,6 +127,8 @@ type Model struct {
 	help     help.Model
 	styles   Styles
 	dark     bool
+	skin     string     // "hp" or ""
+	theme    *ink.Watch // notices the theme switcher; shared by the model's copies
 	width    int
 	height   int
 
@@ -188,6 +198,7 @@ type (
 	stateMsg     api.FollowState
 	liveEndedMsg struct{ err error }
 	tickMsg      time.Time
+	themeTickMsg struct{}
 )
 
 // New makes a board. ctx ends its background work.
@@ -205,10 +216,14 @@ func New(ctx context.Context, opts Options) Model {
 	search.Prompt = "/ "
 	search.Placeholder = "search titles, notes, tags…"
 	m := Model{
-		opts: opts, ctx: ctx, keys: newKeys(), help: help.New(), dark: opts.Dark, styles: newStyles(opts.Dark),
+		opts: opts, ctx: ctx, keys: newKeys(), help: help.New(), dark: opts.Dark, skin: opts.Skin, styles: newStyles(opts.Dark, opts.Skin),
 		search: search, events: make(chan tea.Msg, 64), loading: true,
 	}
-	m.help.Styles = help.DefaultStyles(opts.Dark)
+	m.help.Styles = helpStyles(opts.Dark, opts.Skin)
+	if opts.FollowTheme {
+		m.theme = &ink.Watch{}
+		m.theme.Changed() // what the board starts with
+	}
 	m.edit = newEditState()
 	if opts.Aspirations {
 		m.keys.Habits.SetHelp("t", "habits and pre-habits")
@@ -217,7 +232,22 @@ func New(ctx context.Context, opts Options) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.load(), m.loadHabits(), m.loadPrehabits(), m.follow(), m.nextEvent(), tick(), tea.RequestBackgroundColor)
+	return tea.Batch(m.load(), m.loadHabits(), m.loadPrehabits(), m.follow(), m.nextEvent(), tick(), m.themeTick(), tea.RequestBackgroundColor)
+}
+
+// themeTick looks at the theme switcher every two seconds, when following it.
+func (m Model) themeTick() tea.Cmd {
+	if m.theme == nil {
+		return nil
+	}
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return themeTickMsg{} })
+}
+
+// restyle rebuilds the styles for the background and skin.
+func (m *Model) restyle() {
+	m.styles = newStyles(m.dark, m.skin)
+	m.help.Styles = helpStyles(m.dark, m.skin)
+	m.layoutDetail()
 }
 
 // load reads the list: every open task, the most recently finished ones, and
@@ -313,10 +343,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.dark = msg.IsDark()
-		m.styles = newStyles(m.dark)
-		m.help.Styles = help.DefaultStyles(m.dark)
-		m.layoutDetail()
+		m.restyle()
 		return m, nil
+
+	case themeTickMsg:
+		if m.theme == nil || !m.theme.Changed() {
+			return m, m.themeTick()
+		}
+		// The switcher changed: the skin now, and the background as it
+		// says, or as the terminal says when it says nothing.
+		m.skin = ink.Skin()
+		cmd := m.themeTick()
+		if !m.opts.FixedTheme {
+			switch ink.Mode() {
+			case "dark":
+				m.dark = true
+			case "light":
+				m.dark = false
+			default:
+				cmd = tea.Batch(cmd, tea.RequestBackgroundColor)
+			}
+		}
+		m.restyle()
+		return m, cmd
 
 	case loadedMsg:
 		m.loading = false

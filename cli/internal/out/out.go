@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"charm.land/glamour/v2"
+	gansi "charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
+	"keykit/ink"
 
 	"todos/internal/api"
 	"todos/internal/query"
@@ -28,6 +31,7 @@ type Printer struct {
 	Today  string // today on the Mac (YYYY-MM-DD), which decides what is overdue
 	Width  int    // the terminal's width; 80 if unknown
 	Dark   bool   // the terminal has a dark background
+	Skin   string // the owner's theme skin: "hp" (Harry Potter) or ""
 	Loc    *time.Location
 	// Related names the tasks a task in Detail depends on and that depend on
 	// it, by id. Those it lacks are shown by number only.
@@ -428,11 +432,14 @@ func (p *Printer) When(iso string) string {
 
 // Markdown renders notes for a terminal. If that fails the notes are returned as written.
 func (p *Printer) Markdown(text string, width int) string {
-	style := "light"
+	style := glamour.WithStylePath("light")
 	if p.Dark {
-		style = "dark"
+		style = glamour.WithStylePath("dark")
 	}
-	r, err := glamour.NewTermRenderer(glamour.WithStylePath(style), glamour.WithWordWrap(width))
+	if p.Skin == "hp" {
+		style = glamour.WithStyles(hpMarkdown(p.Dark))
+	}
+	r, err := glamour.NewTermRenderer(style, glamour.WithWordWrap(width))
 	if err != nil {
 		return text
 	}
@@ -450,6 +457,44 @@ func (p *Printer) Markdown(text string, width int) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// hpMarkdown is glamour's style under the owner's `theme hp` skin, in the
+// shared hp inks (keykit/ink): headings gold, code bronze, links sapphire,
+// emphasis italic, block quotes subtle, on the terminal's own page.
+func hpMarkdown(dark bool) gansi.StyleConfig {
+	c := styles.LightStyleConfig
+	if dark {
+		c = styles.DarkStyleConfig
+	}
+	pick := func(i ink.Ink) *string {
+		s := i.Light
+		if dark {
+			s = i.Dark
+		}
+		return &s
+	}
+	yes := true
+	c.Document.Color = pick(ink.Text)
+	c.Document.BackgroundColor = nil
+	c.Heading.Color = pick(ink.Gold)
+	for _, h := range []*gansi.StyleBlock{&c.H1, &c.H2, &c.H3, &c.H4, &c.H5, &c.H6} {
+		h.Color = pick(ink.Gold)
+		h.BackgroundColor = nil
+	}
+	c.Code.Color = pick(ink.Bronze)
+	c.Code.BackgroundColor = nil
+	c.CodeBlock.Color = pick(ink.Bronze)
+	c.CodeBlock.Chroma = nil
+	c.Link.Color = pick(ink.Sapphire)
+	c.LinkText.Color = pick(ink.Sapphire)
+	c.Image.Color = pick(ink.Sapphire)
+	c.ImageText.Color = pick(ink.Sapphire)
+	c.Emph.Italic = &yes
+	c.Emph.Color = nil
+	c.BlockQuote.Color = pick(ink.Subtle)
+	c.HorizontalRule.Color = pick(ink.Line)
+	return c
 }
 
 // Styled spaces at the end of a line.

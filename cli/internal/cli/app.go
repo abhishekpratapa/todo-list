@@ -26,6 +26,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
+	"keykit/ink"
 
 	"todos/internal/api"
 	"todos/internal/config"
@@ -169,7 +170,7 @@ func (a *App) styled() bool { return a.OutTTY && !a.json }
 // p is the printer for results.
 func (a *App) p() *out.Printer {
 	if a.printer == nil {
-		a.printer = &out.Printer{W: a.colorOut(a.Out, a.OutTTY), Styled: a.styled(), Pretty: a.OutTTY, JSON: a.json, Width: a.Width, Dark: a.dark()}
+		a.printer = &out.Printer{W: a.colorOut(a.Out, a.OutTTY), Styled: a.styled(), Pretty: a.OutTTY, JSON: a.json, Width: a.Width, Dark: a.dark(), Skin: ink.Skin()}
 	}
 	return a.printer
 }
@@ -506,6 +507,7 @@ func (a *App) Root() *cobra.Command {
 				Aspirations: s.Info.APIVersion.Revision >= api.AspirationsRevision,
 				Device:      s.Info.Role == "device",
 				Dark:        theme != "light", FixedTheme: theme == "light" || theme == "dark",
+				Skin: ink.Skin(), FollowTheme: true,
 			}, a.In, a.Out)
 		},
 	}

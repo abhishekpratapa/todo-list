@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"keykit/ink"
 
 	"todos/internal/api"
 	"todos/internal/habit"
@@ -231,6 +232,9 @@ func (m Model) habitsView(height int) string {
 	today := habit.ForToday(m.habits)
 	list := today.All()
 	head := "Habits · all done today"
+	if m.skin == "hp" {
+		head = "Habits · all done today · " + ink.Done
+	}
 	if left := habit.Left(m.habits); left > 0 {
 		head = fmt.Sprintf("Habits · %d left today", left)
 	}
