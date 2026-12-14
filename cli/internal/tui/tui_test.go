@@ -646,14 +646,14 @@ func TestFooters(t *testing.T) {
 		at   func(width int) Model
 		want string
 	}{
-		{"board", func(w int) Model { return board(t, w, 30) }, "a add · enter open · x mark done · / search · tab next filter · u undo · ? help"},
-		{"board with habits", func(w int) Model { return habitBoard(t, w, 26) }, "a add · enter open · x mark done · / search · tab next filter · t habits · ? help"},
+		{"board", func(w int) Model { return board(t, w, 30) }, "a add · enter open · x mark done · u undo · / search · tab next filter · ? help"},
+		{"board with habits", func(w int) Model { return habitBoard(t, w, 26) }, "a add · enter open · x mark done · u undo · / search · t habits · ? help"},
 		{"detail", func(w int) Model { return press(board(t, w, 30), "enter") }, "e edit · c comment · space tick subtask · + add subtask · x mark done · esc back · ? help"},
 		{"habits", habits, "x check in · 1-9 a time of day · u take back · p yesterday · s rest day · esc back · ? help"},
 		{"search", func(w int) Model { return press(board(t, w, 30), "/") }, "enter keep · esc clear · F1 help"},
 		{"add", func(w int) Model { return press(board(t, w, 30), "a") }, "enter add · esc cancel · F1 help"},
 		{"comment", func(w int) Model { return press(board(t, w, 30), "c") }, "enter save · esc cancel · F1 help"},
-		{"edit form", func(w int) Model { return press(board(t, w, 30), "e") }, "tab next field · shift+tab back · ←/→ choose · enter save, on the last field · esc cancel · F1 help"},
+		{"edit form", func(w int) Model { return press(board(t, w, 30), "e") }, "tab next field · shift+tab previous field · ←/→ choose · enter save, on the last field · esc cancel · F1 help"},
 		{"delete", func(w int) Model { return press(board(t, w, 30), "d") }, "y delete · n keep it · ? help"},
 	}
 	for _, sc := range screens {

@@ -271,7 +271,9 @@ func TestEditingFields(t *testing.T) {
 		t.Errorf("the request carried: %s", sent)
 	}
 
-	// Esc leaves without saving; saving with nothing changed sends nothing.
+	// Esc over typed changes asks first (KEYS.md rule 8): n goes back to
+	// the form as it was, y leaves without saving. With nothing changed,
+	// esc just closes. Saving with nothing changed sends nothing.
 	patches := func() int {
 		n := 0
 		for _, req := range r.fake.Requests() {
@@ -286,7 +288,19 @@ func TestEditingFields(t *testing.T) {
 	r.waitFor(t, "Edit #1")
 	r.Type("zzz")
 	r.keys("esc")
+	r.waitFor(t, "Discard your changes to #1? y/n")
+	r.keys("n")
+	r.until(t, "the form again, with the typing", func(f *frame) bool {
+		return f.m.edit.mode == editForm && !f.m.edit.askDiscard && strings.HasSuffix(f.m.edit.values.Title, "zzz")
+	})
+	r.keys("esc")
+	r.waitFor(t, "Discard your changes to #1? y/n")
+	r.keys("y")
 	r.until(t, "the form to close", func(f *frame) bool { return !f.m.edit.active() })
+	r.keys("e")
+	r.waitFor(t, "Edit #1")
+	r.keys("esc")
+	r.until(t, "esc with no changes to close at once", func(f *frame) bool { return !f.m.edit.active() })
 	r.keys("e")
 	r.waitFor(t, "Edit #1")
 	r.keys("enter", "enter", "enter", "enter", "enter", "enter", "enter", "enter")
@@ -357,6 +371,27 @@ func TestTheTaskChangesWhileItIsBeingEdited(t *testing.T) {
 			if got := r.task(t, 1); got.Priority != "low" {
 				t.Errorf("after %q: priority %q, want theirs (low)", choice, got.Priority)
 			}
+		}
+	})
+
+	t.Run("esc never keeps theirs: back to editing, mine kept; q asks", func(t *testing.T) {
+		r := start(t, 120, 34, seed)
+		r.waitFor(t, "Shared task")
+		editing(t, r, " (mine)")
+		r.fake.Touch(1, "me", "renamed", func(t *fakeserver.Task) { t.Title = "Theirs" })
+		r.waitFor(t, "was changed elsewhere")
+		submit(r)
+		r.waitFor(t, "was changed by someone else")
+		r.keys("q")
+		r.waitFor(t, "Quit without saving your change to #1? y/n")
+		r.keys("n")
+		r.until(t, "back to the choice", func(f *frame) bool { return f.m.edit.mode == editConflict && !f.m.edit.askQuit })
+		r.keys("esc")
+		r.until(t, "the form again, with my text", func(f *frame) bool {
+			return f.m.edit.mode == editForm && strings.Contains(f.screen, "Shared task (mine)")
+		})
+		if got := r.task(t, 1).Title; got != "Theirs" {
+			t.Errorf("esc saved something: %q", got)
 		}
 	})
 

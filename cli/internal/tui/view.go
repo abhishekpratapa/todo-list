@@ -474,8 +474,14 @@ func (m Model) footerHints() [][2]string {
 	case editDelete:
 		return [][2]string{{"y", "delete"}, {"n", "keep it"}}
 	case editForm:
-		return [][2]string{{"tab", "next field"}, {"shift+tab", "back"}, {"←/→", "choose"}, {"enter", "save, on the last field"}, {"esc", "cancel"}}
+		if m.edit.askDiscard {
+			return [][2]string{{"y", "discard"}, {"n", "keep editing"}}
+		}
+		return [][2]string{{"tab", "next field"}, {"shift+tab", "previous field"}, {"←/→", "choose"}, {"enter", "save, on the last field"}, {"esc", "cancel"}}
 	case editConflict:
+		if m.edit.askQuit {
+			return [][2]string{{"y", "quit, unsaved"}, {"n", "stay"}}
+		}
 		return [][2]string{{"o", "save mine"}, {"t", "keep theirs"}, {"e", "keep editing"}}
 	}
 	switch {
@@ -488,11 +494,13 @@ func (m Model) footerHints() [][2]string {
 	case m.detail != nil:
 		return [][2]string{{"e", "edit"}, {"c", "comment"}, {"space", "tick subtask"}, {"+", "add subtask"}, {"x", "mark done"}, {"esc", "back"}}
 	}
-	hints := [][2]string{{"a", "add"}, {"enter", "open"}, {"x", "mark done"}, {"/", "search"}, {"tab", "next filter"}}
+	// u undo shows with or without the habits panel; with it, t habits
+	// takes the place of tab next filter (tab is in ?).
+	hints := [][2]string{{"a", "add"}, {"enter", "open"}, {"x", "mark done"}, {"u", "undo"}, {"/", "search"}}
 	if m.panelRows() > 0 {
 		return append(hints, [2]string{"t", "habits"})
 	}
-	return append(hints, [2]string{"u", "undo"})
+	return append(hints, [2]string{"tab", "next filter"})
 }
 
 // typing is whether a text field has focus: letters are text there, ? among

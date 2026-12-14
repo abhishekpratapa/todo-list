@@ -56,6 +56,12 @@ type editState struct {
 	gone    bool // ... or deleted
 
 	conflict *conflict
+
+	// asking: a y/n question is open over the form or the conflict
+	// (KEYS.md rule 8: typed changes are never dropped without asking).
+	// askDiscard: esc in the form with changes; askQuit: q on the conflict.
+	askDiscard bool
+	askQuit    bool
 }
 
 // conflict is a change that was refused because the same fields had changed.
@@ -105,6 +111,10 @@ func (e editState) banner() string {
 	switch {
 	case e.mode == editDelete:
 		return fmt.Sprintf("Delete #%d “%s”?", e.target.ID, e.target.Title)
+	case e.askDiscard:
+		return fmt.Sprintf("Discard your changes to #%d? y/n", e.target.ID)
+	case e.askQuit:
+		return fmt.Sprintf("Quit without saving your change to #%d? y/n", e.target.ID)
 	case e.mode == editForm && e.gone:
 		return fmt.Sprintf("#%d was deleted elsewhere while you were editing it. Saving won't bring it back.", e.target.ID)
 	case e.mode == editForm && e.changed:
@@ -129,6 +139,8 @@ func (m Model) fullHelp() [][]key.Binding {
 			here = append(here, b("esc", "keep it"))
 		case editForm:
 			here = append(here, b("ctrl+r", "load the new version, when it changed elsewhere"))
+		case editConflict:
+			here = append(here, b("esc", "back to editing, your change kept (as e)"), b("q", "quit (asks first: your change isn't saved)"))
 		}
 		return [][]key.Binding{here, {b("F1", "help"), b("ctrl+c", "quit")}}
 	}
@@ -423,6 +435,18 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case editForm:
+		if e.askDiscard {
+			e.askDiscard = false
+			if s := msg.String(); s == "y" || s == "Y" {
+				m.edit = newEditState()
+				m.flash = "Changes discarded"
+			}
+			return m, nil // anything else: back to the form, as it was
+		}
+		if msg.String() == "esc" && len(e.values.changes(e.initial)) > 0 {
+			e.askDiscard = true
+			return m, nil
+		}
 		if msg.String() == "ctrl+r" && (e.changed || e.gone) {
 			return m.reloadForm()
 		}
@@ -430,15 +454,26 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case editConflict:
 		k := e.conflict
+		if e.askQuit {
+			e.askQuit = false
+			if s := msg.String(); s == "y" || s == "Y" {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "o": // mine, over theirs: a decision made looking at both
 			m.edit = newEditState()
 			return m, m.patch(k.verb, k.current, k.fields)
-		case "t", "esc", "q":
+		case "t": // theirs: only when asked for by name, never on esc
 			m.edit = newEditState()
 			m.flash = fmt.Sprintf("Kept #%d as it is", k.current.ID)
 			return m, m.refresh()
-		case "e":
+		case "q":
+			// q quits todos, but your change isn't saved yet: ask first
+			e.askQuit = true
+			return m, nil
+		case "e", "esc": // esc: back one step, to editing, your change kept
 			if notes, ok := k.fields["notes"].(string); ok && len(k.fields) == 1 {
 				// Notes are edited in the editor, not the form: back there, with my text.
 				m.edit = newEditState()
@@ -814,7 +849,7 @@ func (m Model) editView(height int) string {
 	rows = append(rows, "",
 		"  "+m.styles.Accent.Render("o")+"  save mine over theirs",
 		"  "+m.styles.Accent.Render("t")+"  keep theirs, and drop my change",
-		"  "+m.styles.Accent.Render("e")+"  keep editing, starting from theirs with my changes filled in",
+		"  "+m.styles.Accent.Render("e")+"  keep editing, starting from theirs with my changes filled in (esc too)",
 	)
 	return lipgloss.NewStyle().Padding(1, 2).MaxHeight(height).Render(strings.Join(rows, "\n"))
 }
