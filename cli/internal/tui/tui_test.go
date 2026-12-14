@@ -669,8 +669,11 @@ func TestFooters(t *testing.T) {
 			if strings.HasSuffix(sc.want, "F1 help") {
 				help = "F1 help"
 			}
-			if !strings.HasSuffix(got, help) || strings.Contains(got, "•") || !strings.HasSuffix(sc.want, got) {
-				t.Errorf("%s at %d columns: %q should be the end of the full footer, ending in %s", sc.name, w, got, help)
+			// Narrow, keys drop from the end (most-used first, KEYS.md rule 4): the
+			// first keys of the full footer stay, then the help key.
+			keys := strings.TrimSuffix(got, help)
+			if !strings.HasSuffix(got, help) || strings.Contains(got, "•") || !strings.HasPrefix(strings.TrimSuffix(sc.want, help), keys) {
+				t.Errorf("%s at %d columns: %q should be the start of the full footer, then %s", sc.name, w, got, help)
 			}
 		}
 	}
