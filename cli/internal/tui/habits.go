@@ -304,7 +304,7 @@ func (m Model) habitsView(height int) string {
 				}
 			}
 			if risk := habit.AtRisk(h); risk != "" && row == m.habitRow {
-				lines = append(lines, ansi.Truncate("    "+s.Warn.Render(risk+" Press y."), m.width-1, "…"))
+				lines = append(lines, ansi.Truncate("    "+s.Warn.Render(risk+" Press p."), m.width-1, "…"))
 			}
 			row++
 		}
@@ -324,5 +324,5 @@ func (m Model) habitsHint() string {
 	if m.selectedPrehabit() != nil {
 		return m.prehabitsHint()
 	}
-	return "x check in · 1-9 a time of day · u take back · y yesterday · s rest day · esc back"
+	return "x check in · 1-9 a time of day · u take back · p yesterday · s rest day · esc back"
 }

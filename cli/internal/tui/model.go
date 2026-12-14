@@ -163,7 +163,8 @@ type Model struct {
 	notice  string // something that went wrong, shown until the next thing works
 	flash   string // what the last change did, shown until the next key
 
-	edit editState // see edit.go
+	edit editState   // see edit.go
+	last *lastChange // what u undoes (see edit.go)
 
 	// Habits, as last read, and the panel that shows them (see habits.go).
 	habits     []api.Habit

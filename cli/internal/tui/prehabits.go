@@ -253,5 +253,5 @@ func (m Model) prehabitLines(row int, pad func(string, int) string, wName int) (
 }
 
 func (m Model) prehabitsHint() string {
-	return "x done · m missed · u take back · y yesterday · esc back"
+	return "x done · m missed · u take back · p yesterday · esc back"
 }

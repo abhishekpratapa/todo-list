@@ -583,3 +583,110 @@ func TestNotesAndClaudeKeys(t *testing.T) {
 		}
 	}
 }
+
+// u undoes the last x, s, b, H or L made from the board (key audit, 2026-12-14).
+func TestUndoTheLastDoneOrMove(t *testing.T) {
+	r := start(t, 120, 30, func(f *fakeserver.Server) {
+		f.Add("Write report", func(t *fakeserver.Task) { t.Status = "in_progress" })
+	})
+	r.waitFor(t, "Write report")
+	status := func(want string) {
+		t.Helper()
+		r.until(t, "#1 to be "+want, func(f *frame) bool { return r.task(t, 1).Status == want && !f.m.loading })
+	}
+
+	// Nothing done yet: nothing to undo, and nothing is sent.
+	r.keys("u")
+	r.flash(t, "Nothing to undo")
+
+	// x, then u: open again, in the column it was in.
+	r.keys("x")
+	r.flash(t, "Done #1 · u undo")
+	status("done")
+	r.keys("u")
+	r.flash(t, "Reopened #1 Write report (undone)")
+	status("in_progress")
+	// Only once: a second u has nothing left to undo.
+	r.keys("u")
+	r.flash(t, "Nothing to undo")
+	status("in_progress")
+
+	// A status change: b, then u.
+	r.until(t, "the card selected", func(f *frame) bool { s := f.m.selected(); return s != nil && s.ID == 1 && s.Status == "in_progress" })
+	r.keys("b")
+	r.flash(t, "Moved #1 · u undo")
+	status("blocked")
+	r.keys("u")
+	r.flash(t, "Moved back #1 Write report")
+	status("in_progress")
+
+	// H, then u.
+	r.until(t, "the card selected", func(f *frame) bool { s := f.m.selected(); return s != nil && s.ID == 1 && s.Status == "in_progress" })
+	r.keys("H")
+	status("todo")
+	r.flash(t, "u undo")
+	r.keys("u")
+	status("in_progress")
+
+	// Another kind of change in between: u no longer undoes the move.
+	r.until(t, "the card selected", func(f *frame) bool { s := f.m.selected(); return s != nil && s.ID == 1 && s.Status == "in_progress" })
+	r.keys("s") // already started: nothing changes, nothing to undo
+	r.keys("L")
+	status("blocked")
+	r.flash(t, "u undo")
+	r.keys("c")
+	r.Type("a note")
+	r.keys("enter")
+	r.flash(t, "Commented on #1")
+	r.keys("u")
+	r.flash(t, "Nothing to undo")
+	status("blocked")
+
+	// u is in the help.
+	r.keys("?")
+	r.waitFor(t, "undo the last done or move")
+}
+
+// Finishing a repeating task makes its next occurrence. u deletes that
+// occurrence and makes the task open and repeating again, as it was.
+func TestUndoFinishingARepeatingTask(t *testing.T) {
+	daily := "daily"
+	r := start(t, 120, 30, func(f *fakeserver.Server) {
+		f.Add("Water plants", func(t *fakeserver.Task) { t.Repeat = &daily; due := "2026-12-14"; t.Due = &due })
+	})
+	r.waitFor(t, "Water plants")
+	r.keys("x")
+	r.flash(t, "Done #1 · u undo")
+	r.flash(t, "next is #2")
+	if _, ok := r.fake.Task(2); !ok {
+		t.Fatal("finishing a repeating task should make the next occurrence")
+	}
+	r.keys("u")
+	r.flash(t, "Reopened #1 Water plants (undone)")
+	got := r.task(t, 1)
+	if got.Status != "todo" || got.Repeat == nil || *got.Repeat != "daily" {
+		t.Errorf("after undo, #1 is %s, repeating %v", got.Status, got.Repeat)
+	}
+	if _, ok := r.fake.Task(2); ok {
+		t.Error("the next occurrence should be gone after undo")
+	}
+
+	// The next occurrence changed in the meantime: nothing is undone.
+	r.until(t, "the card selected", func(f *frame) bool {
+		s := f.m.selected()
+		return s != nil && s.ID == 1 && s.Status == "todo" && !f.m.loading
+	})
+	r.keys("x")
+	r.flash(t, "next is #3")
+	r.fake.Touch(3, "claude", "edited notes", func(t *fakeserver.Task) { t.Notes = "keep me" })
+	r.keys("u")
+	r.until(t, "the refusal", func(f *frame) bool {
+		return strings.Contains(f.m.notice, "#3, the next occurrence, was changed since, so nothing was undone")
+	})
+	if _, ok := r.fake.Task(3); !ok {
+		t.Error("a changed next occurrence must not be deleted")
+	}
+	if got := r.task(t, 1); got.Status != "done" {
+		t.Errorf("#1 should still be done, is %s", got.Status)
+	}
+}

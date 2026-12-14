@@ -71,7 +71,7 @@ func TestPrehabitsOnTheBoard(t *testing.T) {
 	}
 	p := press(m, "t")
 	s = plain(p)
-	for _, want := range []string{"Pre-habits", "Pre-habits · trials", "Type faster", "Round 2 · day 6 of 14 · 83%", "○ today", "● done", "round ended · bar met", "every day for 14 days, at 09:00, at Stanford, at least: 2 minutes", "x done · m missed · u take back · y yesterday"} {
+	for _, want := range []string{"Pre-habits", "Pre-habits · trials", "Type faster", "Round 2 · day 6 of 14 · 83%", "○ today", "● done", "round ended · bar met", "every day for 14 days, at 09:00, at Stanford, at least: 2 minutes", "x done · m missed · u take back · p yesterday"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the panel lacks %q:\n%s", want, s)
 		}
@@ -83,7 +83,8 @@ func TestPrehabitsOnTheBoard(t *testing.T) {
 	}{
 		{[]string{"j", "x"}, "Stretch in the evening's round has ended"}, // ended
 		{[]string{"j", "j", "x"}, ""},                                    // done already: nothing to send
-		{[]string{"y"}, "Type faster has nothing left from yesterday"},
+		{[]string{"p"}, "Type faster has nothing left from yesterday"},
+		{[]string{"y"}, ""}, // y does nothing here: it is "yes" in the board's questions
 	} {
 		q := press(p, c.keys...)
 		next, cmd := q.Update(tap([]rune(c.keys[len(c.keys)-1])[0]))
@@ -131,8 +132,9 @@ func TestPrehabitsAreLoggedFromThePanel(t *testing.T) {
 	if got := r.fake.AspirationAttempts(1); len(got) != 2 || got[1]["outcome"] != "missed" || got[1]["via"] != "command line" {
 		t.Errorf("what the app has: %v", got)
 	}
-	// y logs yesterday as done.
+	// p logs yesterday as done; y does nothing.
 	r.Send(tap('y'))
+	r.Send(tap('p'))
 	r.waitFor(t, "Logged yesterday's Type faster")
 
 	// Something logged elsewhere shows up without a key.

@@ -80,6 +80,8 @@ type (
 		base    *api.Task
 		fields  map[string]any
 		deleted bool
+		before  *api.Task // the task before a change that u can undo (done, a move)
+		undone  bool      // this was u undoing one
 	}
 	previewMsg struct {
 		seq  int
@@ -151,10 +153,21 @@ func (m Model) fullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Left, k.Right, k.Top, k.Bottom},
 		{k.NextTile, k.PrevTile, k.Sort, k.Search, k.Open, k.Back, k.Refresh, k.Help, k.Quit},
 		{k.Add, k.Edit, k.Notes, k.Comment, k.Delete, k.Claude},
-		{k.Done, k.Start, k.Block, k.MoveLeft, k.MoveRight, k.Toggle, k.AddSubtask},
+		{k.Done, k.Start, k.Block, k.MoveLeft, k.MoveRight, k.Undo, k.Toggle, k.AddSubtask},
 	}
 	if m.opts.Habits {
 		groups[1] = append(groups[1][:len(groups[1])-2], k.Habits, k.Help, k.Quit)
+	}
+	if m.showHabits {
+		// Opened from the habits panel: its keys first, as they are there.
+		b := func(keys, desc string) key.Binding {
+			return key.NewBinding(key.WithKeys(keys), key.WithHelp(keys, desc))
+		}
+		panel := []key.Binding{
+			b("x", "check in (or done, on a pre-habit)"), b("1-9", "a time of day: check in or take back"),
+			k.HabitUndo, k.HabitYesterday, k.HabitRest, k.PrehabitMissed,
+		}
+		groups = [][]key.Binding{panel, {k.Up, k.Down, k.Top, k.Bottom, k.Refresh, k.Help, b("esc/t/q", "back to the board")}}
 	}
 	return groups
 }
@@ -184,7 +197,76 @@ func (m Model) setStatus(t *api.Task, status string) (tea.Model, tea.Cmd) {
 	if t.Status == status {
 		return m, nil
 	}
-	return m, m.patch("Moved", t, map[string]any{"status": status})
+	return m, undoable(t, m.patch("Moved", t, map[string]any{"status": status}))
+}
+
+// ---------- undo ----------
+
+// lastChange is the last change u can undo: a task finished (x) or moved to
+// another column (s, b, H, L) from the board, this session.
+type lastChange struct {
+	before *api.Task // as it was before the change
+	after  *api.Task // as the change left it
+	next   *api.Task // the next occurrence finishing a repeating task made, if any
+}
+
+// undoable marks a change as one u can undo, remembering the task before it.
+func undoable(t *api.Task, cmd tea.Cmd) tea.Cmd {
+	before := *t
+	return func() tea.Msg {
+		msg := cmd().(savedMsg)
+		msg.before = &before
+		return msg
+	}
+}
+
+// undo takes back the last change made with x, s, b, H or L. The task goes
+// back to the column it was in. Finishing a repeating task made its next
+// occurrence and stopped the finished one repeating: undoing deletes that
+// occurrence (it goes to Recently deleted, as any delete does) and makes the
+// task repeat again, so it is as it was. If either has changed since, nothing
+// is undone.
+func (m Model) undo() (tea.Model, tea.Cmd) {
+	l := m.last
+	if l == nil {
+		m.flash = "Nothing to undo"
+		return m, nil
+	}
+	m.last = nil
+	c, ctx := m.opts.Client, m.ctx
+	verb := "Moved back"
+	if l.after.Status == "done" {
+		verb = "Reopened"
+	}
+	return m, func() tea.Msg {
+		failed := func(err error) tea.Msg {
+			if api.IsStatus(err, 409) {
+				err = fmt.Errorf("#%d was changed since, so it was not undone", l.after.ID)
+			} else {
+				err = fmt.Errorf("not undone: %v", err)
+			}
+			return savedMsg{verb: verb, id: l.after.ID, err: err}
+		}
+		fields := map[string]any{"status": l.before.Status}
+		if l.next != nil {
+			if err := c.Delete(ctx, l.next.ID, l.next.Rev); err != nil && !api.IsStatus(err, 404) {
+				if api.IsStatus(err, 409) {
+					err = fmt.Errorf("#%d, the next occurrence, was changed since, so nothing was undone", l.next.ID)
+					return savedMsg{verb: verb, id: l.after.ID, err: err}
+				}
+				return failed(err)
+			}
+			fields["repeat"] = l.before.Repeat
+		}
+		res, err := c.PatchOnTop(ctx, l.after, fields)
+		if err != nil {
+			if l.next != nil {
+				c.Restore(ctx, l.next.ID) // put the next occurrence back: nothing is undone
+			}
+			return failed(err)
+		}
+		return savedMsg{verb: verb, id: l.after.ID, res: res, undone: true}
+	}
 }
 
 func column(status string) int {
@@ -205,7 +287,10 @@ func (m Model) editTaskKey(msg tea.KeyPressMsg, t *api.Task) (tea.Model, tea.Cmd
 	m.flash = ""
 	switch {
 	case key.Matches(msg, k.Done):
-		return m, m.send("Done", t.ID, func() (*api.TaskResult, error) { return c.Complete(ctx, t.ID, "") }), true
+		return m, undoable(t, m.send("Done", t.ID, func() (*api.TaskResult, error) { return c.Complete(ctx, t.ID, "") })), true
+	case key.Matches(msg, k.Undo):
+		next, cmd := m.undo()
+		return next, cmd, true
 	case key.Matches(msg, k.Start):
 		next, cmd := m.setStatus(t, "in_progress")
 		return next, cmd, true
@@ -242,6 +327,10 @@ func (m Model) editBoardKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.Add) {
 		m.flash = ""
 		return m.ask(editCapture, nil, "add › ", "Renew passport fri !high #personal"), nil
+	}
+	if key.Matches(msg, m.keys.Undo) {
+		// Whichever card is selected: the one changed may have left this view.
+		return m.undo()
 	}
 	if t := m.selected(); t != nil {
 		next, cmd, _ := m.editTaskKey(msg, t)
@@ -458,6 +547,7 @@ func describeParsed(p *api.Parsed) string {
 
 // saved handles the answer to a change.
 func (m Model) saved(msg savedMsg) (tea.Model, tea.Cmd) {
+	m.last = nil // u undoes only the change just made, and only if it can
 	if msg.err != nil {
 		var refused *api.Error
 		conflicted := errors.As(msg.err, &refused) && refused.Status == 409 && refused.Current != nil
@@ -494,8 +584,15 @@ func (m Model) saved(msg savedMsg) (tea.Model, tea.Cmd) {
 	case msg.res != nil:
 		t := msg.res.Task
 		m.flash = fmt.Sprintf("%s #%d %s", msg.verb, t.ID, t.Title)
+		if msg.before != nil && msg.before.Status != t.Status {
+			m.last = &lastChange{before: msg.before, after: &t, next: msg.res.Next}
+			m.flash = fmt.Sprintf("%s #%d · u undo · %s", msg.verb, t.ID, t.Title)
+		}
 		if msg.res.Next != nil {
 			m.flash += fmt.Sprintf(" · next is #%d, due %s", msg.res.Next.ID, msg.res.Next.Due)
+		}
+		if msg.undone {
+			m.flash += " (undone)"
 		}
 		// Show it at once; the list is read again right after.
 		found := false

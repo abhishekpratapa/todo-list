@@ -11,6 +11,7 @@ type KeyMap struct {
 
 	// Changes.
 	MoveLeft, MoveRight, Done, Start, Block key.Binding
+	Undo                                    key.Binding
 	Add, Edit, Notes, Comment, Delete       key.Binding
 	Toggle, AddSubtask                      key.Binding
 	Claude                                  key.Binding
@@ -46,6 +47,7 @@ func newKeys() KeyMap {
 		Done:       b("x", "done", "x"),
 		Start:      b("s", "start", "s"),
 		Block:      b("b", "block", "b"),
+		Undo:       b("u", "undo the last done or move", "u"),
 		Add:        b("a", "add", "a"),
 		Edit:       b("e", "edit", "e"),
 		Notes:      b("n", "notes (in your editor)", "n"),
@@ -56,8 +58,8 @@ func newKeys() KeyMap {
 		Claude:     b("C", "start with Claude", "C"),
 
 		Habits:         b("t", "habits", "t"),
-		HabitUndo:      b("u", "take back", "u"),
-		HabitYesterday: b("y", "log yesterday", "y"),
+		HabitUndo:      b("u", "take back today's", "u"),
+		HabitYesterday: b("p", "log the previous day (yesterday)", "p"),
 		HabitRest:      b("s", "rest day", "s"),
 		PrehabitMissed: b("m", "missed (a pre-habit)", "m"),
 	}

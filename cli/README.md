@@ -226,6 +226,7 @@ Changing things, on the selected card or in an open task:
 | `a` | Add a task from one line, in the same syntax as `todos add`. As you type, the bottom line shows how the app reads it |
 | `H` `L` (or `shift+←` `shift+→`) | Move the card one column left or right |
 | `s` `b` `x` | Start it, block it, finish it |
+| `u` | Undo the last `x`, `s`, `b`, `H` or `L` made from the board: the task goes back to the column it was in. The bottom line offers it after each (`Done #12 · u undo`). Undoing the finish of a repeating task also deletes the next occurrence it made (to Recently deleted) and makes the task repeat again; if either has changed since, nothing is undone |
 | `e` | Edit its fields in a form: title, due, priority, project, tags, who has it, repeat, reminder |
 | `c` | Add a comment |
 | `+` | Add a subtask |
@@ -248,7 +249,7 @@ If you have [habits](../README.md#habits), the bottom line also says how many ch
 | `x` (or `enter`, `space`) | Check in whichever time of day is still to do. The app picks, by the hour, and the bottom line says which it took |
 | `1`–`9` | That time of day: checks it in, or takes it back if it is done |
 | `u` | Take back all of today's check-ins for the habit |
-| `y` | Log yesterday's next missing time of day, which is possible until today ends. When a streak hangs on it, the panel says so under the habit |
+| `p` | Log the previous day: yesterday's next missing time of day, which is possible until today ends. When a streak hangs on it, the panel says so under the habit. (`y` does nothing here: it is "yes" in the board's questions) |
 | `s` | A rest day (a rest week, for a habit counted in weeks); `s` again takes it back |
 | `esc`, `t` or `q` | Back to the board |
 
@@ -261,7 +262,7 @@ With a Todos app from before habits, none of this shows and the board is as it w
 | `x` (or `enter`, `space`) | Done today |
 | `m` | Missed today |
 | `u` | Take back what was logged today |
-| `y` | Log yesterday as done, which is possible until today ends |
+| `p` | Log the previous day (yesterday) as done, which is possible until today ends |
 
 Where, when and how it went (`--place`, `--if`, `--tag`) are for `todos prehabit done`. With a Todos app older than revision 9 the panel is habits only, as before.
 

@@ -107,11 +107,11 @@ func TestHabitsOnTheBoard(t *testing.T) {
 		t.Errorf("the first habit is selected to begin with: %+v", h)
 	}
 	// What can still be saved is said under the habit it is about, while it is selected.
-	if !strings.Contains(screen, "Log yesterday’s evening by the end of today to keep your 11-day streak. Press y.") {
+	if !strings.Contains(screen, "Log yesterday’s evening by the end of today to keep your 11-day streak. Press p.") {
 		t.Errorf("the selected habit's streak at risk:\n%s", screen)
 	}
 	p = press(p, "j", "j")
-	if h := p.selectedHabit(); h.Name != "Gym" || strings.Contains(plain(p), "Press y.") {
+	if h := p.selectedHabit(); h.Name != "Gym" || strings.Contains(plain(p), "Press p.") {
 		t.Errorf("after j j: %s", h.Name)
 	}
 	if h := press(p, "G").selectedHabit(); h.Name != "Stretch" {
@@ -140,9 +140,31 @@ func TestHabitsOnTheBoard(t *testing.T) {
 	if cmd != nil || !strings.Contains(plain(next.(Model)), "Vitamins asks nothing more today") {
 		t.Errorf("checking in what is done:\n%s", plain(next.(Model)))
 	}
-	next, cmd = done.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	next, cmd = done.Update(tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if cmd != nil || !strings.Contains(plain(next.(Model)), "Vitamins has nothing left from yesterday") {
 		t.Errorf("logging a finished yesterday:\n%s", plain(next.(Model)))
+	}
+}
+
+// y is "yes" in the board's questions, so in the panel it does nothing: the
+// previous day is p (key audit, 2026-12-14).
+func TestYDoesNothingInTheHabitsPanel(t *testing.T) {
+	p := press(habitBoard(t, 110, 26), "t")
+	if h := p.selectedHabit(); h == nil || h.Name != "Floss" || len(h.Yesterday.Remaining()) == 0 {
+		t.Fatalf("expected Floss, with yesterday unfinished: %+v", h)
+	}
+	next, cmd := p.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd != nil || next.(Model).flash != "" || plain(next.(Model)) != plain(p) {
+		t.Errorf("y should do nothing in the panel:\n%s", plain(next.(Model)))
+	}
+	if _, cmd := p.Update(tea.KeyPressMsg{Code: 'p', Text: "p"}); cmd == nil {
+		t.Error("p should log yesterday's evening")
+	}
+	help := plain(press(p, "?"))
+	for _, want := range []string{"p", "log the previous day (yesterday)", "take back today's", "rest day"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the panel's help should say %q:\n%s", want, help)
+		}
 	}
 }
 
@@ -183,8 +205,14 @@ func TestHabitsAreCheckedInFromThePanel(t *testing.T) {
 	r.waitFor(t, "○ 1 Morning  ○ 2 Evening")
 	// y logs yesterday's missing evening, and the streak is no longer at risk.
 	r.waitFor(t, "11 days, at risk")
+	// y does nothing here (it is "yes" in the board's questions); p is the previous day.
+	before := len(r.fake.Checkins(1))
 	r.Send(tap('y'))
+	r.Send(tap('p'))
 	r.waitFor(t, "Logged yesterday's Floss, evening")
+	if got := r.fake.Checkins(1); len(got) != before+1 {
+		t.Errorf("y should have logged nothing, p one check-in for Floss: %d before, %+v", before, got)
+	}
 	r.until(t, "the streak safe", func(f *frame) bool { return !strings.Contains(f.screen, "at risk") })
 	// s is a rest day, and s again takes it back.
 	r.Send(tap('s'))

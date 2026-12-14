@@ -462,7 +462,7 @@ func (m Model) helpPage() string {
 	wide := m.help
 	wide.SetWidth(0) // as wide as it wants, to see whether it fits
 	keys := wide.FullHelpView(groups)
-	if lipgloss.Width(keys) > m.width-4 {
+	if lipgloss.Width(keys) > m.width-4 && len(groups) > 2 {
 		// Too wide for the window: two groups above, two below.
 		keys = wide.FullHelpView(groups[:2]) + "\n\n" + wide.FullHelpView(groups[2:])
 	}
