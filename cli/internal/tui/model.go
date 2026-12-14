@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"keykit"
 	"keykit/ink"
 
 	"todos/internal/api"
@@ -163,6 +164,7 @@ type Model struct {
 	notice  string // something that went wrong, shown until the next thing works
 	flash   string // what the last change did, shown until the next key
 
+	gg   keykit.GG   // a first g, waiting for the second
 	edit editState   // see edit.go
 	last *lastChange // what u undoes (see edit.go)
 
@@ -485,14 +487,29 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
+	if m.showHelp {
+		// Any key closes help, and does nothing else: what was open (a question,
+		// a text box, the form) is as it was.
+		m.showHelp = false
+		m.help.ShowAll = false
+		return m, nil
+	}
+	if keykit.IsHelp(msg, m.typing()) {
+		// ? on any screen; F1 from anywhere, text fields included (KEYS.md rule 4).
+		m.showHelp, m.help.ShowAll = true, true
+		return m, nil
+	}
 	if m.edit.active() {
 		return m.editKey(msg)
 	}
 	m.flash = ""
-	if m.showHelp {
-		m.showHelp = false
-		m.help.ShowAll = false
-		return m, nil
+	if m.detail == nil && !m.searching {
+		// g g goes to the top; g alone waits for the second (KEYS.md).
+		if m.gg.Key(msg.String()) {
+			msg = tea.KeyPressMsg{Code: tea.KeyHome}
+		} else if msg.String() == "g" {
+			return m, nil
+		}
 	}
 	if m.searching {
 		switch {
@@ -518,12 +535,11 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.detail != nil {
 		switch {
-		case key.Matches(msg, m.keys.Back), msg.String() == "q":
+		case key.Matches(msg, m.keys.Back):
 			m.detail = nil
 			return m, nil
-		case key.Matches(msg, m.keys.Help):
-			m.showHelp, m.help.ShowAll = true, true
-			return m, nil
+		case key.Matches(msg, m.keys.Quit):
+			return m, tea.Quit // q quits from anywhere; esc goes back (KEYS.md rule 3)
 		}
 		if next, cmd, handled := m.editDetailKey(msg); handled {
 			return next, cmd

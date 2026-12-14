@@ -79,6 +79,7 @@ var special = map[string]tea.KeyPressMsg{
 	"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
 	"up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight},
 	"space": {Code: tea.KeySpace, Text: " "}, "backspace": {Code: tea.KeyBackspace}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
+	"f1": {Code: tea.KeyF1},
 }
 
 // press sends keys: named ones ("enter", "tab") or single characters.
@@ -201,7 +202,8 @@ func TestMovingAround(t *testing.T) {
 		want int
 	}{
 		{[]string{"j"}, 44}, {[]string{"down", "down"}, 43}, {[]string{"j", "j", "j"}, 43}, // stops at the end
-		{[]string{"k"}, 42}, {[]string{"g"}, 41}, {[]string{"G"}, 43}, {[]string{"g", "up"}, 41},
+		{[]string{"k"}, 42}, {[]string{"g"}, 42}, {[]string{"g", "g"}, 41}, {[]string{"G"}, 43}, {[]string{"g", "g", "up"}, 41},
+		{[]string{"g", "j", "g"}, 44}, {[]string{"g", "g"}, 41}, // a g then another key is not g g; g alone does nothing
 		{[]string{"l"}, 38}, {[]string{"right"}, 29}, {[]string{"l"}, 40}, {[]string{"l", "l"}, 40},
 		{[]string{"h", "h", "h", "left"}, 41},
 	} {
@@ -249,7 +251,7 @@ func TestALongColumnScrolls(t *testing.T) {
 		t.Errorf("at the end:\n%s", plain(m))
 	}
 	wellFormed(t, m)
-	golden.RequireEqual(t, []byte(plain(press(m, "g", "j", "j", "j", "j", "j", "j", "j", "j"))))
+	golden.RequireEqual(t, []byte(plain(press(m, "g", "g", "j", "j", "j", "j", "j", "j", "j", "j"))))
 }
 
 func TestTilesFilter(t *testing.T) {
@@ -626,5 +628,121 @@ func TestCardsSayWhatHoldsATaskUp(t *testing.T) {
 		if !strings.Contains(shown, want) {
 			t.Errorf("no %q on the board:\n%s", want, shown)
 		}
+	}
+}
+
+// footer is the bottom line of the screen.
+func footer(m Model) string {
+	lines := strings.Split(plain(m), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// Every screen's footer: at most six keys, " · " between them, then the help
+// key, last, kept at any width (KEYS.md rule 4; key audit, 2026-12-14).
+func TestFooters(t *testing.T) {
+	habits := func(w int) Model { return press(habitBoard(t, w, 26), "t") }
+	screens := []struct {
+		name string
+		at   func(width int) Model
+		want string
+	}{
+		{"board", func(w int) Model { return board(t, w, 30) }, "a add · enter open · x mark done · / search · tab next filter · u undo · ? help"},
+		{"board with habits", func(w int) Model { return habitBoard(t, w, 26) }, "a add · enter open · x mark done · / search · tab next filter · t habits · ? help"},
+		{"detail", func(w int) Model { return press(board(t, w, 30), "enter") }, "e edit · c comment · space tick subtask · + add subtask · x mark done · esc back · ? help"},
+		{"habits", habits, "x check in · 1-9 a time of day · u take back · p yesterday · s rest day · esc back · ? help"},
+		{"search", func(w int) Model { return press(board(t, w, 30), "/") }, "enter keep · esc clear · F1 help"},
+		{"add", func(w int) Model { return press(board(t, w, 30), "a") }, "enter add · esc cancel · F1 help"},
+		{"comment", func(w int) Model { return press(board(t, w, 30), "c") }, "enter save · esc cancel · F1 help"},
+		{"edit form", func(w int) Model { return press(board(t, w, 30), "e") }, "tab next field · shift+tab back · ←/→ choose · enter save, on the last field · esc cancel · F1 help"},
+		{"delete", func(w int) Model { return press(board(t, w, 30), "d") }, "y delete · n keep it · ? help"},
+	}
+	for _, sc := range screens {
+		if got := footer(sc.at(160)); got != sc.want {
+			t.Errorf("%s: footer\n%q\nwant\n%q", sc.name, got, sc.want)
+		}
+		if n := strings.Count(sc.want, " · "); n > 6 {
+			t.Errorf("%s: %d keys before help", sc.name, n)
+		}
+		for _, w := range []int{100, 80, 60, 40, 30} {
+			got := footer(sc.at(w))
+			help := "? help"
+			if strings.HasSuffix(sc.want, "F1 help") {
+				help = "F1 help"
+			}
+			if !strings.HasSuffix(got, help) || strings.Contains(got, "•") || !strings.HasSuffix(sc.want, got) {
+				t.Errorf("%s at %d columns: %q should be the end of the full footer, ending in %s", sc.name, w, got, help)
+			}
+		}
+	}
+	// Pre-habits have their own.
+	p := press(prehabitBoard(t, 110, 30, false), "t")
+	if got := footer(p); got != "x done · m missed · u take back · p yesterday · esc back · ? help" {
+		t.Errorf("pre-habit footer: %q", got)
+	}
+}
+
+// F1 opens help from anywhere, text fields included; there ? is a letter.
+// Closing help leaves what was open as it was.
+func TestF1WhileTyping(t *testing.T) {
+	m := typed(press(board(t, 120, 30), "/"), "a?")
+	if m.showHelp || m.search.Value() != "a?" {
+		t.Fatalf("? is a letter in the search box: %q, help %v", m.search.Value(), m.showHelp)
+	}
+	m = press(m, "f1")
+	if !m.showHelp || !strings.Contains(plain(m), "enter") || !strings.Contains(plain(m), "keep") || strings.Contains(plain(m), "next filter") {
+		t.Errorf("F1 in search should show search's keys:\n%s", plain(m))
+	}
+	m = press(m, "x")
+	if m.showHelp || !m.searching || m.search.Value() != "a?" {
+		t.Errorf("closing help should leave the search as it was: %q searching %v", m.search.Value(), m.searching)
+	}
+
+	for _, open := range []string{"a", "c", "+", "e"} {
+		m := press(board(t, 120, 30), open)
+		mode := m.edit.mode
+		m = press(m, "f1")
+		if !m.showHelp || !strings.Contains(plain(m), "cancel") || !strings.Contains(plain(m), "F1") {
+			t.Errorf("%s then F1 should show that box's keys:\n%s", open, plain(m))
+		}
+		if m = press(m, "esc"); m.showHelp || m.edit.mode != mode {
+			t.Errorf("%s: closing help should leave the box open", open)
+		}
+	}
+
+	// Over the delete question, ? is help and the question waits.
+	m = press(board(t, 120, 30), "d", "?")
+	if !m.showHelp || !strings.Contains(plain(m), "y delete") && !strings.Contains(plain(m), "delete") {
+		t.Errorf("? over the question:\n%s", plain(m))
+	}
+	if m = press(m, "j"); m.edit.mode != editDelete {
+		t.Error("the question should still be asked after help")
+	}
+}
+
+// q quits from the open task and from the habits panel; esc goes back (KEYS.md rule 3).
+func TestQQuitsFromEveryScreen(t *testing.T) {
+	quits := func(m Model) bool {
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+		if cmd == nil {
+			return false
+		}
+		_, ok := cmd().(tea.QuitMsg)
+		return ok
+	}
+	detail := press(board(t, 120, 30), "enter")
+	if detail.detail == nil {
+		t.Fatal("enter should open the task")
+	}
+	if !quits(detail) {
+		t.Error("q in the open task should quit")
+	}
+	if press(detail, "esc").detail != nil {
+		t.Error("esc should close the open task")
+	}
+	if !quits(press(habitBoard(t, 110, 26), "t")) {
+		t.Error("q in the habits panel should quit")
+	}
+	if quits(press(board(t, 120, 30), "a")) {
+		t.Error("q while typing is a letter")
 	}
 }

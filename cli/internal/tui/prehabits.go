@@ -251,7 +251,3 @@ func (m Model) prehabitLines(row int, pad func(string, int) string, wName int) (
 	}
 	return append(lines, ""), selected
 }
-
-func (m Model) prehabitsHint() string {
-	return "x done · m missed · u take back · p yesterday · esc back"
-}

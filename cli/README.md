@@ -209,15 +209,15 @@ Below 80 columns the board becomes a single list grouped by status. From 110 col
 |---|---|
 | `↑` `↓` or `k` `j` | Move between cards |
 | `←` `→` or `h` `l` | Move between columns |
-| `g` `G` | First and last card |
+| `g g` `G` | First and last card (`g` alone waits for the second `g`) |
 | `tab` `shift+tab`, or `1`–`6` | Choose a tile: Open, Due today, Overdue, With Claude, Done this week, Today |
 | `o` | Sort each column: by due date, priority, newest first, title, then back to the usual order. The bottom line says which |
 | `/` | Search titles, notes, projects, tags and subtasks. `enter` keeps the filter, `esc` clears it |
 | `enter` | Open the task: notes, subtasks, comments, history, repeat and reminder |
 | `esc` | Back; clear the search or the filter |
 | `r` | Read the list again |
-| `?` | All the keys |
-| `q` | Quit |
+| `?` | All the keys of the screen you are on. `F1` does the same from anywhere, in a text box too, where `?` is a letter. The bottom line names the most used keys, then `? help` (`F1 help` while typing) |
+| `q` | Quit, from any screen (the open task and the habits panel included; `esc` goes back). While typing, `q` is a letter |
 
 Changing things, on the selected card or in an open task:
 
@@ -245,13 +245,13 @@ If you have [habits](../README.md#habits), the bottom line also says how many ch
 
 | Key | What it does |
 |---|---|
-| `↑` `↓` or `k` `j`, `g` `G` | Move between habits |
+| `↑` `↓` or `k` `j`, `g g` `G` | Move between habits |
 | `x` (or `enter`, `space`) | Check in whichever time of day is still to do. The app picks, by the hour, and the bottom line says which it took |
 | `1`–`9` | That time of day: checks it in, or takes it back if it is done |
 | `u` | Take back all of today's check-ins for the habit |
 | `p` | Log the previous day: yesterday's next missing time of day, which is possible until today ends. When a streak hangs on it, the panel says so under the habit. (`y` does nothing here: it is "yes" in the board's questions) |
 | `s` | A rest day (a rest week, for a habit counted in weeks); `s` again takes it back |
-| `esc`, `t` or `q` | Back to the board |
+| `esc` or `t` | Back to the board (`q` quits) |
 
 With a Todos app from before habits, none of this shows and the board is as it was.
 

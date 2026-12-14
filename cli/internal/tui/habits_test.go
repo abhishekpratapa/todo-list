@@ -117,13 +117,19 @@ func TestHabitsOnTheBoard(t *testing.T) {
 	if h := press(p, "G").selectedHabit(); h.Name != "Stretch" {
 		t.Errorf("after G: %s", h.Name)
 	}
-	if h := press(p, "g", "k").selectedHabit(); h.Name != "Floss" {
-		t.Errorf("after g k: %s", h.Name)
+	if h := press(p, "g", "g", "k").selectedHabit(); h.Name != "Floss" {
+		t.Errorf("after g g k: %s", h.Name)
 	}
-	for _, k := range []string{"esc", "t", "q"} {
+	for _, k := range []string{"esc", "t"} {
 		if closed := press(p, k); closed.showHabits || strings.Contains(plain(closed), "Habits ·") {
 			t.Errorf("%s should close the panel", k)
 		}
+	}
+	// q quits the board, from the panel too (KEYS.md rule 3).
+	if _, cmd := p.Update(tea.KeyPressMsg{Code: 'q', Text: "q"}); cmd == nil {
+		t.Error("q in the panel should quit")
+	} else if _, quit := cmd().(tea.QuitMsg); !quit {
+		t.Error("q in the panel should quit")
 	}
 	// A fresh reading keeps the selection on the same habit, wherever it now is in the list.
 	fresh := someHabits(t)
@@ -132,7 +138,7 @@ func TestHabitsOnTheBoard(t *testing.T) {
 		t.Errorf("the selection followed %s instead of staying on Gym", h.Name)
 	}
 	// Keys that have nothing to act on say so and send nothing.
-	done := press(p, "g", "j", "j", "j")
+	done := press(p, "g", "g", "j", "j", "j")
 	if h := done.selectedHabit(); h.Name != "Vitamins" {
 		t.Fatalf("expected Vitamins, on %s", h.Name)
 	}

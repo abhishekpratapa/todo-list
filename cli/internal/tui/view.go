@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"keykit"
 
 	"todos/internal/api"
 	"todos/internal/out"
@@ -432,6 +433,8 @@ func (m Model) statusView() string {
 	right := ""
 	room := max(10, m.width-lipgloss.Width(left)-3)
 	switch {
+	case m.edit.mode == editCapture && m.edit.preview != "":
+		right = s.Accent.Render(ansi.Truncate(m.edit.preview, room, "…")) + " "
 	case m.notice != "":
 		right = s.Error.Render(ansi.Truncate(strings.Join(strings.Fields(m.notice), " "), room, "…")) + " "
 	case m.flash != "":
@@ -440,21 +443,66 @@ func (m Model) statusView() string {
 	return spread(left, right, m.width)
 }
 
+// helpLine is the footer: the few keys most used on this screen, then the
+// help key, last and never dropped (KEYS.md rule 4). Every other key is in ?.
 func (m Model) helpLine() string {
 	if m.showHelp {
 		return m.styles.Faint.Render(" any key closes this")
 	}
-	if hint := m.edit.hint(); hint != "" {
-		return ansi.Truncate(" "+m.styles.Faint.Render(hint), m.width, "…")
+	st := m.help.Styles
+	hints := m.footerHints()
+	parts := make([]string, len(hints))
+	for i, h := range hints {
+		parts[i] = st.ShortKey.Render(h[0]) + st.ShortDesc.Render(" "+h[1])
 	}
-	if m.showHabits {
-		return ansi.Truncate(" "+m.styles.Faint.Render(m.habitsHint()), m.width, "…")
+	helpKey := "?"
+	if m.typing() {
+		helpKey = "F1" // ? is a letter here
 	}
-	keys := m.boardKeys()
-	if m.detail != nil {
-		keys = m.detailKeys()
+	help := st.ShortKey.Render(helpKey) + st.ShortDesc.Render(" help")
+	return " " + keykit.FooterSep(parts, help, st.ShortSeparator.Render(keykit.Sep), m.width-1)
+}
+
+// footerHints are the keys the footer names on the screen showing now: the
+// most used ones there, at most six, as key and plain words.
+func (m Model) footerHints() [][2]string {
+	switch m.edit.mode {
+	case editCapture:
+		return [][2]string{{"enter", "add"}, {"esc", "cancel"}}
+	case editComment, editSubtask:
+		return [][2]string{{"enter", "save"}, {"esc", "cancel"}}
+	case editDelete:
+		return [][2]string{{"y", "delete"}, {"n", "keep it"}}
+	case editForm:
+		return [][2]string{{"tab", "next field"}, {"shift+tab", "back"}, {"←/→", "choose"}, {"enter", "save, on the last field"}, {"esc", "cancel"}}
+	case editConflict:
+		return [][2]string{{"o", "save mine"}, {"t", "keep theirs"}, {"e", "keep editing"}}
 	}
-	return ansi.Truncate(" "+m.help.ShortHelpView(keys), m.width, "…")
+	switch {
+	case m.searching:
+		return [][2]string{{"enter", "keep"}, {"esc", "clear"}}
+	case m.showHabits && m.selectedPrehabit() != nil:
+		return [][2]string{{"x", "done"}, {"m", "missed"}, {"u", "take back"}, {"p", "yesterday"}, {"esc", "back"}}
+	case m.showHabits:
+		return [][2]string{{"x", "check in"}, {"1-9", "a time of day"}, {"u", "take back"}, {"p", "yesterday"}, {"s", "rest day"}, {"esc", "back"}}
+	case m.detail != nil:
+		return [][2]string{{"e", "edit"}, {"c", "comment"}, {"space", "tick subtask"}, {"+", "add subtask"}, {"x", "mark done"}, {"esc", "back"}}
+	}
+	hints := [][2]string{{"a", "add"}, {"enter", "open"}, {"x", "mark done"}, {"/", "search"}, {"tab", "next filter"}}
+	if m.panelRows() > 0 {
+		return append(hints, [2]string{"t", "habits"})
+	}
+	return append(hints, [2]string{"u", "undo"})
+}
+
+// typing is whether a text field has focus: letters are text there, ? among
+// them, so help is on F1 (KEYS.md rule 5).
+func (m Model) typing() bool {
+	switch m.edit.mode {
+	case editCapture, editComment, editSubtask, editForm:
+		return true
+	}
+	return m.searching
 }
 
 func (m Model) helpPage() string {

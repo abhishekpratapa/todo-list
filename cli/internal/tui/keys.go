@@ -30,7 +30,7 @@ func newKeys() KeyMap {
 		Down:     b("↓/j", "down", "down", "j"),
 		Left:     b("←/h", "column left", "left", "h"),
 		Right:    b("→/l", "column right", "right", "l"),
-		Top:      b("g", "first", "g", "home"),
+		Top:      b("g g", "first", "home"), // g g: see key, where g alone waits for the second
 		Bottom:   b("G", "last", "G", "end"),
 		NextTile: b("tab", "next filter", "tab"),
 		PrevTile: b("shift+tab", "previous filter", "shift+tab"),
@@ -39,7 +39,7 @@ func newKeys() KeyMap {
 		Open:     b("enter", "open", "enter"),
 		Back:     b("esc", "back", "esc"),
 		Refresh:  b("r", "refresh", "r"),
-		Help:     b("?", "help", "?"),
+		Help:     b("?/F1", "help (F1 while typing)", "?", "f1"),
 		Quit:     b("q", "quit", "q", "ctrl+c"),
 
 		MoveLeft:   b("H", "move card left", "H", "shift+left"),

@@ -122,12 +122,11 @@ func (m Model) habitChanged(msg habitChangedMsg) (Model, tea.Cmd) {
 func (m Model) habitsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.panelRows()
 	switch {
-	case key.Matches(msg, m.keys.Back), key.Matches(msg, m.keys.Habits), msg.String() == "q":
+	case key.Matches(msg, m.keys.Back), key.Matches(msg, m.keys.Habits):
 		m.showHabits = false
 		return m, nil
-	case key.Matches(msg, m.keys.Help):
-		m.showHelp, m.help.ShowAll = true, true
-		return m, nil
+	case key.Matches(msg, m.keys.Quit):
+		return m, tea.Quit // q quits from anywhere; esc or t goes back (KEYS.md rule 3)
 	case key.Matches(msg, m.keys.Up):
 		m.habitRow = max(0, m.habitRow-1)
 		return m, nil
@@ -318,11 +317,4 @@ func (m Model) habitsView(height int) string {
 	// Scroll so the selected row is in view.
 	top := max(0, min(selectedLine-height/2, len(lines)-height))
 	return strings.Join(lines[top:min(len(lines), top+height)], "\n")
-}
-
-func (m Model) habitsHint() string {
-	if m.selectedPrehabit() != nil {
-		return m.prehabitsHint()
-	}
-	return "x check in · 1-9 a time of day · u take back · p yesterday · s rest day · esc back"
 }

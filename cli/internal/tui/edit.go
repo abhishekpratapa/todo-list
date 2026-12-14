@@ -104,7 +104,7 @@ func (e editState) banner() string {
 	}
 	switch {
 	case e.mode == editDelete:
-		return fmt.Sprintf("Delete #%d “%s”?  y deletes · n keeps it", e.target.ID, e.target.Title)
+		return fmt.Sprintf("Delete #%d “%s”?", e.target.ID, e.target.Title)
 	case e.mode == editForm && e.gone:
 		return fmt.Sprintf("#%d was deleted elsewhere while you were editing it. Saving won't bring it back.", e.target.ID)
 	case e.mode == editForm && e.changed:
@@ -113,42 +113,25 @@ func (e editState) banner() string {
 	return ""
 }
 
-// hint is the bottom line while a change is being made.
-func (e editState) hint() string {
-	switch e.mode {
-	case editCapture:
-		if e.preview != "" {
-			return e.preview
-		}
-		return "one line: Renew passport fri !high #personal @errand  ·  enter adds · esc cancels"
-	case editComment, editSubtask:
-		return "enter saves · esc cancels"
-	case editDelete:
-		return "y deletes · n keeps it"
-	case editForm:
-		return "tab next field · shift+tab back · ←/→ choose · enter on the last field saves · esc cancels"
-	case editConflict:
-		return "o save mine over theirs · t keep theirs · e keep editing"
-	}
-	return ""
-}
-
-func (m Model) boardKeys() []key.Binding {
-	k := m.keys
-	keys := []key.Binding{k.Help, k.Add, k.Open, k.Edit, k.Done, k.Search, k.NextTile, k.Quit}
-	if m.panelRows() > 0 {
-		keys = append(keys[:len(keys)-1], k.Habits, k.Quit)
-	}
-	return keys
-}
-
-func (m Model) detailKeys() []key.Binding {
-	k := m.keys
-	return []key.Binding{k.Back, k.Edit, k.Comment, k.Toggle, k.AddSubtask, k.Done, k.Help}
-}
-
 func (m Model) fullHelp() [][]key.Binding {
 	k := m.keys
+	b := func(keys, desc string) key.Binding {
+		return key.NewBinding(key.WithKeys(keys), key.WithHelp(keys, desc))
+	}
+	if m.edit.active() || m.searching {
+		// A question, a text box or the form: its own keys, then those that work everywhere.
+		var here []key.Binding
+		for _, h := range m.footerHints() {
+			here = append(here, b(h[0], h[1]))
+		}
+		switch m.edit.mode {
+		case editDelete:
+			here = append(here, b("esc", "keep it"))
+		case editForm:
+			here = append(here, b("ctrl+r", "load the new version, when it changed elsewhere"))
+		}
+		return [][]key.Binding{here, {b("F1", "help"), b("ctrl+c", "quit")}}
+	}
 	groups := [][]key.Binding{
 		{k.Up, k.Down, k.Left, k.Right, k.Top, k.Bottom},
 		{k.NextTile, k.PrevTile, k.Sort, k.Search, k.Open, k.Back, k.Refresh, k.Help, k.Quit},
@@ -159,15 +142,12 @@ func (m Model) fullHelp() [][]key.Binding {
 		groups[1] = append(groups[1][:len(groups[1])-2], k.Habits, k.Help, k.Quit)
 	}
 	if m.showHabits {
-		// Opened from the habits panel: its keys first, as they are there.
-		b := func(keys, desc string) key.Binding {
-			return key.NewBinding(key.WithKeys(keys), key.WithHelp(keys, desc))
-		}
+		// Opened from the habits panel: its keys.
 		panel := []key.Binding{
 			b("x", "check in (or done, on a pre-habit)"), b("1-9", "a time of day: check in or take back"),
 			k.HabitUndo, k.HabitYesterday, k.HabitRest, k.PrehabitMissed,
 		}
-		groups = [][]key.Binding{panel, {k.Up, k.Down, k.Top, k.Bottom, k.Refresh, k.Help, b("esc/t/q", "back to the board")}}
+		groups = [][]key.Binding{panel, {k.Up, k.Down, k.Top, k.Bottom, k.Refresh, b("esc/t", "back to the board"), k.Help, k.Quit}}
 	}
 	return groups
 }
